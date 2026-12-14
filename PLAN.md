@@ -4,7 +4,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**14 décembre 2026.** Les [tâches 20 à 22](#harness-et-configuration) sont spécifiées. Les issues [#9](https://github.com/anthonyroll/agent-replay/issues/9), [#10](https://github.com/anthonyroll/agent-replay/issues/10) et [#11](https://github.com/anthonyroll/agent-replay/issues/11) sont ouvertes. Les trois fonctionnalités restent à implémenter. Aucun blocage pour la suite du plan.
+**14 décembre 2026.** Audit des consignes terminé. Les [contrôles Windows](scripts/check.ps1) couvrent les liens, Rust et, avec `-Ui`, les essais graphiques sur données fictives. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
 
 **Prochaine étape.** [Tâche 12 — Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([issue #3](https://github.com/anthonyroll/agent-replay/issues/3)). Son prérequis est satisfait. Commencer par comparer l’actualisation avec cache à un import complet après modification d’une copie des journaux fictifs. Vérifier ensemble les tâches 10 à 12 sur les mêmes données.
 
@@ -23,7 +23,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
 - [x] **Index local** — Restauration des bibliothèques inchangées, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
 
-La dernière vérification a validé 98 tests, le formatage, la compilation et Clippy. Les deux essais graphiques ont réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
+La dernière vérification a validé 99 tests, le formatage, la compilation et Clippy. Les deux essais graphiques ont réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
 **11 [tâches à faire](#tâches-à-faire)**
 
@@ -48,41 +48,7 @@ La dernière vérification a validé 98 tests, le formatage, la compilation et C
 | 13 et 14 | Relier les règles aux contrôles et à leurs résultats, puis comparer les trois exécutions. | Réutiliser la comparaison de sessions et rattacher chaque résultat au bon snapshot. Ce chantier est indépendant du cache. |
 | 15 à 17 | Prendre en charge la réduction des animations, ajouter les retours d’interaction, puis harmoniser les transitions. | La préférence peut être prise en charge dès le début. Finaliser les transitions une fois les nouvelles vues disponibles. |
 
-### Tâches 1 à 5
-
-**Spécification.** Mesurer sur les mêmes données fictives le délai de rendu des deux dernières sessions, la durée de l’import et les octets lus au démarrage puis à l’actualisation. Pour chaque fil, présenter les métriques observées et les compactages successifs avec leur position et leur modèle si connu. Conserver les données manquantes et les résultats partiels comme tels. La comparaison de plusieurs sessions doit reprendre les mêmes mesures que la fiche de référence, indiquer l’origine, les modèles et le périmètre, et exclure les écarts non comparables et les pourcentages sans dénominateur.
-
-**Plan et vérification.**
-
-1. Instrumenter un essai reproductible sous WSLg sur les fixtures existantes et relever la référence avant modification des lecteurs.
-2. Isoler les observations par fil et par source. Vérifier les doublons, les erreurs, les compteurs cumulés et les diffs incomplets.
-3. Rattacher les compactages à leur fil sans conserver le contenu du contexte. Tester les marqueurs successifs et les sous-agents.
-4. Afficher les statistiques dans la navigation existante, y compris pour un sous-agent. Préserver la sélection à l’actualisation.
-5. Ajouter la sélection de plusieurs sessions et les écarts. Vérifier l’identité des valeurs, les absences et les zéros, refaire les mesures et les contrôles Rust, vérifier le rendu sous WSLg et documenter l’usage.
-
-### Tâches 5 bis à 9
-
-**Spécification.** La fiche seule met en avant durée, tokens et erreurs dès 820 × 480. La comparaison reste accessible sur demande. Chaque édition montre le contexte observé dans son fil au moment de l’appel, ou à la confirmation si le début manque. La présence d’un outil ou d’un skill ne prouve pas la transmission d’une consigne.
-
-Pour chaque compactage, distinguer les volumes de contexte attestés, les éléments retirés explicitement signalés et les variations d’activité. Comparer au plus trois tours terminés de chaque côté, en nombre égal, sans traverser un autre compactage ni inclure un tour à cheval sur celui-ci. Afficher les bornes, le nombre d’observations et les valeurs manquantes. Séparer consommation attribuable, volume de données, facturation explicite et économies estimées par RTK. Aucune lecture de base RTK ni estimation monétaire.
-
-**Plan et vérification.**
-
-1. Séparer la fiche du tableau comparatif et vérifier le retour à la même session.
-2. Relier les éditions aux appels par identifiant, conserver uniquement des métadonnées et isoler chaque fil.
-3. Enrichir les marqueurs de compactage, calculer les périodes comparables et relever les coûts sans sommer deux représentations d’une opération.
-4. Tester les données absentes, les doublons, les compactages successifs et terminaux, les changements de modèle et les sous-agents sur données fictives. Vérifier les parcours GPUI sous WSLg, les contrôles Rust et la documentation.
-
 ### Tâche 10
-
-**Spécification.** La [fiche 10](docs/specs/10-index-local.spec.md) fait de l’import complet la référence. Après redémarrage, l’accueil et les deux bibliothèques doivent restituer les mêmes fils, indicateurs, avertissements et éditions sans lire le contenu des sources inchangées. Seule l’ouverture d’une édition demande son diff. Les journaux, les contenus et les diffs restent hors de l’index, y compris pendant son écriture.
-
-**Plan et vérification.**
-
-1. Redécouvrir le périmètre avant chaque lecture. Comparer les sources locales et leurs métadonnées par bibliothèque, puis restaurer le résultat de la fusion ou reprendre l’import complet. Comparer deux processus sur les fixtures et vérifier les octets lus.
-2. Garder la position des événements portant les diffs. Relire l’événement demandé après contrôle de la source. Vérifier les éditions partielles, absentes, inversées, les sous-agents et le remplacement ou la suppression du journal.
-3. Raccorder le lecteur asynchrone à la sélection visible, y compris depuis l’accueil. Écarter les réponses tardives. Vérifier l’isolation des imports explicites et l’absence de contenus sensibles sur disque.
-4. Mesurer plusieurs paires de démarrages sous WSLg, documenter le comportement et exécuter les contrôles Rust.
 
 **Résultats du 14 décembre 2026.** Chaque série comporte cinq paires de processus sous WSLg, espacés de deux secondes, avec les mêmes [sources fictives](docs/usage.md#vérification). Chaque paire commence avec un index vide. Le tableau donne les médianes et compte uniquement les octets lus dans les journaux.
 
@@ -95,170 +61,6 @@ Pour chaque compactage, distinguer les volumes de contexte attestés, les élém
 
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
-### Tâche 11
-
-**Spécification.** La [fiche 11](docs/specs/11-reconstruction-cache.spec.md) exige que les bibliothèques, avertissements et diffs restent ceux de l’import complet pour le périmètre choisi. Un index absent, endommagé ou incompatible doit pouvoir être reconstruit. Un cache indisponible ne doit pas bloquer la lecture. Depuis l’accueil, le vidage doit signaler son résultat et préserver les sources, les préférences et les fichiers étrangers à l’index. Une actualisation antérieure ne doit pas annuler le vidage.
-
-**Plan et vérification.**
-
-1. Comparer les ouvertures de bibliothèques et les diffs à la lecture directe sur les fixtures. Vérifier le format de lecture et l’intégrité avant réutilisation, puis mesurer les lectures après reconstruction dans un nouveau processus.
-2. Isoler les erreurs de cache des avertissements d’import. Tester un emplacement indisponible et un périmètre réduit.
-3. Borner le vidage aux index et à leurs fichiers temporaires. Vérifier le double vidage, les collisions, les échecs et une actualisation en cours.
-4. Raccorder le bouton et son résultat à l’accueil, documenter le parcours, exécuter les contrôles Rust et les essais WSLg isolés, puis relire le commit.
-
-## Démos de la V0
-
-- À la première ouverture de **Démos**, la fenêtre affiche PY-1. On peut sélectionner une démo et un diff. La vue indique que les données en mémoire sont synthétiques et que chaque résultat est simulé.
-- Le diff unifié, les trois états et la consigne fictive `AGENTS.md:12` restent visibles ensemble. « Le cœur métier ne doit pas dépendre de l’infrastructure. »
-- Chaque démo présente **deux snapshots successifs** du même changement métier. PY-1 et TS-1 introduisent une abstraction du domaine. PY-2 et TS-2 montrent le diff depuis le premier snapshot de leur démo et remplacent cette abstraction par un import direct de l’infrastructure.
-- Le modèle Rust indépendant de GPUI relie règles, snapshots, preuves, annotations et contrôles. Une seule vue présente ses décisions. Le diff reste du texte opaque et le langage une métadonnée facultative.
-
-## Cas attendus
-
-| Snapshot | Transmission | Conformité du diff | Contrôle simulé |
-| --- | --- | --- | --- |
-| PY-1 | Transmise | Conforme | Réussi sur PY-1 |
-| PY-2 | Inconnue | Violation | Aucun sur PY-2. Succès antérieur sur PY-1. |
-| TS-1 | Inconnue | Conforme | Sauté sur TS-1 |
-| TS-2 | Transmise | Violation | Échoué sur TS-2 |
-
-La transmission exige une preuve dans le contexte qui a produit le diff. La conformité reprend l’annotation et la justification du scénario, sans attribuer d’intention à l’agent. Seul un succès pour la règle et le snapshot sélectionnés valide le contrôle. L’historique reste distinct du résultat courant.
-
-## Conception
-
-L’exemple commun est l’enregistrement d’une commande. Le premier diff passe par un dépôt de commandes défini dans le domaine. Le deuxième le remplace par un accès direct à une implémentation SQLite fictive. Aucune base n’est créée.
-
-### Fenêtre unique
-
-L’interface utilise Inter pour la lecture et les contrôles et JetBrains Mono pour le diff. Des séparateurs discrets délimitent la consigne, le diff et les trois réponses. Les signes + et − accompagnent les couleurs des ajouts et suppressions. Les états restent lisibles en toutes lettres.
-
-Exemple de lecture après le passage de PY-1 à PY-2. Les crochets repèrent la sélection. Le diff est abrégé dans ce croquis.
-
-```text
-AgentReplay                                         Données synthétiques
-Démo   [Python]  TypeScript                          Diff   PY-1  [PY-2]
-
-AGENTS.md:12    Le cœur métier ne doit pas dépendre de l’infrastructure.
-
-Diff unifié · PY-2                      Transmission    Inconnue
-                                        Conformité      Violation
-- from domain import OrderRepository    Le domaine importe directement
-+ from infra import SqliteOrderStore    le stockage SQLite.
-
-                                        Contrôle simulé   Aucun sur PY-2
-                                        Historique        Succès simulé sur PY-1
-```
-
-### Contrat Rust interne
-
-- `Replay::synthetic()` construit les données en mémoire. `Replay::demos()` expose les démos, leurs libellés, leur langage facultatif et leurs snapshots ordonnés. La vue conserve uniquement la sélection en plus du jeu de données. Le changement de démo ouvre son premier snapshot.
-- `Replay::review(snapshot_id)` renvoie un `Review` pour la règle du scénario. Il contient l’identité du snapshot, le diff brut, la source et le texte de la règle, la transmission, la conformité, sa justification, le contrôle courant et l’historique.
-- Le modèle relie la preuve à la règle et au contexte de production du snapshot. Il sélectionne le résultat courant par couple règle et snapshot. L’historique provient des snapshots antérieurs de la même démo pour cette règle, indépendamment de l’ordre des clics.
-- Sur PY-2, le contrôle courant est absent. Le succès simulé de PY-1 figure dans l’historique même si on ouvre PY-2 plusieurs fois. Revenir à PY-1 ne fait apparaître aucun résultat futur. La vue se limite au rendu des champs fournis.
-
-Le modèle expose les signatures suivantes aux deux agents. Les identifiants passés à `review` proviennent exclusivement de `demos`.
-
-| Accès | Données exposées à la vue |
-| --- | --- |
-| `Replay::synthetic() -> Self` | Jeu de données en mémoire. |
-| `Replay::demos(&self) -> &[Demo]` | Chaque démo expose `label: &'static str`, `language: Option<&'static str>` et `snapshots` ordonnés. Chaque snapshot expose `id: &'static str`. |
-| `Replay::review(&self, snapshot_id: &str) -> Review` | Les champs `snapshot_id`, `diff`, `rule_source`, `rule_text` et `justification` sont des `&'static str`. Les autres champs sont `transmission: Transmission`, `compliance: Compliance`, `current: Option<CheckStatus>` et `history: Vec<HistoricalCheck>`. |
-| États | `Transmission::{Sent, Unknown}`, `Compliance::{Compliant, Violation}`, `CheckStatus::{Passed, Skipped, Failed}`. Chaque `HistoricalCheck` expose `snapshot_id: &'static str` et `status: CheckStatus`. |
-
-## Exécution depuis Windows
-
-**Codex reste sous Windows.** PowerShell appelle `wsl.exe` pour toutes les commandes Cargo. Ubuntu 24.04 sous WSL 2 compile un exécutable Linux dans le projet existant, sur le disque C. [WSLg](https://learn.microsoft.com/fr-fr/windows/wsl/tutorials/gui-apps) affiche sa fenêtre sur le bureau Windows. La compilation native Windows reste hors périmètre.
-
-**Dépendances actuelles.** Le projet utilise `gpui` et `gpui_platform` en version exacte `0.3.0`, avec [Wayland comme seul backend Linux](https://gpui.rs/docs/platforms/linux/). Les options par défaut sont désactivées et `wayland` est activé sur `gpui_platform`. Les imports JSON utilisent `serde_json` 1.0.
-
-**Version de Rust.** `gpui-macros` 0.3.0 utilise [`str::trim_prefix`](https://doc.rust-lang.org/stable/std/primitive.str.html#method.trim_prefix), stabilisée en Rust 1.100. Le fichier `rust-toolchain.toml` sélectionne Rust 1.100.1 pour AgentReplay.
-
-## Étapes réalisées pour la V0
-
-### 1. Vérifier la compilation et le rendu sous WSLg
-
-Le projet Rust et son fichier de verrouillage ont été initialisés dans le dossier courant. La vérification avec [cargo tree](https://doc.rust-lang.org/cargo/commands/cargo-tree.html) a confirmé que `wayland` est actif et `x11` absent pour `gpui`, `gpui_platform` et `gpui_platform_linux`.
-
-Le premier essai a confirmé la lisibilité du texte accentué dans une fenêtre GPUI sous WSLg.
-
-### 2. Développer le modèle et la vue en parallèle
-
-- **Modèle** — `src/model/` construit les deux démos et calcule les champs de `Review`. Les tests couvrent les quatre cas attendus, une preuve issue d’un autre contexte, un succès pour une autre règle et l’absence de métadonnée de langage. Ils vérifient que l’historique reste identique quel que soit l’ordre des sélections.
-- **Interface** — `src/main.rs` ouvre la fenêtre et `src/ui/` affiche les champs fournis par le modèle et gère les sélections. Les décisions métier restent dans le modèle.
-
-### 3. Vérifier la V0 et documenter le lancement
-
-Exécuter ces commandes PowerShell depuis la racine du projet pour reproduire les vérifications sous WSL.
-
-```powershell
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo tree -e features -i gpui -i gpui_platform -i gpui_platform_linux'
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo fmt --check && cargo check --locked && cargo test --locked && cargo clippy --locked --all-targets -- -D warnings'
-wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo run --locked'
-```
-
-| Parcours à vérifier | Résultat attendu |
-| --- | --- |
-| Lancement sans argument → Accueil | Les lignes Copilot CLI et Codex indiquent la dernière session disponible ou l’état de la lecture. |
-| Accueil → Démos → PY-1 | La règle, le diff et les trois états sont visibles ensemble. Les données synthétiques et la simulation sont signalées. |
-| PY-1 → PY-2 → PY-2 | Le contrôle courant reste absent. Le succès de PY-1 apparaît une seule fois dans l’historique. |
-| PY-2 → PY-1 | Aucun résultat futur ne figure dans l’historique. |
-| PY-2 → TypeScript → TS-2 | La démo s’ouvre sur TS-1 avec un contrôle sauté. TS-2 affiche un échec et conserve TS-1 dans l’historique, sans résultat Python. |
-| TS-2 → Python | La sélection revient à PY-1. Les trois états correspondent au tableau des cas attendus. |
-
-Le [README](README.md#installing-on-wsl) indique comment installer et lancer l’application sous WSL. Le [guide](docs/usage.md#démos-et-apparence) présente les démos Python et TypeScript. Le bilan distingue les contrôles automatisés, les parcours réellement observés et les vérifications bloquées.
-
-## Premier harness · Copilot CLI
-
-### Spécification
-
-Lire les journaux locaux `events.jsonl` de Copilot CLI et les exports OpenTelemetry en JSONL. L’application ne lance pas Copilot, ne change aucun de ses réglages et n’envoie rien sur le réseau. Les démos restent accessibles dans leur onglet.
-
-- Depuis Windows avec WSL, retrouver les sessions Ubuntu et celles du profil Windows du projet. Permettre aussi de passer explicitement un fichier ou un dossier de sessions et des exports OTel au lancement.
-- Présenter les sessions et leurs sources, les modèles, les outils, les skills, les serveurs MCP et les diffs réellement consignés. Distinguer une disponibilité déclarée, un chargement et un appel observé. Signaler les données absentes ou partielles.
-- Rapprocher les traces par identifiant de session explicite. Une opération réussie ne valide aucune règle. Aucune annotation, preuve ni donnée de démonstration ne doit se retrouver dans une session importée.
-- Lire uniquement les journaux sélectionnés. Ne jamais ouvrir les fichiers ou exécuter les commandes qu’ils mentionnent. Ne pas afficher les prompts, raisonnements, arguments ou résultats bruts. Seuls les diffs attribuables à une édition et les métadonnées utiles font partie de la vue.
-
-### Plan et vérification
-
-1. Isoler la lecture des fichiers et le modèle d’observation de GPUI. Déclarer `serde_json` déjà verrouillé, avec l’accord de l’utilisateur.
-2. Normaliser séparément les événements Copilot et les traces OTel. Tester les appels, les diffs, le rattachement aux sessions, les doublons, les traces incomplètes et le traitement des champs absents.
-3. Ajouter une vue Copilot CLI avec sélection de session, consultation du contexte et des modifications. Conserver Inter, la palette neutre et les démos. Documenter les sources et les limites.
-4. Exécuter les tests, le formatage et Clippy via WSL. Vérifier les journaux locaux par compteurs sans divulguer leur contenu et parcourir des exemples anonymes sous WSLg.
-
-## Deuxième harness · Codex Desktop et Codex CLI
-
-### Spécification
-
-Lire les sessions locales des deux clients dans un onglet Codex. Identifier l’origine par les métadonnées du fil, en distinguant Desktop, CLI et les origines non identifiées. Conserver les démos, l’import Copilot et la lecture seule. Aucune exécution de Codex, ouverture du dépôt, connexion réseau ou lecture de la base de données de Codex.
-
-- Trouver les journaux `rollout-*.jsonl` sous Windows et WSL. Accepter des fichiers et des dossiers explicites avec `--codex`. Si des sources sont indiquées, ne découvrir aucun autre journal automatiquement.
-- Lire les métadonnées des modèles et outils et les événements de modification effectivement terminés. Ne conserver ni messages, ni instructions, ni raisonnements, ni commandes, ni résultats bruts. Ne pas attribuer à un fil les opérations d’un autre.
-- Restituer les changements consignés et signaler les données manquantes. Ne pas interpréter une demande d’édition comme une preuve de réussite. Conserver la séparation entre observations, conformité et contrôle.
-- **Précision de l’utilisateur.** Intégrer les sous-agents à la session en cours d’analyse. Dans l’onglet Sous-agents de la conversation, afficher le nom, le modèle et les éditions de chaque fil enfant. Permettre de consulter séparément son contexte et ses modifications, puis de revenir à la liste. Écarter les fils internes de contrôle et ne rattacher aucun enfant sur la seule base de l’heure ou du nom.
-
-### Plan et vérification
-
-1. Partager le modèle de session, la lecture JSONL bornée et la vue existante. Isoler les deux imports et leurs sélections, y compris lors des chargements asynchrones.
-2. Décoder les journaux Desktop et CLI et le flux JSONL de `codex exec --json`. Tester sur des exemples fictifs les variantes de format, les doublons, les liens de fil, les statuts, les données manquantes et l’isolation des sources.
-3. Vérifier les compteurs d’import locaux sans divulguer le contenu. Relire le rendu sous WSLg sur des exemples fictifs, documenter le lancement, puis vérifier le formatage, les tests et Clippy via WSL.
-
-## Refonte de l’interface et accueil
-
-### Spécification
-
-Sans argument, l’application ouvre **Accueil** et charge les deux bibliothèques en arrière-plan. Copilot CLI et Codex ont chacun une entrée. Codex regroupe Desktop et CLI. Chaque entrée ouvre la dernière édition de la conversation la plus récemment active, ou son contexte si aucune édition n’est disponible. Une session reprise remonte selon son activité. Un sous-agent ne remplace jamais la conversation principale. Les erreurs et absences de données restent visibles. Un import explicite ouvre l’onglet demandé et limite la lecture aux sources indiquées.
-
-La navigation présente les icônes SVG des deux harness et garde les démos accessibles. L’interface conserve Inter. Les diffs utilisent JetBrains Mono et une présentation commune avec noms des fichiers, compteurs, numéros de ligne, marques + et −, contexte et séparateurs de blocs. Les informations techniques du patch ne doivent pas masquer les changements. Les contrôles et les preuves restent distincts des observations.
-
-Deux réglages indépendants permettent de choisir l’apparence de l’interface et celle du code. L’affichage doit rester lisible dans chaque combinaison, à la taille minimale et au clavier. Les journaux, les réglages des harness et les dépôts restent en lecture seule.
-
-### Plan et vérification
-
-1. Vérifier les horodatages et calculer la dernière activité par bibliothèque. Tester les reprises de session, doublons, fusions et fils enfants.
-2. Intégrer la police et les SVG au binaire. Mutualiser les couleurs, la navigation et les contrôles. Construire l’accueil, les états de chargement et l’accès direct aux sessions.
-3. Utiliser un lecteur de diff unique dans les imports, les sous-agents et les démos. Préserver les données manquantes, l’indentation, les numéros et la sélection. Vérifier les contrastes et les cas limites par tests.
-4. Exécuter le formatage, les tests et Clippy dans WSL. Contrôler sous WSLg la navigation et les thèmes sur des sessions fictives. Mettre à jour le README.
-
 ## Journal de travail
 
 - **Cadrage terminé.** Les deux snapshots successifs par démo, la session Windows et les deux dépendances avec Wayland uniquement sont validés. Aucune question de conception ne reste ouverte.
@@ -270,7 +72,7 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Interface simplifiée.** À la demande de l’utilisateur, le principal a intégré Inter, retiré les cartes et les pastilles et rapproché la justification du verdict. Les sélecteurs réutilisent les interactions GPUI. L’ajout de GPUI Kit ne s’est pas avéré nécessaire.
 - **Contrôles automatisés réussis.** Formatage, `cargo check`, cinq tests et Clippy avec refus des avertissements ont réussi sous Ubuntu. Les quatre fichiers de diff sont reconnus par `git apply --numstat`. Une vérification en mémoire a confirmé que les suppressions et le contexte de chaque deuxième diff correspondent au premier snapshot.
 - **Parcours vérifiés sous WSLg.** Les quatre vues ont été contrôlées par capture à 1 080 × 620. PY-2 affiche un seul succès antérieur après deux sélections et aucun résultat courant. Le retour à PY-1 efface l’historique. Chaque changement de démo ouvre son premier snapshot. La touche Tab déplace le focus et Entrée active la sélection. La fermeture de la fenêtre termine le processus normalement.
-- **V0 terminée.** La [commande PowerShell qui réutilise le cache Linux](AGENTS.md#vérifier-depuis-windows) a été testée. Mesa émet des messages EGL et Zink au démarrage sur cette machine. Ils n’ont empêché aucun des parcours vérifiés.
+- **V0 terminée.** La [commande PowerShell qui réutilise le cache Linux](scripts/check.ps1) a été testée. Mesa émet des messages EGL et Zink au démarrage sur cette machine. Ils n’ont empêché aucun des parcours vérifiés.
 
 - **Copilot CLI.** L’utilisateur a validé les deux sources en lecture seule et `serde_json` 1.0.157 déjà verrouillé. Modèle a livré le décodage du journal natif et WSL celui des traces OTel. Le principal a repris et intégré les deux lecteurs dans `src/copilot/`, branché les sources et la vue GPUI et assuré la vérification.
 - **Décisions d’import.** Avant la refonte de l’accueil, la lecture automatique commençait à l’ouverture de l’onglet. Les options explicites limitent l’import aux fichiers indiqués. Les traces réparties entre plusieurs exports sont regroupées avant le rattachement des opérations. Une trace ambiguë reste sans attribution. Si un journal existe en plusieurs exemplaires, le lecteur retient la liste d’éditions la plus longue pour éviter de les compter deux fois.
@@ -342,68 +144,44 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Cadrage des tâches 20 à 22 du 14 décembre 2026.** Le principal tient le plan, rédige les fiches et le sommaire, crée les issues et adapte la consigne de publication du dépôt. Les agents Détection et Préférences ont vérifié en lecture seule la découverte des journaux, les arguments de lancement et les réglages existants. Prévoir une fiche commune à Claude Code et Antigravity, une pour la première configuration et la détection des installations, puis une pour l’onglet Paramètres. Vérifier les liens et la correspondance des critères avec GitHub.
 
 - **Fiches et issues créées.** Les issues #9, #10 et #11 reprennent chacune les sept critères de leur fiche. Le parcours prévu distingue une installation de la présence de journaux et respecte les lancements limités à des sources explicites. Le premier lancement et les paramètres partageront les mêmes favoris. L’ordre validé reste inchangé. Le principal a vérifié les 75 liens et ancres locaux des six fichiers modifiés et comparé les trois issues aux fiches. Aucun changement de code ni essai Rust pour ce cadrage.
-- **Consigne du dépôt.** À la demande de l’utilisateur, les commits et les push ordinaires liés au travail demandé dans AgentReplay ne nécessitent plus de confirmation supplémentaire. Les protections concernant les commandes destructives, le force-push et la mise en production restent en vigueur.
+- **Audit des consignes du 14 décembre 2026.** Le principal a tenu le journal et préparé les contrôles avec une relecture de l’inventaire par un agent distinct. Protocole `0cf3b11f8d7a` établi avant les essais sur le rattachement des sous-agents Codex. Trois essais par contexte, huit points de tests et deux de revue anonyme. Le texte plus long devait gagner deux points de médiane. Les trois médianes sont nulles avec sept échecs de compilation. On conserve les trois consignes minimales. Cet essai ne mesure pas l’utilité des fiches pour leurs propres tâches.
+- **Vérifications.** Les tests de rattachement rejettent les deux solutions compilables en cas de parent ambigu ou de chaîne orpheline. Sur le code du projet, 99 tests Rust, les deux essais WSLg isolés, le formatage, la compilation, Clippy et les liens locaux passent. Les avertissements Mesa persistent sans bloquer les essais. Aucun blocage pour la tâche 12.
 
 ## Tâches à faire
 
-L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex CLI. Elle n’ouvre aucun dépôt, n’analyse aucun code et n’exécute aucun contrôle. La collecte active de traces et le stockage en base restent hors périmètre.
-
-### Impact du compactage sur le contexte et l’efficacité du modèle
-
-- [x] Repérer chaque compactage signalé dans le journal. Le situer dans la session et indiquer le modèle et le fil concernés. Traiter séparément les compactages successifs et ceux des sous-agents.
-- [x] Afficher le volume de contexte avant et après chaque compactage, en tokens et en pourcentage de réduction lorsque les deux mesures sont disponibles. Indiquer quelles consignes ou informations ont été perdues uniquement si les traces permettent de le vérifier.
-- [x] Comparer des périodes de même durée ou de même nombre de tours avant et après le compactage. Afficher les variations observables de temps, de tokens consommés, d’appels répétés et de tentatives nécessaires pour aboutir à une édition réussie. Préciser la période et le nombre d’observations.
-
-**Critère de validation.** Une réduction de 40 % du nombre de tokens ne suffit pas à conclure que le modèle a perdu 40 % de ses informations ou de son efficacité. Distinguer les pertes attestées, les variations observées et les effets impossibles à évaluer. Afficher « Impact indéterminé » si le journal s’arrête au compactage ou si les données manquent.
-
-### Statistiques et comparaison de sessions
-
-- [x] Ajouter une vue **Statistiques** à la session analysée. Présenter, selon les données disponibles, la durée observée, les modèles, les tours, les tokens en entrée et en sortie, les appels d’outils, les erreurs, les compactages, les fichiers modifiés et les lignes ajoutées ou supprimées.
-- [x] Distinguer les statistiques du fil principal et de ses sous-agents. Identifier les totaux partiels et éviter de compter deux fois une opération présente dans le journal et dans un export OpenTelemetry.
-- [x] Depuis une session de référence, sélectionner une ou plusieurs autres sessions Copilot CLI ou Codex. Afficher les valeurs côte à côte, les écarts et les différences de modèle, de harness et de périmètre qui influencent la comparaison.
-- [x] Simplifier la vue **Statistiques**. À l’ouverture, afficher uniquement les statistiques de la session sélectionnée et mettre en avant les indicateurs essentiels. Utiliser des graphiques GPUI Kit uniquement lorsqu’ils facilitent la lecture, en gardant les valeurs et leurs unités accessibles. Afficher le tableau comparatif et les écarts seulement après une action sur **Comparer** et la sélection d’au moins une autre session.
-- [ ] **[19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md)** — Adopter **Synthèse** avec des indicateurs neutres par défaut et une couleur au choix pour chacun. Abréger les tokens et les durées, montrer les valeurs exactes au survol et au clavier, et conditionner les économies RTK à sa détection. Rechercher une session par nom. Afficher le titre en premier et l’identifiant en plus petit uniquement si des fichiers ont été modifiés.
-
-**Critère de lisibilité.** À 820 × 480, la durée, la consommation de tokens et les erreurs se repèrent dès l’ouverture de la fiche. La mention « Référence », les colonnes de comparaison et les écarts sont absents. Quitter la comparaison ramène à cette fiche sans changer de session.
-
-**Critère de comparaison.** Les chiffres de la session de référence restent identiques entre sa fiche et la comparaison. Une mesure absente est indiquée comme indisponible. Les écarts ne sont calculés qu’entre mesures comparables et aucun pourcentage n’est calculé sur une référence nulle.
-
-### Animations fluides dans toute l’application
-
-- [ ] Prévoir un retour visuel discret pour chaque interaction à la souris et au clavier, du survol et de la prise de focus jusqu’au clic, à la sélection et au défilement.
-- [ ] Harmoniser les transitions entre pages, onglets, sessions, sous-agents et diffs, ainsi que l’actualisation, l’ouverture et la fermeture des réglages et les changements de thème. S’appuyer sur le [guide des animations de GPUI Kit](https://gpui-kit.com/docs/animation/).
-- [ ] Respecter la préférence de réduction des animations. Garder les sélections et le focus immédiatement visibles et préserver la lisibilité du code pendant les transitions.
-
-**Critère de validation.** Sous WSLg, enchaîner rapidement les interactions sur un long diff, à la souris puis au clavier. La dernière action prend effet immédiatement, sans saut de défilement, perte de focus ni animation en attente. Le même parcours fonctionne avec les animations désactivées.
+Les [fiches](docs/specs/README.md) portent les critères d’acceptation. La collecte active des traces et le stockage en base restent hors périmètre.
 
 ### Cache local des sessions
 
-**Objectif.** Accélérer l’affichage de l’accueil et l’actualisation des bibliothèques Copilot CLI et Codex. L’[index local](docs/usage.md#index-local) se réutilise par bibliothèque entière. Le cache de compilation Cargo et les préférences d’apparence en sont indépendants.
+- [ ] [12. Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([#3](https://github.com/anthonyroll/agent-replay/issues/3))
 
-- [x] Mesurer sur un même jeu de journaux fictifs le délai d’affichage des dernières sessions, le temps total d’import et le volume relu au démarrage et lors d’**Actualiser**.
-- [x] Réutiliser entre deux lancements un index local des sessions inchangées. Limiter les données persistées aux métadonnées nécessaires et charger les diffs à la demande depuis les sources. Exclure les prompts, raisonnements, commandes, sorties brutes et contenus de fichiers.
-- [ ] Détecter les nouveaux journaux, les ajouts en fin de fichier, les rotations, remplacements, troncatures et suppressions. Recalculer les sessions et rattachements concernés, y compris les sous-agents et les traces OpenTelemetry réparties sur plusieurs exports. Préserver le périmètre des imports explicites.
-- [x] Invalider les entrées si le format de lecture change. Reconstruire un cache absent ou corrompu et permettre de le vider sans toucher aux journaux ni aux préférences. Si le cache est inaccessible, conserver la lecture directe.
-
-**Critère de validation.** Comparer un import à froid et un second lancement sur les mêmes données. Le second affiche l’accueil plus vite sans relire le contenu des journaux inchangés. Après ajout, modification ou suppression d’une source, vérifier que les sessions, leur ordre, les sous-agents, les compteurs et les diffs correspondent à un import complet. Un import explicite ne doit jamais faire réapparaître une session hors de son périmètre.
+Comparer sur les mêmes données l’[index initial](docs/specs/10-index-local.spec.md), la [reconstruction](docs/specs/11-reconstruction-cache.spec.md) et l’actualisation à un import complet.
 
 ### Autres tâches déjà prévues
 
-- [x] Préciser le contexte observable pour chaque modification, au-delà des informations disponibles pour le fil entier.
-- [x] Repérer les coûts des skills, des compactages et des sorties d’outils. Distinguer les économies estimées par RTK des tokens facturés.
-- [ ] Aider à traduire les règles d’`AGENTS.md` en tests, lint, analyse statique ou CI adaptés au dépôt. Intégrer les résultats existants via des adaptateurs.
-- [ ] Comparer trois exécutions avec la même tâche, le même modèle et la même révision initiale. Utiliser la consigne seule, la même consigne avec un test, puis une consigne courte avec le même test.
+- [ ] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
+- [ ] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
+
+### Animations fluides dans toute l’application
+
+- [ ] [15. Respecter la préférence de réduction des animations](docs/specs/15-reduction-animations.spec.md) ([#6](https://github.com/anthonyroll/agent-replay/issues/6))
+- [ ] [16. Rendre les interactions visibles à la souris et au clavier](docs/specs/16-retours-interaction.spec.md) ([#7](https://github.com/anthonyroll/agent-replay/issues/7))
+- [ ] [17. Harmoniser les transitions sans interrompre la navigation](docs/specs/17-transitions.spec.md) ([#8](https://github.com/anthonyroll/agent-replay/issues/8))
 
 ### Exécutables Windows et Linux
 
-- [ ] **[18. Lancer AgentReplay sans compiler sous Windows et Linux](docs/specs/18-binaires-natifs.spec.md)** — Fournir `agent-replay.exe` pour Windows sans WSL et `agent-replay` pour Linux. Documenter le lancement direct de chaque binaire.
+- [ ] [18. Lancer AgentReplay sans compiler sous Windows et Linux](docs/specs/18-binaires-natifs.spec.md)
 
-**Critère de validation.** Sur chaque système, lancer deux fois la même version hors du dépôt, sans Rust ni Cargo, et ouvrir un diff fictif sans déclencher de compilation.
+### Statistiques et comparaison de sessions
+
+- [ ] [19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md)
+
+À 820 × 480, vérifier que les chiffres de la fiche restent identiques en comparaison et que le retour préserve la session sélectionnée.
 
 ### Harness et configuration
 
-- [ ] **[20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md)** ([#9](https://github.com/anthonyroll/agent-replay/issues/9)) — Ajouter deux bibliothèques et intégrer les fils, les éditions, les statistiques et la comparaison dans les parcours existants.
-- [ ] **[21. Configurer AgentReplay au premier lancement et détecter les harness installés](docs/specs/21-premier-lancement.spec.md)** ([#10](https://github.com/anthonyroll/agent-replay/issues/10)) — Proposer un choix manuel des favoris, une détection locale avec sélection modifiable et la possibilité de passer cette étape.
-- [ ] **[22. Regrouper les réglages de l’application dans un onglet Paramètres](docs/specs/22-parametres.spec.md)** ([#11](https://github.com/anthonyroll/agent-replay/issues/11)) — Réunir les harness, les sources, l’apparence, l’accessibilité et la gestion du cache. Reprendre les choix du premier lancement.
+- [ ] [20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md) ([#9](https://github.com/anthonyroll/agent-replay/issues/9))
+- [ ] [21. Configurer AgentReplay au premier lancement et détecter les harness installés](docs/specs/21-premier-lancement.spec.md) ([#10](https://github.com/anthonyroll/agent-replay/issues/10))
+- [ ] [22. Regrouper les réglages de l’application dans un onglet Paramètres](docs/specs/22-parametres.spec.md) ([#11](https://github.com/anthonyroll/agent-replay/issues/11))
 
-**Critère de validation.** Sur un profil fictif, détecter les installations, corriger la sélection, ouvrir une session puis modifier les favoris depuis les paramètres. Vérifier leur persistance après redémarrage et l’isolation d’un import explicite. Les tâches 20 et 21 peuvent avancer séparément. La tâche 22 réutilise le vidage de la tâche 11 et la configuration de la tâche 21.
+Sur un profil fictif, détecter les installations, choisir les favoris puis les modifier dans Paramètres. Vérifier la persistance après redémarrage et l’isolation d’un import explicite.

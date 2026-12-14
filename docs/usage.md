@@ -1,6 +1,6 @@
 # Utiliser AgentReplay
 
-Après l’[installation sous WSL](../README.md#installation-sous-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
+Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
 L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** vérifie les sources et conserve la sélection si la session existe toujours.
 
@@ -92,12 +92,7 @@ Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1)
 
 Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI avec [Wayland](https://gpui.rs/docs/platforms/linux/).
 
-```bash
-cargo fmt --check
-cargo check --locked
-cargo test --locked
-cargo clippy --locked --all-targets -- -D warnings
-```
+Sous PowerShell à la racine du dépôt, [`.\scripts\check.ps1`](../scripts/check.ps1) vérifie les liens locaux puis lance le formatage en lecture seule, la compilation, les tests et Clippy sous Ubuntu 24.04. Ajoute `-Ui` pour les essais WSLg de vidage pendant une reconstruction et de chargement de l’accueil. La commande `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
 
 L’essai graphique ouvre l’accueil sur des données fictives, lance **Actualiser**, puis ouvre la dernière édition Codex avant de fermer la fenêtre. Il mesure le délai avant import, la durée d’import, le délai jusqu’à l’affichage et les octets lus dans les journaux. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
 
@@ -114,15 +109,6 @@ for paire in 1 2 3 4 5; do
     sleep 2
   done
 done
-```
-
-Pour vérifier le vidage pendant une reconstruction, lance cet essai séparément. Il exige un dossier temporaire neuf et vérifie que les index restent absents avant d’ouvrir un diff.
-
-```bash
-essai=$(mktemp -d)
-XDG_CONFIG_HOME="$essai/config" XDG_CACHE_HOME="$essai" \
-  MESA_SHADER_CACHE_DIR="$essai/mesa" \
-  cargo test --locked ui::measurement::clear_during_refresh -- --ignored --nocapture
 ```
 
 Le [plan de travail](../PLAN.md#ordre-validé) détaille les prochaines étapes.
