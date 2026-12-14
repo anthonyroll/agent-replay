@@ -17,7 +17,7 @@ pub(super) struct Reader {
 }
 
 impl Reader {
-    pub(super) fn push(&mut self, record: &Value) {
+    pub(super) fn push(&mut self, record: &Value, at: super::edition::Record) {
         let Some(event) = record["type"].as_str() else {
             return;
         };
@@ -136,7 +136,7 @@ impl Reader {
             "session.compaction_start" => {
                 session.stats.compact(stamp);
                 let marker = session.stats.compactions.last_mut().unwrap();
-                marker.status = "Fin inconnue";
+                marker.status = "Fin inconnue".into();
                 marker.before = data["preCompactionTokens"].as_u64();
             }
             "session.compaction_complete" => {
@@ -163,7 +163,7 @@ impl Reader {
                     None,
                 );
                 if data["success"] == false {
-                    marker.status = "Échec";
+                    marker.status = "Échec".into();
                     session.stats.error();
                 } else {
                     session.stats.timeline.context_tokens = marker.after;
@@ -244,7 +244,7 @@ impl Reader {
                 session.stats.costs.output(id, data, content);
                 if let Some(change) = change(data, tool.clone()) {
                     session.confirm_change(
-                        change,
+                        change.at(at),
                         id,
                         tool.as_deref().or_else(|| text(&data["toolName"])),
                         stamp,
@@ -278,7 +278,7 @@ fn add_names(set: &mut BTreeSet<String>, entries: &Value) {
     }
 }
 
-fn change(data: &Value, tool: Option<String>) -> Option<Change> {
+pub(super) fn change(data: &Value, tool: Option<String>) -> Option<Change> {
     // Une opération partiellement échouée peut avoir déjà modifié certains fichiers.
     let edits = data["fileEdits"].as_array();
     let files: Vec<_> = edits
@@ -303,6 +303,7 @@ fn change(data: &Value, tool: Option<String>) -> Option<Change> {
         return None;
     }
     Some(Change {
+        record: None,
         context: Default::default(),
         paths: edits
             .into_iter()
@@ -369,7 +370,7 @@ mod tests {
     fn read(records: &[Value]) -> Option<super::super::Session> {
         let mut reader = Reader::default();
         for record in records {
-            reader.push(record);
+            reader.push(record, Default::default());
         }
         reader.finish()
     }

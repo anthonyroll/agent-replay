@@ -2,7 +2,7 @@ use super::stats::Metric;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Cost {
     pub count: u64,
     pub tokens: Metric,
@@ -47,13 +47,14 @@ struct Output {
     saved: Option<u64>,
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Costs {
     pub skills: Cost,
     pub compact: Cost,
     pub outputs: Cost,
     pub billed: Metric,
     pub rtk: Metric,
+    #[serde(skip)]
     pending: BTreeMap<String, Output>,
 }
 

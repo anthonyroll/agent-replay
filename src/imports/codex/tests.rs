@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 fn read(records: Vec<Value>) -> Option<Session> {
     let mut reader = Reader::default();
     for record in records {
-        if !reader.push(&record) {
+        if !reader.push(&record, Default::default()) {
             break;
         }
     }

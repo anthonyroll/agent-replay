@@ -1,7 +1,7 @@
 use super::{Change, costs::Costs, diff_stats, time, timeline::Timeline, windows::Period};
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Metric {
     pub value: Option<u64>,
     pub partial: bool,
@@ -24,12 +24,12 @@ impl Metric {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Compaction {
     pub position: usize,
     pub timestamp: Option<String>,
     pub model: Option<String>,
-    pub status: &'static str,
+    pub status: String,
     pub before: Option<u64>,
     pub after: Option<u64>,
     pub removed: Option<u64>,
@@ -37,9 +37,10 @@ pub(crate) struct Compaction {
     pub periods: Option<[Period; 2]>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Statistics {
     pub costs: Costs,
+    #[serde(skip)]
     pub(super) timeline: Timeline,
     pub duration: Metric,
     pub turns: Metric,
@@ -51,12 +52,18 @@ pub(crate) struct Statistics {
     compactions_partial: bool,
     pub files: [Metric; 3],
     pub incomplete: bool,
+    #[serde(skip)]
     pub(super) records: usize,
+    #[serde(skip)]
     first: Option<String>,
+    #[serde(skip)]
     pub(super) model: Option<String>,
     // Identifiants temporaires, libérés dès la fin du rapprochement des sources.
+    #[serde(skip)]
     turn_ids: BTreeSet<String>,
+    #[serde(skip)]
     pub(super) outcomes: BTreeMap<String, Option<bool>>,
+    #[serde(skip)]
     agent_totals: [Metric; 2],
 }
 
@@ -160,7 +167,7 @@ impl Statistics {
             position: self.records,
             timestamp: timestamp.and_then(time::iso_utc),
             model: self.model.clone(),
-            status: "Terminé",
+            status: "Terminé".into(),
             before: None,
             after: None,
             removed: None,
@@ -333,7 +340,7 @@ mod tests {
             json!({"type":"tool.execution_start","data":{"toolCallId":"c","toolName":"read"}}),
             json!({"type":"tool.execution_complete","data":{"toolCallId":"c","success":false}}),
         ] {
-            reader.push(&event);
+            reader.push(&event, Default::default());
         }
         let mut root = reader.finish().unwrap();
         let mut exports = otel::Reader::default();

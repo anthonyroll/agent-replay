@@ -59,6 +59,7 @@ impl Files {
             return None;
         }
         Some(Change {
+            record: None,
             context: Default::default(),
             label: self.names.join(", "),
             paths: self.paths,
@@ -69,7 +70,7 @@ impl Files {
     }
 }
 
-pub(super) fn file_change(changes: &Value) -> Option<Change> {
+pub(in crate::imports) fn file_change(changes: &Value) -> Option<Change> {
     let mut files = Files::default();
     if let Some(map) = changes.as_object() {
         for (path, change) in map {
@@ -122,7 +123,7 @@ fn whole_file(name: &str, content: &str, add: bool) -> String {
 
 // Certains rollouts CLI conservent uniquement l’appel direct apply_patch et
 // sa réponse. Ne lire que le format de patch, jamais une commande shell ou JS.
-pub(super) fn proposal(call: &Value) -> Option<Change> {
+pub(in crate::imports) fn proposal(call: &Value) -> Option<Change> {
     let args = call["arguments"]
         .as_str()
         .and_then(|s| serde_json::from_str::<Value>(s).ok());

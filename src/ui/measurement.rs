@@ -1,6 +1,6 @@
 //! Essai WSLg isolé, sans découverte automatique ni instrumentation du binaire livré.
-use super::AgentReplay;
-use crate::imports::Sources;
+use super::{AgentReplay, Page, sessions::DiffState};
+use crate::imports::{Harness, Sources};
 use gpui::{Context, Window};
 use std::{
     sync::atomic::{AtomicU64, Ordering},
@@ -11,6 +11,10 @@ static BYTES: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn record_bytes(count: u64) {
     BYTES.fetch_add(count, Ordering::Relaxed);
+}
+
+pub(crate) fn bytes() -> u64 {
+    BYTES.load(Ordering::Relaxed)
 }
 
 struct Sample {
@@ -64,6 +68,20 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
         return;
     }
     let Some(sample) = CURRENT.take() else { return };
+    if sample.name == "Édition" {
+        match &view.codex.diff {
+            DiffState::Loading => CURRENT.set(Some(sample)),
+            DiffState::Ready(raw) => {
+                assert!(!raw.is_empty() && bytes() > 0);
+                window.on_next_frame(|_, cx| {
+                    println!("Édition Codex · {} octets", bytes());
+                    cx.quit();
+                });
+            }
+            _ => panic!("La dernière édition Codex doit avoir un diff"),
+        }
+        return;
+    }
     for browser in [&view.copilot, &view.codex] {
         let library = browser.library.as_ref().unwrap();
         assert!(library.warnings.is_empty() && library.latest_index().is_some());
@@ -76,7 +94,7 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
             sample.import_start.duration_since(sample.start),
             sample.imported.unwrap(),
             sample.start.elapsed(),
-            BYTES.load(Ordering::Relaxed)
+            bytes()
         );
         if sample.name == "Démarrage" {
             start("Actualiser");
@@ -85,7 +103,12 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
                 cx.notify();
             });
         } else {
-            cx.quit();
+            start("Édition");
+            entity.update(cx, |view, cx| {
+                view.page = Page::Harness(Harness::Codex);
+                view.codex.open_latest();
+                cx.notify();
+            });
         }
     });
 }

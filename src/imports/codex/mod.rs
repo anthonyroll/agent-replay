@@ -1,4 +1,4 @@
-mod changes;
+pub(super) mod changes;
 mod reader;
 #[cfg(test)]
 mod tests;
@@ -11,6 +11,7 @@ use std::{
 
 use super::{
     Library, Origin, Session,
+    index::Source,
     sources::{import_while, local_path, windows_profile},
 };
 use reader::Reader;
@@ -54,9 +55,8 @@ fn list(dir: &Path, depth: u8, files: &mut BTreeSet<PathBuf>) -> io::Result<()> 
     Ok(())
 }
 
-pub(super) fn load(paths: Vec<PathBuf>) -> Library {
+pub(super) fn files(paths: Vec<PathBuf>, warnings: &mut Vec<String>) -> BTreeSet<PathBuf> {
     let mut files = BTreeSet::new();
-    let mut warnings = Vec::new();
     for path in paths {
         if path.is_dir() {
             if let Err(error) = list(&path, 0, &mut files) {
@@ -66,11 +66,18 @@ pub(super) fn load(paths: Vec<PathBuf>) -> Library {
             files.insert(path);
         }
     }
+    files
+}
+
+pub(super) fn load(files: &[Source], mut warnings: Vec<String>) -> Library {
     let mut sessions = Vec::new();
-    for path in files {
+    for (index, file) in files.iter().enumerate() {
         let mut reader = Reader::default();
         let before = warnings.len();
-        if import_while(&path, &mut warnings, |record| reader.push(record)) && !reader.ignored {
+        if import_while(&file.path, index, &mut warnings, |record, at| {
+            reader.push(record, at)
+        }) && !reader.ignored
+        {
             if let Some(mut session) = reader.finish() {
                 if warnings.len() != before {
                     session.mark_incomplete();

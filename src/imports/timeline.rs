@@ -5,7 +5,7 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct EditContext {
     pub at_call: bool,
     pub position: usize,
@@ -385,7 +385,7 @@ mod tests {
         assert_eq!(marker.reduction(), None);
         marker.before = Some(2);
         assert_eq!(marker.reduction(), Some(-50.));
-        marker.status = "Échec";
+        marker.status = "Échec".into();
         assert_eq!(marker.reduction(), None);
     }
 
@@ -439,7 +439,7 @@ mod tests {
             json!({"type":"tool.execution_complete","data":{"toolCallId":"b","success":false,"fileEdits":[{"path":"b.txt"}]}}),
             json!({"type":"tool.execution_complete","data":{"toolCallId":"a","success":true,"fileEdits":[{"path":"a.txt"}]}}),
         ] {
-            reader.push(&event);
+            reader.push(&event, Default::default());
         }
         let root = reader.finish().unwrap();
         let partial = &root.changes[0].context;

@@ -4,15 +4,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**Dernier point du 14 décembre 2026.** Le premier commit regroupe les [tâches 1 à 5](#tâches-1-à-5) et les [tâches 5 bis à 9](#tâches-5-bis-à-9). La préparation de la publication sur `main` comprend le contrôle des fichiers à publier, des journaux fictifs et des métadonnées Git. Aucun blocage connu.
+**Dernier point du 14 décembre 2026.** [Issue #1](https://github.com/anthonyroll/agent-replay/issues/1) implémentée. L’accueil et les deux bibliothèques réutilisent un index de métadonnées. Le lecteur charge chaque diff depuis son journal à la demande. Les [mesures de la tâche 10](#tâche-10) et les contrôles Rust ont réussi. Aucun blocage connu.
 
-**Prochaine étape.** Il reste huit tâches. La tâche 10 de l’[ordre validé](#ordre-validé) ouvre le chantier du [cache local](#cache-local-des-sessions). Définir les métadonnées de l’index et le chargement des diffs à la demande avant de coder. Les consignes de travail sont dans [AGENTS.md](AGENTS.md).
+**Prochaine étape.** Il reste sept tâches. La [tâche 11](docs/specs/11-reconstruction-cache.spec.md) porte sur la reconstruction et le vidage du cache. La tâche 12 traitera les changements de sources de façon incrémentale.
 
-**Limites des vérifications.** Les essais des tâches 1 à 9 utilisent exclusivement des données fictives. Les champs détaillant les volumes, les pertes de consignes, la facturation ou RTK sont facultatifs. Leur présence dans des journaux personnels n’a pas été vérifiée. Les messages Mesa au démarrage sous WSLg n’ont pas empêché l’affichage.
+**Limites des vérifications.** Les essais des tâches 1 à 10 utilisent exclusivement des données fictives. Les champs détaillant les volumes, les pertes de consignes, la facturation ou RTK sont facultatifs. Leur présence dans des journaux personnels n’a pas été vérifiée. Les messages Mesa au démarrage sous WSLg n’ont pas empêché l’affichage.
 
 ## État au 14 décembre 2026
 
-**7 lots livrés**
+**8 lots livrés**
 
 - [x] **V0** — Application native Rust et GPUI sous WSLg, deux démos et quatre snapshots avec contrôles simulés.
 - [x] **Copilot CLI** — Lecture locale des journaux `events.jsonl` et des exports OpenTelemetry, rapprochement des sources, contexte et modifications.
@@ -21,14 +21,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
 - [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](README.md#statistiques-et-comparaison).
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](README.md#compactages) et [coûts observés](README.md#coûts-observés).
+- [x] **Index local** — Restauration des bibliothèques inchangées et lecture du diff de l’édition visible depuis la source.
 
-La dernière vérification a validé 85 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
+La dernière vérification a validé 91 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**8 [tâches à faire](#tâches-à-faire)**
+**7 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
-| [Cache local](#cache-local-des-sessions) | 3 | Réutiliser un index, détecter les changements et gérer les invalidations. |
+| [Cache local](#cache-local-des-sessions) | 2 | Gérer la reconstruction, le vidage et les changements de sources. |
 | [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
 
@@ -68,6 +69,26 @@ Pour chaque compactage, distinguer les volumes de contexte attestés, les élém
 2. Relier les éditions aux appels par identifiant, conserver uniquement des métadonnées et isoler chaque fil.
 3. Enrichir les marqueurs de compactage, calculer les périodes comparables et relever les coûts sans sommer deux représentations d’une opération.
 4. Tester les données absentes, les doublons, les compactages successifs et terminaux, les changements de modèle et les sous-agents sur données fictives. Vérifier les parcours GPUI sous WSLg, les contrôles Rust et la documentation.
+
+### Tâche 10
+
+**Spécification.** La [fiche 10](docs/specs/10-index-local.spec.md) fait de l’import complet la référence. Après redémarrage, l’accueil et les deux bibliothèques doivent restituer les mêmes fils, indicateurs, avertissements et éditions sans lire le contenu des sources inchangées. Seule l’ouverture d’une édition demande son diff. Les journaux, les contenus et les diffs restent hors de l’index, y compris pendant son écriture.
+
+**Plan et vérification.**
+
+1. Redécouvrir le périmètre avant chaque lecture. Comparer les sources locales et leurs métadonnées par bibliothèque, puis restaurer le résultat de la fusion ou reprendre l’import complet. Comparer deux processus sur les fixtures et vérifier les octets lus.
+2. Garder la position des événements portant les diffs. Relire l’événement demandé après contrôle de la source. Vérifier les éditions partielles, absentes, inversées, les sous-agents et le remplacement ou la suppression du journal.
+3. Raccorder le lecteur asynchrone à la sélection visible, y compris depuis l’accueil. Écarter les réponses tardives. Vérifier l’isolation des imports explicites et l’absence de contenus sensibles sur disque.
+4. Mesurer plusieurs paires de démarrages sous WSLg, documenter le comportement et exécuter les contrôles Rust.
+
+**Résultats du 14 décembre 2026.** Médianes de cinq paires de processus sous WSLg, espacés de deux secondes, avec les mêmes [sources fictives](docs/usage.md#vérification). Chaque paire commence avec un index vide. Seuls les octets lus dans les journaux sont comptés.
+
+| Démarrage | Avant import | Import | Jusqu’à l’accueil | Octets lus |
+| --- | ---: | ---: | ---: | ---: |
+| À froid | 242,5 ms | 114,0 ms | 425,3 ms | 5 654 |
+| À chaud | 214,7 ms | 70,5 ms | 375,2 ms | 0 |
+
+Les dix actualisations ont relu zéro octet. Un essai graphique complémentaire à froid puis à chaud a vérifié l’ouverture depuis l’accueil et la lecture de 299 octets pour la dernière édition Codex. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Démos de la V0
 
@@ -277,6 +298,9 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 
 - **Première publication du 14 décembre 2026.** Le principal a retiré le chemin du profil Windows et les compteurs d’activité personnelle de ce journal. Le fichier `.gitignore` exclut les artefacts de compilation, les journaux JSONL hors des exemples de test, les fichiers d’environnement locaux et les formats courants de clés privées. Le contrôle avant envoi porte sur le contenu du commit et l’identité de publication.
 
+- **Tâche 10 du 14 décembre 2026.** Le principal a tenu le plan et pris en charge les modifications, la confidentialité et l’intégration. Les agents Lecteurs et Navigation ont analysé en lecture seule `src/imports/` et `src/ui/`. L’utilisateur a autorisé la dépendance directe `serde` avec `derive` déjà verrouillée. L’index JSON reprend la bibliothèque après fusion. Chaque emplacement de diff identifie une ligne du journal dans la version indexée. Un changement de source impose une actualisation.
+- **Vérifications de la tâche 10.** Les tests comparent deux processus à l’import complet, y compris les fils enfants, les indicateurs et les éditions. Ils couvrent aussi les avertissements, les réponses tardives, les fichiers remplacés ou supprimés, l’import limité après découverte et les marqueurs privés. Les [mesures](#tâche-10) excluent un premier essai dont le répertoire de cache n’était pas accessible. Le formatage, la compilation, les tests et Clippy ont réussi sous WSL.
+
 ## Tâches à faire
 
 L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex CLI. Elle n’ouvre aucun dépôt, n’analyse aucun code et n’exécute aucun contrôle. La collecte active de traces et le stockage en base restent hors périmètre.
@@ -310,10 +334,10 @@ L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex C
 
 ### Cache local des sessions
 
-**Objectif.** Accélérer l’affichage de l’accueil et l’actualisation des bibliothèques Copilot CLI et Codex. Aujourd’hui, chaque chargement relit les journaux en arrière-plan. Le cache de compilation Cargo et les préférences d’apparence sont indépendants de ce futur cache.
+**Objectif.** Accélérer l’affichage de l’accueil et l’actualisation des bibliothèques Copilot CLI et Codex. L’[index local](docs/usage.md#index-local) se réutilise par bibliothèque entière. Le cache de compilation Cargo et les préférences d’apparence en sont indépendants.
 
 - [x] Mesurer sur un même jeu de journaux fictifs le délai d’affichage des dernières sessions, le temps total d’import et le volume relu au démarrage et lors d’**Actualiser**.
-- [ ] Réutiliser entre deux lancements un index local des sessions inchangées. Limiter les données persistées aux métadonnées nécessaires et charger les diffs à la demande depuis les sources. Exclure les prompts, raisonnements, commandes, sorties brutes et contenus de fichiers.
+- [x] Réutiliser entre deux lancements un index local des sessions inchangées. Limiter les données persistées aux métadonnées nécessaires et charger les diffs à la demande depuis les sources. Exclure les prompts, raisonnements, commandes, sorties brutes et contenus de fichiers.
 - [ ] Détecter les nouveaux journaux, les ajouts en fin de fichier, les rotations, remplacements, troncatures et suppressions. Recalculer les sessions et rattachements concernés, y compris les sous-agents et les traces OpenTelemetry réparties sur plusieurs exports. Préserver le périmètre des imports explicites.
 - [ ] Invalider les entrées si le format de lecture change. Reconstruire un cache absent ou corrompu et permettre de le vider sans toucher aux journaux ni aux préférences. Si le cache est inaccessible, conserver la lecture directe.
 

@@ -286,6 +286,10 @@ impl AgentReplay {
 
 impl Render for AgentReplay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        for harness in Harness::ALL {
+            let visible = self.page == Page::Harness(harness);
+            self.browser(harness).sync_diff(visible, cx);
+        }
         #[cfg(test)]
         measurement::on_render(self, window, cx);
         let p = self.appearance.palette();

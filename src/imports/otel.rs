@@ -321,7 +321,8 @@ impl Reader {
                             Some(true) => "Échec",
                             Some(false) => "Terminé",
                             None => "Résultat inconnu",
-                        };
+                        }
+                        .into();
                     }
                     if span.failed == Some(true) {
                         stats.error();

@@ -9,7 +9,7 @@ pub(super) struct Turn {
     pub edits: Vec<Option<bool>>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Period {
     pub first: u64,
     pub last: u64,

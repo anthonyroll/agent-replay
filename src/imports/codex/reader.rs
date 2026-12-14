@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::{Origin, Session, changes};
+use crate::imports::edition::Record;
 
 #[derive(Default)]
 pub(super) struct Reader {
@@ -49,7 +50,7 @@ fn origin(meta: &Value) -> Origin {
 }
 
 impl Reader {
-    pub fn push(&mut self, record: &Value) -> bool {
+    pub fn push(&mut self, record: &Value, at: Record) -> bool {
         let kind = record["type"].as_str().unwrap_or_default();
         let data = &record["payload"];
         if matches!(kind, "session_meta" | "thread.started") {
@@ -139,7 +140,8 @@ impl Reader {
                         && let Some(id) = text(&data["call_id"])
                         && let Some(change) = changes::proposal(data)
                     {
-                        self.proposed.insert(id.into(), change);
+                        // Le texte se trouve dans la proposition, pas dans sa confirmation.
+                        self.proposed.insert(id.into(), change.at(at));
                     }
                 }
             }
@@ -162,9 +164,9 @@ impl Reader {
             ("event_msg", "exec_command_end") => {
                 session.tools.invoked.insert("exec_command".into());
             }
-            ("event_msg", "patch_apply_end") => self.patch(data, stamp),
-            ("event_msg", "item_completed") => self.item(&data["item"], stamp),
-            ("item.completed", _) => self.item(&record["item"], stamp),
+            ("event_msg", "patch_apply_end") => self.patch(data, stamp, at),
+            ("event_msg", "item_completed") => self.item(&data["item"], stamp, at),
+            ("item.completed", _) => self.item(&record["item"], stamp, at),
             _ => {}
         }
         true
@@ -349,7 +351,7 @@ impl Reader {
         let marker = stats.compactions.last_mut().unwrap();
         marker.read_volumes(fields);
         if status_failed(fields) == Some(true) {
-            marker.status = "Échec";
+            marker.status = "Échec".into();
         } else {
             stats.timeline.context_tokens = marker.after;
         }
@@ -360,10 +362,10 @@ impl Reader {
         );
     }
 
-    fn item(&mut self, item: &Value, stamp: Option<&str>) {
+    fn item(&mut self, item: &Value, stamp: Option<&str>, at: Record) {
         let session = self.session.as_mut().unwrap();
         match item["type"].as_str() {
-            Some("FileChange" | "file_change") => self.patch(item, stamp),
+            Some("FileChange" | "file_change") => self.patch(item, stamp, at),
             Some("McpToolCall" | "mcp_tool_call") => mcp(session, item),
             Some("CommandExecution" | "command_execution") => {
                 session.tools.invoked.insert("exec_command".into());
@@ -378,7 +380,7 @@ impl Reader {
         }
     }
 
-    fn patch(&mut self, item: &Value, stamp: Option<&str>) {
+    fn patch(&mut self, item: &Value, stamp: Option<&str>, at: Record) {
         let session = self.session.as_mut().unwrap();
         session.tools.invoked.insert("apply_patch".into());
         let id = text(&item["call_id"]).or_else(|| text(&item["id"]));
@@ -394,7 +396,7 @@ impl Reader {
         if let Some(change) = changes::file_change(&item["changes"])
             && id.is_none_or(|id| self.completed.insert(id.into()))
         {
-            session.confirm_change(change, id, Some("apply_patch"), stamp);
+            session.confirm_change(change.at(at), id, Some("apply_patch"), stamp);
         }
     }
 

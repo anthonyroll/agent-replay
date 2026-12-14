@@ -3,7 +3,11 @@ mod copilot;
 mod costs;
 mod diff;
 mod diff_stats;
+mod edition;
+mod index;
 mod otel;
+#[cfg(test)]
+mod restart;
 mod sources;
 pub(crate) mod stats;
 mod time;
@@ -12,6 +16,7 @@ mod windows;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+pub(crate) use edition::DiffRequest;
 pub use sources::{Sources, USAGE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,7 +36,18 @@ impl Harness {
     }
 }
 
-#[derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Clone, Copy)]
+#[derive(
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Clone,
+    Copy,
+    serde::Serialize,
+    serde::Deserialize,
+)]
 pub enum Origin {
     #[default]
     Copilot,
@@ -41,23 +57,26 @@ pub enum Origin {
     Agent,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Inventory {
     pub available: BTreeSet<String>,
     pub loaded: BTreeSet<String>,
     pub invoked: BTreeSet<String>,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Change {
+    record: Option<edition::Record>,
     pub(crate) context: timeline::EditContext,
+    #[serde(skip)]
     pub(super) paths: Vec<String>,
     pub label: String,
+    #[serde(skip)]
     pub diff: Option<String>,
     pub partial: bool,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
     pub(crate) stats: stats::Statistics,
     pub id: String,
@@ -189,8 +208,9 @@ impl Session {
     }
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Library {
+    files: Vec<index::Source>,
     pub sessions: Vec<Session>,
     pub warnings: Vec<String>,
 }
@@ -214,7 +234,11 @@ impl Library {
             session.finish_statistics();
         }
         sessions.sort_by(compare_activity);
-        Self { sessions, warnings }
+        Self {
+            sessions,
+            warnings,
+            files: Vec::new(),
+        }
     }
 
     pub fn latest_index(&self) -> Option<usize> {

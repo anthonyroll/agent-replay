@@ -10,7 +10,14 @@ use super::{
     row,
     theme::{Code, Palette},
 };
-use crate::imports::{Harness, Inventory, Library, Session, Sources};
+use crate::imports::{DiffRequest, Harness, Inventory, Library, Session, Sources};
+
+pub(super) enum DiffState {
+    Absent,
+    Loading,
+    Ready(String),
+    Unreadable,
+}
 
 pub(super) struct Browser {
     harness: Harness,
@@ -23,6 +30,9 @@ pub(super) struct Browser {
     section: usize,
     change: usize,
     comparison: statistics::Comparison,
+    pub(super) diff: DiffState,
+    displayed: Option<(usize, Option<usize>, usize)>,
+    request_id: u64,
 }
 
 impl Browser {
@@ -42,7 +52,56 @@ impl Browser {
             section: 0,
             change: 0,
             comparison: statistics::Comparison::default(),
+            diff: DiffState::Absent,
+            displayed: None,
+            request_id: 0,
         }
+    }
+
+    fn request_diff(&mut self, visible: bool) -> Option<(u64, DiffRequest)> {
+        let selection = (visible && self.section == 1 && !self.loading).then_some((
+            self.session,
+            self.agent,
+            self.change,
+        ));
+        if self.displayed == selection {
+            return None;
+        }
+        self.displayed = selection;
+        self.request_id += 1;
+        self.diff = DiffState::Absent;
+        let (session, agent, change) = selection?;
+        let library = self.library.as_ref()?;
+        let root = library.sessions.get(session)?;
+        let thread = match agent {
+            Some(i) => root.agents.get(i)?,
+            None => root,
+        };
+        let request = library.diff_request(thread.changes.get(change)?)?;
+        self.diff = DiffState::Loading;
+        Some((self.request_id, request))
+    }
+
+    fn receive_diff(&mut self, id: u64, diff: Option<String>) {
+        if id == self.request_id && matches!(self.diff, DiffState::Loading) {
+            self.diff = diff.map_or(DiffState::Unreadable, DiffState::Ready);
+        }
+    }
+
+    pub(super) fn sync_diff(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
+        let Some((id, request)) = self.request_diff(visible) else {
+            return;
+        };
+        let harness = self.harness;
+        let read = cx.background_spawn(async move { request.read() });
+        cx.spawn(async move |view, cx| {
+            let result = read.await;
+            let _ = view.update(cx, |view, cx| {
+                view.browser(harness).receive_diff(id, result);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     pub fn load(&mut self, cx: &mut Context<AgentReplay>) {
@@ -52,7 +111,7 @@ impl Browser {
         }
         self.loading = true;
         let sources = self.sources.clone();
-        let import = cx.background_spawn(async move { sources.load(harness) });
+        let import = cx.background_spawn(async move { sources.open(harness) });
         cx.spawn(async move |view, cx| {
             let library = import.await;
             let _ = view.update(cx, |view, cx| {
@@ -67,6 +126,8 @@ impl Browser {
     }
 
     fn replace_library(&mut self, library: Library) {
+        self.displayed = None;
+        self.diff = DiffState::Absent;
         let old = self
             .library
             .as_ref()
@@ -440,16 +501,24 @@ impl Browser {
                         d.child(p.note(observations.join(" · ")).truncate())
                     }),
             );
-        if change.partial {
+        if change.partial && matches!(self.diff, DiffState::Ready(_)) {
             body = body.child(
                 p.note("Diff partiel · Certains fichiers n’ont pas de contenu lisible.")
                     .px(px(24.))
                     .pb(px(8.)),
             );
         }
-        if let Some(raw) = &change.diff {
+        if let DiffState::Ready(raw) = &self.diff {
             body = body.child(diff::viewer(key, raw, code, width));
         } else {
+            let message = match self.diff {
+                _ if self.loading => "Actualisation de la session…",
+                DiffState::Loading => "Chargement du diff…",
+                DiffState::Unreadable => {
+                    "Journal modifié ou inaccessible. Actualisez la bibliothèque."
+                }
+                _ => "Aucun diff lisible pour cette édition.",
+            };
             body = body.child(
                 div()
                     .flex_1()
@@ -458,7 +527,7 @@ impl Browser {
                     .border_t_1()
                     .border_color(rgb(p.line))
                     .child(heading(change.label.clone()).truncate())
-                    .child(p.note("Aucun diff lisible pour cette édition.").mt(px(6.))),
+                    .child(p.note(message).mt(px(6.))),
             );
         }
         body.child(
@@ -629,6 +698,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_the_visible_edit_receives_its_diff_even_after_reopening_it() {
+        let sources = Sources::parse(
+            ["--codex", "tests/fixtures/codex"]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        let mut browser = Browser::new(Harness::Codex, sources.clone());
+        browser.replace_library(sources.load(Harness::Codex));
+        assert!(browser.request_diff(false).is_none());
+        browser.open_latest();
+        let (old, pending) = browser.request_diff(true).unwrap();
+        assert!(matches!(browser.diff, DiffState::Loading));
+        assert!(browser.request_diff(true).is_none());
+        browser.select(1, false);
+        let (active, current) = browser.request_diff(true).unwrap();
+        browser.receive_diff(active, current.read());
+        browser.receive_diff(old, pending.read());
+        assert!(matches!(&browser.diff, DiffState::Ready(text) if text.contains("+    stock > 0")));
+        assert!(browser.request_diff(false).is_none());
+        let (reopened, _) = browser.request_diff(true).unwrap();
+        browser.receive_diff(active, Some("ancienne édition".into()));
+        assert!(matches!(browser.diff, DiffState::Loading));
+        browser.receive_diff(reopened, None);
+        assert!(matches!(browser.diff, DiffState::Unreadable));
+    }
+
+    #[test]
     fn home_opens_latest_parent_and_edit_or_context_without_edits() {
         let sources = Sources::parse(
             [
@@ -651,6 +748,8 @@ mod tests {
             (copilot.session, copilot.section, copilot.change),
             (0, 1, 1)
         );
+        assert!(copilot.request_diff(true).is_none());
+        assert!(matches!(copilot.diff, DiffState::Absent));
         let mut codex = Browser::new(Harness::Codex, sources.clone());
         codex.replace_library(sources.load(Harness::Codex));
         codex.agent = Some(0);

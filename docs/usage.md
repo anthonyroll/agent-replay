@@ -2,7 +2,15 @@
 
 Après l’[installation sous WSL](../README.md#installation-sous-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** relit les journaux et conserve la sélection si la session existe toujours.
+L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** vérifie les sources et conserve la sélection si la session existe toujours.
+
+## Index local
+
+Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Ils excluent les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
+
+Au lancement suivant et lors d’une actualisation, AgentReplay vérifie le périmètre et les métadonnées des sources. Si rien n’a changé, il affiche les sessions sans relire le contenu des journaux. Si une source a changé ou si l’index est indisponible, il relit la bibliothèque concernée.
+
+Ouvrir une édition depuis l’accueil ou **Modifications** lance la lecture de son diff. Si le journal a changé ou disparu depuis l’import, le lecteur signale que le diff est indisponible. Utilise **Actualiser** pour retrouver les éditions encore accessibles.
 
 ## Choisir les journaux à ouvrir
 
@@ -89,11 +97,21 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-L’essai graphique suivant ouvre l’accueil sur des données fictives, lance **Actualiser** et ferme la fenêtre. Il mesure le délai avant import, la durée de lecture, le délai jusqu’à l’affichage et les octets lus. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
+L’essai graphique ouvre l’accueil sur des données fictives, lance **Actualiser**, puis ouvre la dernière édition Codex avant de fermer la fenêtre. Il mesure le délai avant import, la durée d’import, le délai jusqu’à l’affichage et les octets lus dans les journaux. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
+
+Chaque paire utilise un index neuf pour le premier processus, puis le même index pour le second. Compare les médianes de démarrage à froid et à chaud. La ligne **Édition Codex** indique séparément la lecture du diff.
 
 ```bash
-XDG_CONFIG_HOME="$HOME/.cache/agent-replay/ui-check" \
-  cargo test --locked ui::measurement::measure_home -- --ignored --nocapture
+essai=$(mktemp -d)
+for paire in 1 2 3 4 5; do
+  for etat in froid chaud; do
+    echo "$paire $etat"
+    XDG_CONFIG_HOME="$essai/config" XDG_CACHE_HOME="$essai/$paire" \
+      MESA_SHADER_CACHE_DIR="$essai/mesa" \
+      cargo test --locked ui::measurement::measure_home -- --ignored --nocapture
+    sleep 2
+  done
+done
 ```
 
 Le [plan de travail](../PLAN.md#ordre-validé) détaille les prochaines étapes.

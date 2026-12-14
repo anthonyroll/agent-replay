@@ -1,4 +1,9 @@
-use super::{Harness, Library, codex, copilot, otel};
+use super::{
+    Harness, Library, codex, copilot,
+    edition::Record,
+    index::{self, Kind, Source},
+    otel,
+};
 use serde_json::Value;
 use std::{
     env,
@@ -67,63 +72,108 @@ impl Sources {
         }
     }
 
-    pub fn load(mut self, harness: Harness) -> Library {
+    pub fn open(self, harness: Harness) -> Library {
+        self.open_in(harness, index::directory().as_deref())
+    }
+
+    #[cfg(test)]
+    pub fn load(self, harness: Harness) -> Library {
+        self.resolve(harness, None)
+    }
+
+    pub(super) fn open_in(self, harness: Harness, directory: Option<&Path>) -> Library {
+        let mut library = self.resolve(harness, directory);
+        for session in &mut library.sessions {
+            session.release_diffs();
+        }
+        library
+    }
+
+    fn resolve(mut self, harness: Harness, directory: Option<&Path>) -> Library {
+        let mut warnings = Vec::new();
         if harness == Harness::Codex {
             if self.initial().is_none() {
                 self.codex = codex::discover();
             }
-            return codex::load(self.codex);
+            let files = codex::files(self.codex, &mut warnings)
+                .into_iter()
+                .map(|path| Source::new(path, Kind::Codex))
+                .collect();
+            return index::open(directory, harness, files, warnings, codex::load);
         }
         if self.initial().is_none() {
             self.discover();
         }
-        let mut sessions = Vec::new();
-        let mut warnings = Vec::new();
+        let mut files = Vec::new();
         for path in self.journals {
             match journal_files(&path) {
-                Ok(files) => {
-                    for file in files {
-                        let mut reader = copilot::Reader::default();
-                        let before = warnings.len();
-                        if import(&file, &mut warnings, |event| reader.push(event)) {
-                            if let Some(mut session) = reader.finish() {
-                                if warnings.len() != before {
-                                    session.mark_incomplete();
-                                }
-                                sessions.push(session);
-                            } else {
-                                warnings.push(
-                                    "Journal Copilot sans identifiant de session unique.".into(),
-                                );
-                            }
-                        }
-                    }
-                }
+                Ok(paths) => files.extend(paths.into_iter().map(|p| Source::new(p, Kind::Copilot))),
                 Err(error) => warnings.push(format!("Dossier Copilot inaccessible ({error}).")),
             }
         }
-        // Une rotation de l’export peut séparer un appel de la racine de sa trace.
-        let mut traces = otel::Reader::default();
-        let mut read_export = false;
+        files.extend(
+            self.exports
+                .into_iter()
+                .map(|p| Source::new(p, Kind::Export)),
+        );
+        index::open(directory, harness, files, warnings, load_copilot)
+    }
+}
+
+fn load_copilot(files: &[Source], mut warnings: Vec<String>) -> Library {
+    let mut sessions = Vec::new();
+    for (index, file) in files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.kind == Kind::Copilot)
+    {
+        let mut reader = copilot::Reader::default();
         let before = warnings.len();
-        for path in self.exports {
-            read_export |= import(&path, &mut warnings, |span| traces.push(span));
-        }
-        let incomplete = traces.has_unassigned_spans();
-        let mut imported = traces.finish();
-        if warnings.len() != before || incomplete {
-            for session in &mut imported {
-                session.mark_incomplete();
+        if import_while(&file.path, index, &mut warnings, |event, at| {
+            reader.push(event, at);
+            true
+        }) {
+            if let Some(mut session) = reader.finish() {
+                if warnings.len() != before {
+                    session.mark_incomplete();
+                }
+                sessions.push(session);
+            } else {
+                warnings.push("Journal Copilot sans identifiant de session unique.".into());
             }
         }
-        if read_export && imported.is_empty() {
-            warnings.push("Aucune session identifiable dans les exports OpenTelemetry.".into());
-        } else if incomplete {
-            warnings.push("Certaines opérations OpenTelemetry n’ont pas pu être rattachées à une session unique.".into());
-        }
-        sessions.extend(imported);
-        Library::collect(sessions, warnings)
     }
+    // Une rotation de l’export peut séparer un appel de la racine de sa trace.
+    let mut traces = otel::Reader::default();
+    let mut read_export = false;
+    let before = warnings.len();
+    for (index, file) in files
+        .iter()
+        .enumerate()
+        .filter(|(_, f)| f.kind == Kind::Export)
+    {
+        read_export |= import_while(&file.path, index, &mut warnings, |span, _| {
+            traces.push(span);
+            true
+        });
+    }
+    let incomplete = traces.has_unassigned_spans();
+    let mut imported = traces.finish();
+    if warnings.len() != before || incomplete {
+        for session in &mut imported {
+            session.mark_incomplete();
+        }
+    }
+    if read_export && imported.is_empty() {
+        warnings.push("Aucune session identifiable dans les exports OpenTelemetry.".into());
+    } else if incomplete {
+        warnings.push(
+            "Certaines opérations OpenTelemetry n’ont pas pu être rattachées à une session unique."
+                .into(),
+        );
+    }
+    sessions.extend(imported);
+    Library::collect(sessions, warnings)
 }
 
 pub(super) fn windows_profile(cwd: &Path) -> Option<&Path> {
@@ -166,20 +216,14 @@ fn journal_files(path: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(files)
 }
 
-fn import(path: &Path, warnings: &mut Vec<String>, mut push: impl FnMut(&Value)) -> bool {
-    import_while(path, warnings, |record| {
-        push(record);
-        true
-    })
-}
-
 pub(super) fn import_while(
     path: &Path,
+    file: usize,
     warnings: &mut Vec<String>,
-    push: impl FnMut(&Value) -> bool,
+    push: impl FnMut(&Value, Record) -> bool,
 ) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    match read_file(path, push) {
+    match read_file(path, file, push) {
         Err(error) => {
             warnings.push(format!("{name} illisible ({error})."));
             return false;
@@ -191,23 +235,33 @@ pub(super) fn import_while(
     true
 }
 
-fn read_file(path: &Path, push: impl FnMut(&Value) -> bool) -> io::Result<usize> {
+fn read_file(
+    path: &Path,
+    index: usize,
+    push: impl FnMut(&Value, Record) -> bool,
+) -> io::Result<usize> {
     if !path.symlink_metadata()?.is_file() {
         return Err(io::Error::other("fichier ordinaire requis"));
     }
     let file = File::open(path)?;
     let size = file.metadata()?.len();
     let mut input = file.take(size);
-    let result = read_lines(BufReader::new(&mut input), push);
+    let result = read_lines(BufReader::new(&mut input), index, push);
     #[cfg(test)]
     crate::ui::measurement::record_bytes(size - input.limit());
     result
 }
 
-fn read_lines(mut reader: impl BufRead, mut push: impl FnMut(&Value) -> bool) -> io::Result<usize> {
-    const LIMIT: u64 = 8 * 1024 * 1024;
+pub(super) const LIMIT: u64 = 8 * 1024 * 1024;
+
+fn read_lines(
+    mut reader: impl BufRead,
+    file: usize,
+    mut push: impl FnMut(&Value, Record) -> bool,
+) -> io::Result<usize> {
     let mut line = Vec::new();
     let mut skipped = 0;
+    let mut offset = 0;
     loop {
         line.clear();
         let n = reader
@@ -217,9 +271,11 @@ fn read_lines(mut reader: impl BufRead, mut push: impl FnMut(&Value) -> bool) ->
         if n == 0 {
             return Ok(skipped);
         }
+        let start = offset;
+        offset += n as u64;
         if n as u64 > LIMIT {
             if !line.ends_with(b"\n") {
-                reader.skip_until(b'\n')?;
+                offset += reader.skip_until(b'\n')? as u64;
             }
             skipped += 1;
             continue;
@@ -230,7 +286,14 @@ fn read_lines(mut reader: impl BufRead, mut push: impl FnMut(&Value) -> bool) ->
         }
         match serde_json::from_slice::<Value>(bytes) {
             Ok(value) if value.is_object() => {
-                if !push(&value) {
+                if !push(
+                    &value,
+                    Record {
+                        file,
+                        offset: start,
+                        len: n,
+                    },
+                ) {
                     return Ok(skipped);
                 }
             }
@@ -321,7 +384,7 @@ mod tests {
         bytes.extend_from_slice(b"{}\n{}\n");
         let mut count = 0;
         assert_eq!(
-            read_lines(&bytes[..], |_| {
+            read_lines(&bytes[..], 0, |_, _| {
                 count += 1;
                 true
             })
@@ -336,7 +399,7 @@ mod tests {
         let mut count = 0;
         let input = b"\xef\xbb\xbf{}\r\n\nprivate invalid text\n{}\n{";
         assert_eq!(
-            read_lines(&input[..], |_| {
+            read_lines(&input[..], 0, |_, _| {
                 count += 1;
                 true
             })
