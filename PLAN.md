@@ -4,9 +4,11 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**14 décembre 2026.** L’[issue #2](https://github.com/anthonyroll/agent-replay/issues/2) est implémentée localement. La [tâche 11](#tâche-11) couvre la reconstruction automatique, la lecture directe et le vidage depuis l’accueil. Les contrôles Rust et les essais WSLg ont réussi. Aucun blocage. Aucun envoi sur GitHub.
+**14 décembre 2026.** La [tâche 11](#tâche-11) est publiée sur `main`. GitHub confirme la clôture de l’[issue #2](https://github.com/anthonyroll/agent-replay/issues/2) comme terminée. Les 98 tests Rust et les deux essais WSLg ont réussi. Aucun blocage.
 
-**Prochaine étape.** La [tâche 12](docs/specs/12-changements-sources.spec.md) porte sur les changements des sources. Il reste huit tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 et 19 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Prochaine étape.** [Tâche 12 — Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([issue #3](https://github.com/anthonyroll/agent-replay/issues/3)). Son prérequis est satisfait. Commencer par comparer l’actualisation avec cache à un import complet après modification d’une copie des journaux fictifs. Vérifier ensemble les tâches 10 à 12 sur les mêmes données.
+
+**Suite du plan.** Il reste huit tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 et 19 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 14 décembre 2026
 
@@ -333,6 +335,8 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 
 - **Revue de la tâche 11.** Les agents Standards et Spec ont relu `45be380` en lecture seule. Le principal a séparé le déroulement des scénarios WSLg du rendu et vérifié le conflit entre instances. Le vidage échoue sans rien retirer quand une autre instance détient le verrou, puis réussit après libération. La restauration compare bien les chemins, les types et les métadonnées des sources avant réutilisation. Un test supplémentaire a reproduit la création d’un index à l’emplacement d’un journal déclaré mais absent. Les chemins de l’index et du temporaire sont désormais protégés dans ce cas. Aucun fichier ne reste délégué.
 - **Contrôles après revue.** Les 98 tests et les deux essais graphiques ont réussi. L’accueil a lu 5 654 octets à froid et zéro à chaud. Le diff Codex a lu 299 octets après vidage. Les avertissements Mesa n’ont pas interrompu les essais. Les liens ajoutés sont valides. Une ancre préexistante du guide vers l’installation dans le README reste à corriger hors de cette tâche.
+
+- **Publication de la tâche 11 le 14 décembre 2026.** Les commits `45be380` et `c3a1b75` ont été poussés sur `main`. Après vérification de la branche distante à `c3a1b75`, l’agent principal a fermé l’issue #2 et vérifié son état `completed` sur GitHub. L’issue #3 est ouverte et prête à être traitée. Son implémentation reste à faire.
 
 ## Tâches à faire
 
