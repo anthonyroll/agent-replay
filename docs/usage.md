@@ -8,7 +8,9 @@ L’activité d’un sous-agent compte pour la date de sa conversation parente. 
 
 Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Ils excluent les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
 
-Au lancement suivant et lors d’une actualisation, AgentReplay vérifie le périmètre et les métadonnées des sources. Si rien n’a changé, il affiche les sessions sans relire le contenu des journaux. Si une source a changé ou si l’index est indisponible, il relit la bibliothèque concernée.
+Au lancement suivant et lors d’une actualisation, AgentReplay vérifie le format et l’intégrité de l’index, le périmètre d’import et les métadonnées des sources. Si rien n’a changé, il affiche les sessions sans relire le contenu des journaux. Si une source a changé ou si l’index est absent, endommagé ou incompatible, il reconstruit la bibliothèque concernée à partir des seules sources autorisées. Si le cache est inaccessible, la lecture directe et l’ouverture des diffs restent possibles. L’accueil signale les problèmes de cache séparément des avertissements d’import.
+
+Dans **Accueil**, **Vider le cache** retire les index des deux bibliothèques et leurs fichiers temporaires. Le vidage attend la fin des actualisations en cours dans cette fenêtre. Les sessions restent consultables. Les journaux, les préférences et les fichiers de compilation sont conservés. Si le vidage échoue, des données peuvent subsister. Vérifie les droits du dossier ou attends la fin d’un import dans une autre instance avant de réessayer. **Actualiser** ou un nouveau lancement peut recréer les index.
 
 Ouvrir une édition depuis l’accueil ou **Modifications** lance la lecture de son diff. Si le journal a changé ou disparu depuis l’import, le lecteur signale que le diff est indisponible. Utilise **Actualiser** pour retrouver les éditions encore accessibles.
 
@@ -112,6 +114,15 @@ for paire in 1 2 3 4 5; do
     sleep 2
   done
 done
+```
+
+Pour vérifier le vidage pendant une reconstruction, lance cet essai séparément. Il exige un dossier temporaire neuf et vérifie que les index restent absents avant d’ouvrir un diff.
+
+```bash
+essai=$(mktemp -d)
+XDG_CONFIG_HOME="$essai/config" XDG_CACHE_HOME="$essai" \
+  MESA_SHADER_CACHE_DIR="$essai/mesa" \
+  cargo test --locked ui::measurement::clear_during_refresh -- --ignored --nocapture
 ```
 
 Le [plan de travail](../PLAN.md#ordre-validé) détaille les prochaines étapes.

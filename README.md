@@ -32,4 +32,6 @@ The [user guide](docs/usage.md) explains how to import other logs,
 <a name="compactages"></a>[compactions](docs/usage.md#compactages) and
 <a name="coûts-observés"></a>[observed costs](docs/usage.md#coûts-observés).
 
+On the home screen (**Accueil**), **Vider le cache** clears the [local session indexes](docs/usage.md#index-local). The logs and preferences stay in place. The next refresh can rebuild the indexes.
+
 <a name="vérification"></a>[Run the tests](docs/usage.md#vérification) · [View the specifications](docs/specs/README.md)

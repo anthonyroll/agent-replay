@@ -71,6 +71,20 @@ impl Sources {
         self.open_in(harness, index::directory().as_deref())
     }
 
+    fn inputs(&self) -> impl Iterator<Item = &PathBuf> + Clone {
+        self.journals.iter().chain(&self.exports).chain(&self.codex)
+    }
+
+    pub(crate) fn clear_cache(&self) -> io::Result<()> {
+        let directory = index::directory().ok_or_else(|| io::Error::other("Cache introuvable"))?;
+        self.clear_in(&directory)
+    }
+
+    pub(super) fn clear_in(&self, directory: &Path) -> io::Result<()> {
+        let export = discovered_export();
+        index::clear(directory, self.inputs().chain(&export))
+    }
+
     #[cfg(test)]
     pub fn load(self, harness: Harness) -> Library {
         self.resolve(harness, None)
@@ -86,21 +100,17 @@ impl Sources {
 
     fn resolve(mut self, harness: Harness, directory: Option<&Path>) -> Library {
         let mut warnings = Vec::new();
-        if self.initial().is_none() {
+        let discover = self.initial().is_none();
+        if discover {
+            self.exports.extend(discovered_export());
+        }
+        let cache = directory.and_then(|dir| index::entry(dir, harness, self.inputs()).ok());
+        if discover {
             match harness {
                 Harness::Copilot => self.discover(),
                 Harness::Codex => self.codex = codex::discover(),
             }
-            if let Ok(path) = env::var("COPILOT_OTEL_FILE_EXPORTER_PATH")
-                && !path.is_empty()
-            {
-                self.exports.push(local_path(&path));
-            }
         }
-        let cache = directory.and_then(|dir| {
-            let inputs = self.journals.iter().chain(&self.exports).chain(&self.codex);
-            index::path(dir, harness, inputs)
-        });
         if harness == Harness::Codex {
             let files = codex::files(self.codex, &mut warnings)
                 .into_iter()
@@ -122,6 +132,13 @@ impl Sources {
         );
         index::open(cache, files, warnings, load_copilot)
     }
+}
+
+fn discovered_export() -> Option<PathBuf> {
+    env::var("COPILOT_OTEL_FILE_EXPORTER_PATH")
+        .ok()
+        .filter(|path| !path.is_empty())
+        .map(|path| local_path(&path))
 }
 
 fn load_copilot(files: &[Source], mut warnings: Vec<String>) -> Library {

@@ -4,13 +4,9 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**Dernier point du 14 décembre 2026.** Le README a été traduit en anglais dans un ton neutre. L’introduction met en avant l’analyse multi-harness et l’optimisation des workflows. Aucun changement de code ni blocage.
+**14 décembre 2026.** L’[issue #2](https://github.com/anthonyroll/agent-replay/issues/2) est implémentée localement. La [tâche 11](#tâche-11) couvre la reconstruction automatique, la lecture directe et le vidage depuis l’accueil. Les contrôles Rust et les essais WSLg ont réussi. Aucun blocage. Aucun envoi sur GitHub.
 
-**Statistiques.** L’utilisateur a retenu **Synthèse** pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md). Tous les indicateurs sont neutres par défaut. La maquette permet de leur attribuer une couleur individuellement. Les essais ont réussi dans les deux thèmes.
-
-**Prochaine étape.** La [tâche 11](docs/specs/11-reconstruction-cache.spec.md), sur la reconstruction et le vidage du cache, est la prochaine dans l’ordre validé. Il reste neuf tâches ouvertes, dont sept dans cet ordre et deux suivies localement sans priorité fixée (18 et 19). Avant d’implémenter la tâche 19, vérifier les métadonnées de titre disponibles pour chaque source.
-
-**Vérification du README.** Les liens et les ancres ont été préservés. Aucun test requis pour cette modification documentaire.
+**Prochaine étape.** La [tâche 12](docs/specs/12-changements-sources.spec.md) porte sur les changements des sources. Il reste huit tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 et 19 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 14 décembre 2026
 
@@ -23,15 +19,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
 - [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
-- [x] **Index local** — Restauration des bibliothèques inchangées et lecture du diff de l’édition visible depuis la source.
+- [x] **Index local** — Restauration des bibliothèques inchangées, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
 
-La dernière vérification a validé 92 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
+La dernière vérification a validé 96 tests, le formatage, la compilation et Clippy. Les deux essais graphiques ont réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**9 [tâches à faire](#tâches-à-faire)**
+**8 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
-| [Cache local](#cache-local-des-sessions) | 2 | Gérer la reconstruction, le vidage et les changements de sources. |
+| [Cache local](#cache-local-des-sessions) | 1 | Détecter les changements de sources et recalculer les sessions concernées. |
 | [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
 | [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
@@ -95,6 +91,17 @@ Pour chaque compactage, distinguer les volumes de contexte attestés, les élém
 | Après correction, à chaud | 234,2 ms | 75,0 ms | 398,7 ms | 0 |
 
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
+
+### Tâche 11
+
+**Spécification.** La [fiche 11](docs/specs/11-reconstruction-cache.spec.md) exige que les bibliothèques, avertissements et diffs restent ceux de l’import complet pour le périmètre choisi. Un index absent, endommagé ou incompatible doit pouvoir être reconstruit. Un cache indisponible ne doit pas bloquer la lecture. Depuis l’accueil, le vidage doit signaler son résultat et préserver les sources, les préférences et les fichiers étrangers à l’index. Une actualisation antérieure ne doit pas annuler le vidage.
+
+**Plan et vérification.**
+
+1. Comparer les ouvertures de bibliothèques et les diffs à la lecture directe sur les fixtures. Vérifier le format de lecture et l’intégrité avant réutilisation, puis mesurer les lectures après reconstruction dans un nouveau processus.
+2. Isoler les erreurs de cache des avertissements d’import. Tester un emplacement indisponible et un périmètre réduit.
+3. Borner le vidage aux index et à leurs fichiers temporaires. Vérifier le double vidage, les collisions, les échecs et une actualisation en cours.
+4. Raccorder le bouton et son résultat à l’accueil, documenter le parcours, exécuter les contrôles Rust et les essais WSLg isolés, puis relire le commit.
 
 ## Démos de la V0
 
@@ -320,6 +327,10 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Vérifications de la tâche 19.** Sur données fictives, les deux variantes affichent les quatre indicateurs principaux à 820 × 480. Les essais de la maquette couvrent la recherche sans accents ni distinction de casse, le masquage de l’identifiant, les valeurs précises à la souris et au clavier, la comparaison et la présence simulée de RTK. Les liens locaux du plan, du sommaire et de la fiche ont été vérifiés. Aucun changement Rust ni essai de l’application pour cette tâche.
 - **Choix du 14 décembre 2026.** L’utilisateur a retenu **Synthèse** avec une couleur facultative par indicateur. L’agent principal a actualisé la fiche 19 et la maquette. Les essais sur données fictives ont confirmé le départ neutre, les choix indépendants à la souris et au clavier, le retour au neutre et la comparaison en thèmes clair et sombre. Le lecteur de diff conserve son propre thème. Les contrôles portent sur la maquette et les liens locaux. L’implémentation dans l’application reste à faire.
 
+- **Tâche 11 du 14 décembre 2026.** L’agent principal tient le plan et prend en charge les modifications dans `src/imports/`, `src/ui/` et la documentation. Les agents Imports et Navigation ont repéré en lecture seule les essais de redémarrage, la lecture différée et les points de lancement des actualisations. Le contenu de la fiche locale correspond à celui de GitHub.
+- **Décisions de la tâche 11.** Le format du lecteur et une somme de contrôle protègent chaque bibliothèque. Les anciens index sont reconstruits. L’écriture reste temporaire jusqu’à la synchronisation et au renommage. L’accueil attend les deux imports avant de vider le cache. Un verrou sur le dossier évite une publication concurrente par une autre instance. Un conflit signale un échec et permet de réessayer. Le vidage cible les deux noms d’index et leurs temporaires, sans suppression récursive. Les collisions avec une source et les liens symboliques sont refusés.
+- **Vérifications de la tâche 11.** Les tests ont reproduit la réutilisation d’un format incompatible et d’un index lisible mais incomplet. Après correction, chaque reconstruction est suivie d’un redémarrage sans lecture des journaux. Les essais couvrent les avertissements, les diffs, le périmètre explicite, les échecs de sauvegarde et le double vidage. Après un échec intermittent en parallèle, la libération explicite du verrou a permis trois passages consécutifs du module. Les contrôles Rust ont réussi sous WSL. Les [essais WSLg](docs/usage.md#vérification) ont vérifié l’ouverture d’un diff après vidage pendant l’actualisation. Une instrumentation temporaire à 820 × 480 a vérifié le succès en thème clair et l’échec en thème sombre, sur des données fictives. Les actions ont été déclenchées par le banc d’essai, sans saisie manuelle au clavier.
+
 ## Tâches à faire
 
 L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex CLI. Elle n’ouvre aucun dépôt, n’analyse aucun code et n’exécute aucun contrôle. La collecte active de traces et le stockage en base restent hors périmètre.
@@ -359,7 +370,7 @@ L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex C
 - [x] Mesurer sur un même jeu de journaux fictifs le délai d’affichage des dernières sessions, le temps total d’import et le volume relu au démarrage et lors d’**Actualiser**.
 - [x] Réutiliser entre deux lancements un index local des sessions inchangées. Limiter les données persistées aux métadonnées nécessaires et charger les diffs à la demande depuis les sources. Exclure les prompts, raisonnements, commandes, sorties brutes et contenus de fichiers.
 - [ ] Détecter les nouveaux journaux, les ajouts en fin de fichier, les rotations, remplacements, troncatures et suppressions. Recalculer les sessions et rattachements concernés, y compris les sous-agents et les traces OpenTelemetry réparties sur plusieurs exports. Préserver le périmètre des imports explicites.
-- [ ] Invalider les entrées si le format de lecture change. Reconstruire un cache absent ou corrompu et permettre de le vider sans toucher aux journaux ni aux préférences. Si le cache est inaccessible, conserver la lecture directe.
+- [x] Invalider les entrées si le format de lecture change. Reconstruire un cache absent ou corrompu et permettre de le vider sans toucher aux journaux ni aux préférences. Si le cache est inaccessible, conserver la lecture directe.
 
 **Critère de validation.** Comparer un import à froid et un second lancement sur les mêmes données. Le second affiche l’accueil plus vite sans relire le contenu des journaux inchangés. Après ajout, modification ou suppression d’une source, vérifier que les sessions, leur ordre, les sous-agents, les compteurs et les diffs correspondent à un import complet. Un import explicite ne doit jamais faire réapparaître une session hors de son périmètre.
 

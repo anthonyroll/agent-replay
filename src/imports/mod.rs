@@ -208,8 +208,22 @@ impl Session {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum CacheStatus {
+    #[default]
+    Skipped,
+    Created,
+    Restored,
+    Updated,
+    RebuiltIncompatible,
+    RebuiltDamaged,
+    Unavailable,
+}
+
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Library {
+    #[serde(skip)]
+    pub(crate) cache: CacheStatus,
     files: Vec<index::Source>,
     pub sessions: Vec<Session>,
     pub warnings: Vec<String>,
@@ -237,7 +251,7 @@ impl Library {
         Self {
             sessions,
             warnings,
-            files: Vec::new(),
+            ..Self::default()
         }
     }
 

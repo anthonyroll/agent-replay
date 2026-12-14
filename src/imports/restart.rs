@@ -1,4 +1,4 @@
-use super::{Harness, Library, Session, Sources};
+use super::{CacheStatus, Harness, Library, Session, Sources};
 use crate::ui::measurement;
 use std::{env, fs, path::PathBuf, process::Command};
 
@@ -39,6 +39,15 @@ fn restart_restores_both_libraries_without_reading_journals() {
         .unwrap();
         let copilot = sources.clone().open(Harness::Copilot);
         let codex = sources.clone().open(Harness::Codex);
+        assert_eq!(
+            codex.cache,
+            match phase.as_str() {
+                "cold" => CacheStatus::Created,
+                "warm" => CacheStatus::Restored,
+                "incompatible" => CacheStatus::RebuiltIncompatible,
+                _ => CacheStatus::RebuiltDamaged,
+            }
+        );
         assert_eq!(copilot.sessions.len(), 2);
         let merged = &copilot.sessions[copilot.latest_index().unwrap()];
         assert!(merged.native && merged.otel);
@@ -52,10 +61,10 @@ fn restart_restores_both_libraries_without_reading_journals() {
         assert_eq!(parent.agents.len(), 2);
         assert_eq!(parent.changes.len(), 1);
         assert_eq!(codex.sessions[0].stats.duration.value, Some(40_000));
-        if phase == "cold" {
-            assert!(measurement::bytes() > 0);
-        } else {
+        if phase == "warm" {
             assert_eq!(measurement::bytes(), 0);
+        } else {
+            assert!(measurement::bytes() > 0, "{phase}");
         }
         for (harness, opened) in [(Harness::Copilot, copilot), (Harness::Codex, codex)] {
             let reference = sources.clone().load(harness);
@@ -66,7 +75,34 @@ fn restart_restores_both_libraries_without_reading_journals() {
         return;
     }
     let dir = Fixtures::new();
-    for phase in ["cold", "warm"] {
+    let path = dir.0.join("agent-replay/codex-v1.json");
+    for phase in [
+        "cold",
+        "warm",
+        "incompatible",
+        "warm",
+        "truncated",
+        "warm",
+        "incomplete",
+        "warm",
+    ] {
+        match phase {
+            "incompatible" | "incomplete" => {
+                let mut index: serde_json::Value =
+                    serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+                if phase == "incompatible" {
+                    index["format"] = 0.into();
+                } else {
+                    index["library"]["sessions"].as_array_mut().unwrap().pop();
+                }
+                fs::write(&path, index.to_string()).unwrap();
+            }
+            "truncated" => {
+                let bytes = fs::read(&path).unwrap();
+                fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+            }
+            _ => {}
+        }
         let status = Command::new(env::current_exe().unwrap())
             .args(["--exact", std::thread::current().name().unwrap()])
             .env("XDG_CACHE_HOME", &dir.0)
@@ -75,6 +111,96 @@ fn restart_restores_both_libraries_without_reading_journals() {
             .unwrap();
         assert!(status.success(), "{phase}");
     }
+}
+
+#[test]
+fn clearing_twice_only_removes_both_indexes_and_interrupted_writes() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("agent-replay");
+    let journal = dir.0.join("events.jsonl");
+    let fixture = include_bytes!("../../tests/fixtures/copilot/events.jsonl");
+    fs::write(&journal, fixture).unwrap();
+    let sources = Sources::parse(
+        [
+            "--copilot".into(),
+            journal.to_str().unwrap().into(),
+            "--codex".into(),
+            "tests/fixtures/codex".into(),
+        ]
+        .into_iter(),
+    )
+    .unwrap();
+    sources.clear_in(&cache).unwrap();
+    for harness in Harness::ALL {
+        assert_eq!(
+            sources.clone().open_in(harness, Some(&cache)).cache,
+            CacheStatus::Created
+        );
+    }
+    let temp = cache.join("codex-v1.123.tmp");
+    fs::write(&temp, b"{").unwrap();
+    fs::create_dir(cache.join("target")).unwrap();
+    let unrelated = [
+        "appearance.json",
+        "motion.json",
+        "target/build",
+        "codex-v1.notes.tmp",
+        "other.json",
+    ];
+    for name in unrelated {
+        fs::write(cache.join(name), name).unwrap();
+    }
+    for _ in 0..2 {
+        sources.clear_in(&cache).unwrap();
+        assert!(!cache.join("codex-v1.json").exists());
+        assert!(!cache.join("copilot-v1.json").exists());
+        assert!(!temp.exists());
+        assert!(fs::read(&journal).unwrap() == fixture);
+        for name in unrelated {
+            assert_eq!(fs::read_to_string(cache.join(name)).unwrap(), name);
+        }
+    }
+    assert_eq!(
+        sources.open_in(Harness::Copilot, Some(&cache)).cache,
+        CacheStatus::Created
+    );
+}
+
+#[test]
+fn cache_failure_preserves_import_warnings_and_readable_diffs() {
+    let dir = Fixtures::new();
+    let journal = dir.0.join("events.jsonl");
+    let fixture = include_str!("../../tests/fixtures/copilot/events.jsonl");
+    fs::write(&journal, format!("invalid\n{fixture}")).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), journal.to_str().unwrap().into()].into_iter()).unwrap();
+    let reference = sources.clone().load(Harness::Copilot);
+    assert_eq!(reference.warnings.len(), 1);
+    assert!(reference.sessions[0].changes[0].diff.is_some());
+    let blocked = dir.0.join("blocked");
+    fs::write(&blocked, "occupied").unwrap();
+    let cache = dir.0.join("cache");
+    fs::create_dir(&cache).unwrap();
+    let temp = cache.join(format!("copilot-v1.{}.tmp", std::process::id()));
+    fs::create_dir(&temp).unwrap();
+    for (directory, status) in [
+        (&blocked, CacheStatus::Unavailable),
+        (&cache, CacheStatus::Unavailable),
+        (&dir.0, CacheStatus::Created),
+        (&dir.0, CacheStatus::RebuiltDamaged),
+        (&dir.0, CacheStatus::Restored),
+    ] {
+        if status == CacheStatus::RebuiltDamaged {
+            fs::write(directory.join("copilot-v1.json"), b"{").unwrap();
+        }
+        let opened = sources.clone().open_in(Harness::Copilot, Some(directory));
+        assert_eq!(opened.cache, status);
+        assert_eq!(opened.warnings, reference.warnings);
+        compare_threads(&opened, &opened.sessions, &reference.sessions);
+    }
+    assert_eq!(fs::read_to_string(blocked).unwrap(), "occupied");
+    assert!(sources.clear_in(&cache).is_err());
+    assert!(temp.is_dir());
 }
 
 fn compare_threads(library: &Library, actual: &[Session], expected: &[Session]) {
@@ -152,6 +278,7 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
             assert!(copilot.sessions.is_empty());
             assert_eq!(codex.sessions.len(), 1);
             assert_eq!(codex.sessions[0].origin, super::Origin::Cli);
+            assert_eq!(codex.cache, CacheStatus::Updated);
         }
         return;
     }
@@ -216,8 +343,45 @@ fn an_explicit_journal_is_read_only_even_at_the_index_path() {
         .map(String::from),
     )
     .unwrap();
-    sources.open_in(Harness::Copilot, Some(&dir.0));
+    sources.clone().open_in(Harness::Copilot, Some(&dir.0));
+    assert!(sources.clear_in(&dir.0).is_err());
     assert!(fs::read(&path).unwrap() == fixture);
+}
+
+#[test]
+fn a_cache_directory_link_never_redirects_index_writes_or_deletion() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let other = dir.0.join("other");
+    fs::create_dir(&other).unwrap();
+    std::os::unix::fs::symlink(&other, &cache).unwrap();
+    let path = other.join("codex-v1.json");
+    fs::write(&path, "unrelated").unwrap();
+    let sources =
+        Sources::parse(["--codex".into(), "tests/fixtures/codex".into()].into_iter()).unwrap();
+    assert_eq!(
+        sources.clone().open_in(Harness::Codex, Some(&cache)).cache,
+        CacheStatus::Unavailable
+    );
+    assert!(sources.clear_in(&cache).is_err());
+    assert_eq!(fs::read_to_string(path).unwrap(), "unrelated");
+}
+
+#[test]
+fn import_during_exclusive_cache_access_cannot_republish_an_index() {
+    let dir = Fixtures::new();
+    let sources =
+        Sources::parse(["--copilot".into(), "tests/fixtures/copilot".into()].into_iter()).unwrap();
+    let guard = fs::File::open(&dir.0).unwrap();
+    guard.lock().unwrap();
+    let opened = sources.clone().open_in(Harness::Copilot, Some(&dir.0));
+    guard.unlock().unwrap();
+    assert_eq!(opened.sessions.len(), 1);
+    assert!(fs::read_dir(&dir.0).unwrap().next().is_none());
+    assert_eq!(
+        sources.open_in(Harness::Copilot, Some(&dir.0)).cache,
+        CacheStatus::Created
+    );
 }
 
 #[test]

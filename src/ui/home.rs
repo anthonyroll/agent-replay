@@ -1,14 +1,45 @@
 use gpui::{Context, Div, FontWeight, Role, div, prelude::*, px, rgb};
 
-use super::{AgentReplay, Page, brand, heading, row, sessions::Browser, theme::Palette};
-use crate::imports::{Harness, Session};
+use super::{
+    AgentReplay, CacheAction, Page, brand, heading, row, sessions::Browser, theme::Palette,
+};
+use crate::imports::{CacheStatus, Harness, Session};
 
 impl AgentReplay {
+    fn cache_notice(&self) -> &'static str {
+        match self.cache_action {
+            CacheAction::Waiting => "Vidage en attente de la fin de l’actualisation…",
+            CacheAction::Clearing => "Vidage du cache…",
+            CacheAction::Cleared => "Cache vidé. Les sessions restent ouvertes.",
+            CacheAction::Failed => "Échec du vidage. Des données peuvent rester dans le cache.",
+            CacheAction::Idle => {
+                let statuses = [&self.copilot, &self.codex].map(|browser| {
+                    browser
+                        .library
+                        .as_ref()
+                        .map(|lib| lib.cache)
+                        .unwrap_or_default()
+                });
+                if statuses.contains(&CacheStatus::Unavailable) {
+                    "Cache indisponible. Lecture directe des journaux concernés."
+                } else if statuses.contains(&CacheStatus::RebuiltDamaged) {
+                    "Index endommagé. Cache reconstruit depuis les journaux."
+                } else if statuses.contains(&CacheStatus::RebuiltIncompatible) {
+                    "Format d’index incompatible. Cache reconstruit depuis les journaux."
+                } else {
+                    "Lecture locale uniquement · Horaires en UTC"
+                }
+            }
+        }
+    }
+
     pub(super) fn home(&self, cx: &Context<Self>) -> Div {
         let p = self.appearance.palette();
         let busy = self.codex.loading || self.copilot.loading;
         let refresh = if busy {
             p.note("Actualisation…")
+        } else if self.cache_action.busy() {
+            div()
         } else {
             div().child(p.button("reload-all", "Actualiser", cx, Self::reload))
         };
@@ -43,11 +74,15 @@ impl AgentReplay {
             .child(recent(Harness::Copilot, &self.copilot, p, cx))
             .child(recent(Harness::Codex, &self.codex, p, cx))
             .child(
-                div()
+                row()
+                    .justify_between()
                     .border_t_1()
                     .border_color(rgb(p.line))
                     .pt(px(18.))
-                    .child(p.note("Lecture locale uniquement · Horaires en UTC")),
+                    .child(p.note(self.cache_notice()))
+                    .when(!self.cache_action.busy(), |r| {
+                        r.child(p.button("clear-cache", "Vider le cache", cx, Self::clear_cache))
+                    }),
             );
         div().flex_1().min_h(px(0.)).child(
             div()

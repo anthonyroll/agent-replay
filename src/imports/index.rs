@@ -1,6 +1,6 @@
 //! Une bibliothèque est réutilisable uniquement pour les mêmes sources, dans le
 //! même ordre. La fusion des copies et le rapprochement OTel en dépendent.
-use super::{Harness, Library};
+use super::{CacheStatus, Harness, Library};
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
@@ -8,6 +8,27 @@ use std::{
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
 };
+
+// À changer dès que l’interprétation des journaux ou les calculs évoluent,
+// même si les anciennes données restent désérialisables.
+const FORMAT: u32 = 1;
+
+#[derive(Serialize, Deserialize)]
+struct Index<T> {
+    format: u32,
+    checksum: u64,
+    library: T,
+}
+
+// FNV-1a sur les métadonnées sérialisées. Détecte aussi un JSON encore lisible
+// auquel il manque par exemple une session ou une édition.
+fn checksum(library: &Library) -> serde_json::Result<u64> {
+    Ok(serde_json::to_vec(library)?
+        .into_iter()
+        .fold(0xcbf29ce484222325, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
+        }))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Kind {
@@ -72,73 +93,182 @@ pub(super) fn directory() -> Option<PathBuf> {
     env::var_os("XDG_CACHE_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".cache")))
+        .or_else(|| {
+            env::var_os("HOME")
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+                .map(|p| p.join(".cache"))
+        })
         .map(|p| p.join("agent-replay"))
 }
 
-pub(super) fn path<'a>(
-    directory: &Path,
-    harness: Harness,
-    mut inputs: impl Iterator<Item = &'a PathBuf>,
-) -> Option<PathBuf> {
-    let name = match harness {
+fn name(harness: Harness) -> &'static str {
+    match harness {
         Harness::Copilot => "copilot-v1.json",
         Harness::Codex => "codex-v1.json",
-    };
-    let path = directory.join(name);
-    match path.symlink_metadata() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(path),
-        Ok(meta) if meta.is_file() => {
-            // Un fichier explicitement choisi pour l'une ou l'autre bibliothèque
-            // reste en lecture seule, même s'il occupe le chemin de l'index.
-            let collision = inputs.any(|p| {
-                p.file_name().is_some_and(|s| s.eq_ignore_ascii_case(name))
-                    && p.metadata()
-                        .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino())
-            });
-            (!collision).then_some(path)
-        }
-        _ => None,
     }
 }
 
+fn is_artifact(file: &str) -> bool {
+    Harness::ALL.into_iter().any(|harness| {
+        let index = name(harness);
+        file == index
+            || file
+                .strip_prefix(index.trim_end_matches("json"))
+                .and_then(|s| s.strip_suffix(".tmp"))
+                .is_some_and(|pid| {
+                    pid.bytes().all(|b| b.is_ascii_digit()) && pid.parse::<u32>().is_ok()
+                })
+    })
+}
+
+fn safe_to_change<'a>(
+    path: &Path,
+    mut inputs: impl Iterator<Item = &'a PathBuf>,
+) -> io::Result<()> {
+    match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+        // Même une source de l’autre bibliothèque doit rester en lecture seule.
+        Ok(meta)
+            if meta.is_file()
+                && !inputs.any(|p| {
+                    p.metadata()
+                        .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino())
+                }) =>
+        {
+            Ok(())
+        }
+        _ => Err(io::Error::other("Emplacement réservé ou non ordinaire")),
+    }
+}
+
+fn open_directory(directory: &Path) -> io::Result<fs::File> {
+    if !directory.symlink_metadata()?.is_dir() {
+        return Err(io::Error::other("Dossier de cache inaccessible"));
+    }
+    fs::File::open(directory)
+}
+
+pub(super) struct Entry {
+    path: PathBuf,
+    lock: fs::File,
+}
+
+impl Drop for Entry {
+    fn drop(&mut self) {
+        // Un processus lancé en parallèle peut encore détenir une copie du descripteur.
+        let _ = self.lock.unlock();
+    }
+}
+
+pub(super) fn entry<'a>(
+    directory: &Path,
+    harness: Harness,
+    inputs: impl Iterator<Item = &'a PathBuf>,
+) -> io::Result<Entry> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(directory)?;
+    // Garder le verrou jusqu’au renommage. Si un vidage a déjà commencé,
+    // lire directement les journaux sans attendre ni publier ensuite.
+    let lock = open_directory(directory)?;
+    lock.try_lock_shared()?;
+    let path = directory.join(name(harness));
+    safe_to_change(&path, inputs)?;
+    Ok(Entry { path, lock })
+}
+
+pub(super) fn clear<'a>(
+    directory: &Path,
+    inputs: impl Iterator<Item = &'a PathBuf> + Clone,
+) -> io::Result<()> {
+    let lock = match open_directory(directory) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    lock.try_lock()?;
+    for entry in fs::read_dir(directory)? {
+        let entry = entry?;
+        if entry.file_name().to_str().is_some_and(is_artifact) {
+            let path = entry.path();
+            safe_to_change(&path, inputs.clone())?;
+            fs::remove_file(path)?;
+        }
+    }
+    lock.unlock()
+}
+
 pub(super) fn open(
-    path: Option<PathBuf>,
+    entry: Option<Entry>,
     files: Vec<Source>,
     warnings: Vec<String>,
     import: impl FnOnce(&[Source], Vec<String>) -> Library,
 ) -> Library {
-    let path = path.filter(|_| {
-        warnings.is_empty()
-            && !files.is_empty()
-            && files
-                .iter()
-                .all(|f| f.stamp.is_some() && f.path.is_absolute())
-    });
-    if let Some(path) = &path
-        && let Ok(data) = fs::read(path)
-        && let Ok(library) = serde_json::from_slice::<Library>(&data)
-        && library.files == files
+    let status = if !warnings.is_empty()
+        || files.is_empty()
+        || files
+            .iter()
+            .any(|f| f.stamp.is_none() || !f.path.is_absolute())
     {
-        return library;
-    }
+        CacheStatus::Skipped
+    } else if let Some(entry) = &entry {
+        match restore(&entry.path, &files) {
+            Ok(library) => return library,
+            Err(reason) => reason,
+        }
+    } else {
+        CacheStatus::Unavailable
+    };
     let mut library = import(&files, warnings);
     library.files = files;
-    if let Some(path) = path
-        && library.files.iter().all(Source::unchanged)
+    library.cache = status;
+    if let Some(entry) = entry
+        && !matches!(status, CacheStatus::Skipped | CacheStatus::Unavailable)
     {
-        // L’index est facultatif. Un échec d’écriture ne doit pas masquer l’import.
-        let _ = save(&path, &library);
+        if !library.files.iter().all(Source::unchanged) {
+            library.cache = CacheStatus::Skipped;
+        } else if save(&entry.path, &library).is_err() {
+            library.cache = CacheStatus::Unavailable;
+        }
     }
     library
 }
 
+fn restore(path: &Path, files: &[Source]) -> Result<Library, CacheStatus> {
+    let data = fs::read(path).map_err(|error| match error.kind() {
+        io::ErrorKind::NotFound => CacheStatus::Created,
+        _ => CacheStatus::Unavailable,
+    })?;
+    let index = serde_json::from_slice::<Index<Library>>(&data).map_err(|_| {
+        // L’ancien index était une bibliothèque sans numéro de format.
+        if serde_json::from_slice::<Library>(&data).is_ok() {
+            CacheStatus::RebuiltIncompatible
+        } else {
+            CacheStatus::RebuiltDamaged
+        }
+    })?;
+    if index.format != FORMAT {
+        return Err(CacheStatus::RebuiltIncompatible);
+    }
+    let mut library = index.library;
+    if library.files != files {
+        return Err(CacheStatus::Updated);
+    }
+    if checksum(&library).ok() != Some(index.checksum) {
+        return Err(CacheStatus::RebuiltDamaged);
+    }
+    library.cache = CacheStatus::Restored;
+    Ok(library)
+}
+
 fn save(path: &Path, library: &Library) -> io::Result<()> {
-    let metadata = serde_json::to_vec(library)?;
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(path.parent().unwrap())?;
+    let metadata = serde_json::to_vec(&Index {
+        format: FORMAT,
+        checksum: checksum(library)?,
+        library,
+    })?;
     let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .write(true)
@@ -147,6 +277,7 @@ fn save(path: &Path, library: &Library) -> io::Result<()> {
         .open(&tmp)?;
     let result = file
         .write_all(&metadata)
+        .and_then(|_| file.sync_all())
         .and_then(|_| fs::rename(&tmp, path));
     if result.is_err() {
         let _ = fs::remove_file(tmp);

@@ -504,8 +504,8 @@ mod tests {
             .map(String::from),
         )
         .unwrap();
-        let mut a = Browser::new(Harness::Codex, sources.clone());
-        let mut b = Browser::new(Harness::Copilot, sources.clone());
+        let mut a = Browser::new(Harness::Codex);
+        let mut b = Browser::new(Harness::Copilot);
         a.replace_library(sources.clone().load(Harness::Codex));
         b.replace_library(sources.clone().load(Harness::Copilot));
         a.section = 2;

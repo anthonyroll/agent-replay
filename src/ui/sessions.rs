@@ -24,7 +24,6 @@ pub(super) struct Browser {
     agent: Option<usize>,
     parent_change: usize,
     pub library: Option<Library>,
-    sources: Sources,
     pub(super) loading: bool,
     session: usize,
     section: usize,
@@ -40,13 +39,12 @@ impl Browser {
         self.section == 2 && self.comparison.on_key(key)
     }
 
-    pub fn new(harness: Harness, sources: Sources) -> Self {
+    pub fn new(harness: Harness) -> Self {
         Self {
             harness,
             agent: None,
             parent_change: 0,
             library: None,
-            sources,
             loading: false,
             session: 0,
             section: 0,
@@ -104,19 +102,19 @@ impl Browser {
         .detach();
     }
 
-    pub fn load(&mut self, cx: &mut Context<AgentReplay>) {
+    pub fn load(&mut self, sources: Sources, cx: &mut Context<AgentReplay>) {
         let harness = self.harness;
         if self.loading {
             return;
         }
         self.loading = true;
-        let sources = self.sources.clone();
         let import = cx.background_spawn(async move { sources.open(harness) });
         cx.spawn(async move |view, cx| {
             let library = import.await;
             let _ = view.update(cx, |view, cx| {
                 view.browser(harness).replace_library(library);
                 statistics::reconcile(&mut view.copilot, &mut view.codex);
+                view.clear_when_idle(cx);
                 #[cfg(test)]
                 super::measurement::loaded(view);
                 cx.notify();
@@ -211,6 +209,7 @@ impl Browser {
         p: Palette,
         code: Code,
         width: gpui::Pixels,
+        clearing: bool,
     ) -> Div {
         let compact = width < px(980.);
         let panel = px(if compact { 242. } else { 268. });
@@ -236,9 +235,10 @@ impl Browser {
                     .justify_between()
                     .child(heading(format!("Sessions ({})", sessions.len())))
                     .when(self.loading, |r| r.child(p.note("Lecture…")))
-                    .when(!self.loading, |r| {
+                    .when(!self.loading && !clearing, |r| {
                         r.child(p.button("reload", "Actualiser", cx, |v, cx| {
-                            v.current_browser().load(cx)
+                            let harness = v.current_browser().harness;
+                            v.reload_library(harness, cx)
                         }))
                     }),
             )
@@ -705,7 +705,7 @@ mod tests {
                 .map(String::from),
         )
         .unwrap();
-        let mut browser = Browser::new(Harness::Codex, sources.clone());
+        let mut browser = Browser::new(Harness::Codex);
         browser.replace_library(sources.load(Harness::Codex));
         assert!(browser.request_diff(false).is_none());
         browser.open_latest();
@@ -740,7 +740,7 @@ mod tests {
             .map(String::from),
         )
         .unwrap();
-        let mut copilot = Browser::new(Harness::Copilot, sources.clone());
+        let mut copilot = Browser::new(Harness::Copilot);
         copilot.replace_library(sources.clone().load(Harness::Copilot));
         copilot.select(1, false);
         copilot.open_latest();
@@ -750,7 +750,7 @@ mod tests {
         );
         assert!(copilot.request_diff(true).is_none());
         assert!(matches!(copilot.diff, DiffState::Absent));
-        let mut codex = Browser::new(Harness::Codex, sources.clone());
+        let mut codex = Browser::new(Harness::Codex);
         codex.replace_library(sources.load(Harness::Codex));
         codex.agent = Some(0);
         codex.open_latest();
@@ -771,7 +771,7 @@ mod tests {
         )
         .unwrap();
         let load = || sources.clone().load(Harness::Codex);
-        let mut browser = Browser::new(Harness::Codex, sources.clone());
+        let mut browser = Browser::new(Harness::Codex);
         browser.replace_library(load());
         browser.agent = Some(1);
         browser.section = 1;

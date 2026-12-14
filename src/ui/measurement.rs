@@ -64,7 +64,7 @@ pub(super) fn loaded(view: &AgentReplay) {
 }
 
 pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<AgentReplay>) {
-    if view.copilot.loading || view.codex.loading {
+    if view.copilot.loading || view.codex.loading || view.cache_action.busy() {
         return;
     }
     let Some(sample) = CURRENT.take() else { return };
@@ -96,13 +96,29 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
             sample.start.elapsed(),
             bytes()
         );
-        if sample.name == "Démarrage" {
-            start("Actualiser");
+        if sample.name == "Démarrage" || sample.name == "Avant vidage" {
+            let clear = sample.name == "Avant vidage";
+            start(if clear { "Vidage" } else { "Actualiser" });
             entity.update(cx, |view, cx| {
+                if clear {
+                    // Imposer une reconstruction pendant l’actualisation.
+                    assert_eq!(std::fs::read_dir(test_cache()).unwrap().count(), 2);
+                    view.sources.clear_cache().unwrap();
+                }
                 view.reload(cx);
+                if clear {
+                    view.clear_cache(cx);
+                }
                 cx.notify();
             });
         } else {
+            if sample.name == "Vidage" {
+                assert!(bytes() > 0);
+                assert!(std::fs::read_dir(test_cache()).unwrap().next().is_none());
+                entity.update(cx, |view, _| {
+                    assert!(view.cache_action == super::CacheAction::Cleared)
+                });
+            }
             start("Édition");
             entity.update(cx, |view, cx| {
                 view.page = Page::Harness(Harness::Codex);
@@ -113,10 +129,8 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
     });
 }
 
-#[test]
-#[ignore = "Fenêtre WSLg, à exécuter seule avec --ignored --nocapture"]
-fn measure_home() {
-    let sources = Sources::parse(
+fn fixtures() -> Sources {
+    Sources::parse(
         [
             "--copilot",
             "tests/fixtures/copilot",
@@ -130,8 +144,29 @@ fn measure_home() {
         .into_iter()
         .map(String::from),
     )
-    .unwrap();
+    .unwrap()
+}
+
+#[test]
+#[ignore = "Fenêtre WSLg, à exécuter seule avec --ignored --nocapture"]
+fn measure_home() {
     start("Démarrage");
-    crate::run(sources);
+    crate::run(fixtures());
+    assert!(CURRENT.take().is_none());
+}
+
+fn test_cache() -> std::path::PathBuf {
+    let root = std::path::PathBuf::from(std::env::var_os("XDG_CACHE_HOME").unwrap());
+    assert!(root.is_absolute() && root.starts_with(std::env::temp_dir()));
+    root.join("agent-replay")
+}
+
+#[test]
+#[ignore = "Fenêtre WSLg, XDG_CACHE_HOME doit être un dossier temporaire neuf"]
+fn clear_during_refresh() {
+    // Refuser tout cache préexistant, même temporaire.
+    std::fs::create_dir(test_cache()).unwrap();
+    start("Avant vidage");
+    crate::run(fixtures());
     assert!(CURRENT.take().is_none());
 }

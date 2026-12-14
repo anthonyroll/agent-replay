@@ -19,11 +19,28 @@ enum Page {
     Demos,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CacheAction {
+    Idle,
+    Waiting,
+    Clearing,
+    Cleared,
+    Failed,
+}
+
+impl CacheAction {
+    fn busy(self) -> bool {
+        matches!(self, Self::Waiting | Self::Clearing)
+    }
+}
+
 pub struct AgentReplay {
     replay: Replay,
     demo: usize,
     snapshot: usize,
     page: Page,
+    sources: Sources,
+    cache_action: CacheAction,
     copilot: Browser,
     codex: Browser,
     appearance: Appearance,
@@ -39,8 +56,10 @@ impl AgentReplay {
             demo: 0,
             snapshot: 0,
             page,
-            copilot: Browser::new(Harness::Copilot, sources.clone()),
-            codex: Browser::new(Harness::Codex, sources),
+            sources,
+            cache_action: CacheAction::Idle,
+            copilot: Browser::new(Harness::Copilot),
+            codex: Browser::new(Harness::Codex),
             appearance: Appearance::load(),
             settings: false,
             save_failed: false,
@@ -57,8 +76,45 @@ impl AgentReplay {
         #[cfg(test)]
         measurement::importing();
         for harness in Harness::ALL {
-            self.browser(harness).load(cx);
+            self.reload_library(harness, cx);
         }
+    }
+
+    fn reload_library(&mut self, harness: Harness, cx: &mut Context<Self>) {
+        if !self.cache_action.busy() {
+            self.cache_action = CacheAction::Idle;
+            let sources = self.sources.clone();
+            self.browser(harness).load(sources, cx);
+        }
+    }
+
+    fn clear_cache(&mut self, cx: &mut Context<Self>) {
+        if !self.cache_action.busy() {
+            self.cache_action = CacheAction::Waiting;
+            self.clear_when_idle(cx);
+        }
+    }
+
+    fn clear_when_idle(&mut self, cx: &mut Context<Self>) {
+        // Attendre aussi les imports planifiés qui n’ont pas encore démarré.
+        if self.cache_action != CacheAction::Waiting || self.copilot.loading || self.codex.loading {
+            return;
+        }
+        self.cache_action = CacheAction::Clearing;
+        let sources = self.sources.clone();
+        let task = cx.background_spawn(async move { sources.clear_cache() });
+        cx.spawn(async move |view, cx| {
+            let result = task.await;
+            let _ = view.update(cx, |view, cx| {
+                view.cache_action = if result.is_ok() {
+                    CacheAction::Cleared
+                } else {
+                    CacheAction::Failed
+                };
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn browser(&mut self, harness: Harness) -> &mut Browser {
@@ -335,8 +391,13 @@ impl Render for AgentReplay {
         root.child(match self.page {
             Page::Home => self.home(cx),
             Page::Demos => self.demos(cx, width),
-            Page::Harness(Harness::Copilot) => self.copilot.render(&self.codex, cx, p, code, width),
-            Page::Harness(Harness::Codex) => self.codex.render(&self.copilot, cx, p, code, width),
+            Page::Harness(harness) => {
+                let (current, other) = match harness {
+                    Harness::Copilot => (&self.copilot, &self.codex),
+                    Harness::Codex => (&self.codex, &self.copilot),
+                };
+                current.render(other, cx, p, code, width, self.cache_action.busy())
+            }
         })
     }
 }
