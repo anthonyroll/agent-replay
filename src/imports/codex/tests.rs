@@ -190,6 +190,37 @@ fn skips_guardian_threads_and_ambiguous_identifiers() {
 }
 
 #[test]
+fn shared_desktop_and_cli_id_leaves_the_agent_unattached() {
+    let root = |origin| Session {
+        id: "shared".into(),
+        origin,
+        ..Session::default()
+    };
+    let child = Session {
+        id: "child".into(),
+        origin: Origin::Agent,
+        parent_id: Some("shared".into()),
+        started_at: "2026-12-10T11:00:00Z".into(),
+        ..Session::default()
+    };
+    let mut library = Library::collect(
+        [root(Origin::Desktop), root(Origin::Cli), child],
+        Vec::new(),
+    );
+    group_agents(&mut library);
+
+    assert_eq!(library.sessions.len(), 3);
+    assert_eq!(library.sessions[0].id, "child");
+    assert!(library.sessions.iter().all(|s| s.agents.is_empty()));
+    assert!(
+        library.sessions[1..]
+            .iter()
+            .all(|s| s.activity_at().is_empty())
+    );
+    assert_eq!(library.latest_index(), None);
+}
+
+#[test]
 fn links_nested_agents_by_ids_only_and_handles_cycles() {
     let child = |id: &str, parent: &str| {
         read(vec![json!({"type":"session_meta","payload":{
@@ -203,8 +234,11 @@ fn links_nested_agents_by_ids_only_and_handles_cycles() {
             child("a", "root"),
             child("b", "a"),
             child("missing", "elsewhere"),
+            child("orphan", "missing"),
             child("c", "d"),
             child("d", "c"),
+            child("descendant", "c"),
+            child("self", "self"),
         ],
         Vec::new(),
     );
@@ -212,7 +246,16 @@ fn links_nested_agents_by_ids_only_and_handles_cycles() {
     let root = library.sessions.iter().find(|s| s.id == "root").unwrap();
     assert_eq!(root.agents.len(), 2);
     assert!(root.agents.iter().all(|s| s.id == "a" || s.id == "b"));
-    assert_eq!(library.sessions.len(), 4);
+    let unrelated: Vec<_> = library
+        .sessions
+        .iter()
+        .filter(|s| s.origin == Origin::Agent)
+        .collect();
+    assert!(unrelated.iter().all(|s| s.agents.is_empty()));
+    assert_eq!(
+        unrelated.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
+        ["c", "d", "descendant", "missing", "orphan", "self"]
+    );
 }
 
 #[test]
