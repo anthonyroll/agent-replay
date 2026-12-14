@@ -25,7 +25,8 @@
 - L’accueil regroupe Codex Desktop et CLI dans une entrée et garde Copilot CLI séparé. L’activité des sous-agents contribue à la date du parent. Leurs contextes et éditions restent distincts.
 - Distinguer les faits observés des résultats simulés. Une donnée absente reste inconnue. Un appel d’outil réussi ne démontre pas la conformité d’un diff.
 - Conserver une interface sobre, Inter pour l’interface et JetBrains Mono pour le code. Les thèmes se règlent séparément. Préserver la navigation au clavier et la lisibilité à 820 × 480.
-- Demander l’accord avant d’ajouter une dépendance, de changer une API publique, un schéma partagé, la CI ou l’infrastructure. Aucune commande destructive, publication ou mise en production sans confirmation.
+- Demander l’accord avant d’ajouter une dépendance, de changer une API publique, un schéma partagé, la CI ou l’infrastructure.
+- Dans ce dépôt, les commits et les push Git ordinaires liés à la tâche demandée ne nécessitent pas de confirmation supplémentaire. Garder une confirmation explicite pour les commandes destructives, le force-push et les mises en production.
 
 ## Vérifier depuis Windows
 
