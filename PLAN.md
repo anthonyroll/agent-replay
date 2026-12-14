@@ -4,11 +4,11 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**Dernier point du 14 décembre 2026.** [Issue #1](https://github.com/anthonyroll/agent-replay/issues/1) implémentée. L’accueil et les deux bibliothèques réutilisent un index de métadonnées. Le lecteur charge chaque diff depuis son journal à la demande. Les [mesures de la tâche 10](#tâche-10) et les contrôles Rust ont réussi. Aucun blocage connu.
+**Dernier point du 14 décembre 2026.** L’introduction du README a été recentrée sur l’analyse multi-harness, la comparaison, les tokens, l’usage des outils et l’optimisation des workflows. Aucun changement de code ni blocage.
 
-**Prochaine étape.** Il reste sept tâches. La [tâche 11](docs/specs/11-reconstruction-cache.spec.md) porte sur la reconstruction et le vidage du cache. La tâche 12 traitera les changements de sources de façon incrémentale.
+**Fait.** La demande de documentation est terminée. Les sept tâches produit restent ouvertes ; la prochaine est la [tâche 11](docs/specs/11-reconstruction-cache.spec.md), sur la reconstruction et le vidage du cache.
 
-**Limites des vérifications.** Les essais des tâches 1 à 10 utilisent exclusivement des données fictives. Les champs détaillant les volumes, les pertes de consignes, la facturation ou RTK sont facultatifs. Leur présence dans des journaux personnels n’a pas été vérifiée. Les messages Mesa au démarrage sous WSLg n’ont pas empêché l’affichage.
+**Vérification.** Modification documentaire seulement ; liens et cohérence de l’introduction vérifiés. Aucun test requis.
 
 ## État au 14 décembre 2026
 
@@ -303,6 +303,7 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Tâche 10 du 14 décembre 2026.** Le principal a tenu le plan et pris en charge les modifications, la confidentialité et l’intégration. Les agents Lecteurs et Navigation ont analysé en lecture seule `src/imports/` et `src/ui/`. L’utilisateur a autorisé la dépendance directe `serde` avec `derive` déjà verrouillée. L’index JSON reprend la bibliothèque après fusion. Chaque emplacement de diff identifie une ligne du journal dans la version indexée. Un changement de source impose une actualisation.
 - **Vérifications de la tâche 10.** Les tests comparent deux processus à l’import complet, y compris les fils enfants, les indicateurs et les éditions. Ils couvrent aussi les avertissements, les réponses tardives, les fichiers remplacés ou supprimés, l’import limité après découverte et les marqueurs privés. Les [mesures](#tâche-10) excluent un premier essai dont le répertoire de cache n’était pas accessible. Le formatage, la compilation, les tests et Clippy ont réussi sous WSL.
 - **Revue de la tâche 10.** Les agents Standards et Spec ont relu le commit `47c23b8` sans relever d’écart aux consignes ou à la fiche. Les lecteurs conservent leurs traitements distincts des avertissements et de la fin de session. Le principal a reproduit et corrigé une collision entre un journal indiqué explicitement et l’emplacement de l’index. Un test couvre les deux bibliothèques. Le lecteur vérifie également l’identité du fichier ouvert avant de relire l’événement. Aucun fichier ne reste délégué.
+- **Introduction du README le 14 décembre 2026.** Le texte présente AgentReplay comme un outil d’analyse multi-harness et de synthèse par session, avec comparaison, consommation de tokens et utilisation des outils, pour aider à optimiser les workflows. Liens et cohérence relus ; aucun test requis pour cette modification documentaire.
 
 ## Tâches à faire
 

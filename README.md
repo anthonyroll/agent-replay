@@ -1,10 +1,8 @@
 # AgentReplay
 
-## C’est quoi ?
+## Comprendre et optimiser tes workflows
 
-AgentReplay est une application de bureau pour relire tes sessions Codex (Desktop et CLI) et GitHub Copilot CLI. Tu peux retrouver le diff d’un fichier et voir si c’est l’agent principal ou un sous-agent qui l’a modifié. L’onglet **Statistiques** te permet aussi de comparer la consommation de tokens de deux sessions.
-
-Tes journaux restent sur ta machine. AgentReplay les lit sans exécuter les commandes qu’ils contiennent. Un [index local](docs/usage.md#index-local) permet de retrouver les sessions au démarrage. Quand tu ouvres une édition, AgentReplay relit son diff dans le journal d’origine.
+AgentReplay rassemble les sessions de plusieurs harness pour donner une vue claire de chaque workflow : comparaison, consommation de tokens et utilisation des outils. Repère les pistes pour optimiser tes harness et tes pratiques — au-delà d’un simple lecteur de sessions.
 
 <a name="lancement-depuis-windows"></a>
 
