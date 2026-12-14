@@ -126,21 +126,32 @@ fn safe_to_change<'a>(
     path: &Path,
     mut inputs: impl Iterator<Item = &'a PathBuf>,
 ) -> io::Result<()> {
-    match path.symlink_metadata() {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(error),
-        // Même une source de l’autre bibliothèque doit rester en lecture seule.
-        Ok(meta)
-            if meta.is_file()
-                && !inputs.any(|p| {
+    let reserved = match path.symlink_metadata() {
+        Ok(meta) => {
+            !meta.is_file()
+                || inputs.any(|p| {
                     p.metadata()
                         .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino())
-                }) =>
-        {
-            Ok(())
+                })
         }
-        _ => Err(io::Error::other("Emplacement réservé ou non ordinaire")),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            // Une source manquante doit rester absente pour l’autre bibliothèque.
+            let parent = path.parent().unwrap().canonicalize()?;
+            inputs.any(|p| {
+                p.file_name()
+                    .is_some_and(|s| s.eq_ignore_ascii_case(path.file_name().unwrap()))
+                    && std::path::absolute(p)
+                        .ok()
+                        .and_then(|input| input.parent()?.canonicalize().ok())
+                        .is_some_and(|dir| dir == parent)
+            })
+        }
+        Err(error) => return Err(error),
+    };
+    if reserved {
+        return Err(io::Error::other("Emplacement réservé ou non ordinaire"));
     }
+    Ok(())
 }
 
 fn open_directory(directory: &Path) -> io::Result<fs::File> {
@@ -152,6 +163,7 @@ fn open_directory(directory: &Path) -> io::Result<fs::File> {
 
 pub(super) struct Entry {
     path: PathBuf,
+    temporary: PathBuf,
     lock: fs::File,
 }
 
@@ -165,7 +177,7 @@ impl Drop for Entry {
 pub(super) fn entry<'a>(
     directory: &Path,
     harness: Harness,
-    inputs: impl Iterator<Item = &'a PathBuf>,
+    inputs: impl Iterator<Item = &'a PathBuf> + Clone,
 ) -> io::Result<Entry> {
     fs::DirBuilder::new()
         .recursive(true)
@@ -176,8 +188,14 @@ pub(super) fn entry<'a>(
     let lock = open_directory(directory)?;
     lock.try_lock_shared()?;
     let path = directory.join(name(harness));
-    safe_to_change(&path, inputs)?;
-    Ok(Entry { path, lock })
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    safe_to_change(&path, inputs.clone())?;
+    safe_to_change(&temporary, inputs)?;
+    Ok(Entry {
+        path,
+        temporary,
+        lock,
+    })
 }
 
 pub(super) fn clear<'a>(
@@ -229,7 +247,7 @@ pub(super) fn open(
     {
         if !library.files.iter().all(Source::unchanged) {
             library.cache = CacheStatus::Skipped;
-        } else if save(&entry.path, &library).is_err() {
+        } else if save(&entry, &library).is_err() {
             library.cache = CacheStatus::Unavailable;
         }
     }
@@ -263,24 +281,23 @@ fn restore(path: &Path, files: &[Source]) -> Result<Library, CacheStatus> {
     Ok(library)
 }
 
-fn save(path: &Path, library: &Library) -> io::Result<()> {
+fn save(entry: &Entry, library: &Library) -> io::Result<()> {
     let metadata = serde_json::to_vec(&Index {
         format: FORMAT,
         checksum: checksum(library)?,
         library,
     })?;
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let mut file = fs::OpenOptions::new()
         .write(true)
         .create_new(true)
         .mode(0o600)
-        .open(&tmp)?;
+        .open(&entry.temporary)?;
     let result = file
         .write_all(&metadata)
         .and_then(|_| file.sync_all())
-        .and_then(|_| fs::rename(&tmp, path));
+        .and_then(|_| fs::rename(&entry.temporary, &entry.path));
     if result.is_err() {
-        let _ = fs::remove_file(tmp);
+        let _ = fs::remove_file(&entry.temporary);
     }
     result
 }

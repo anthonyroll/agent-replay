@@ -96,37 +96,39 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
             sample.start.elapsed(),
             bytes()
         );
-        if sample.name == "Démarrage" || sample.name == "Avant vidage" {
-            let clear = sample.name == "Avant vidage";
-            start(if clear { "Vidage" } else { "Actualiser" });
-            entity.update(cx, |view, cx| {
-                if clear {
-                    // Imposer une reconstruction pendant l’actualisation.
-                    assert_eq!(std::fs::read_dir(test_cache()).unwrap().count(), 2);
-                    view.sources.clear_cache().unwrap();
-                }
-                view.reload(cx);
-                if clear {
-                    view.clear_cache(cx);
-                }
-                cx.notify();
-            });
-        } else {
-            if sample.name == "Vidage" {
+        entity.update(cx, |view, cx| {
+            advance(sample.name, view, cx);
+            cx.notify();
+        });
+    });
+}
+
+fn advance(phase: &str, view: &mut AgentReplay, cx: &mut Context<AgentReplay>) {
+    match phase {
+        "Démarrage" => {
+            start("Actualiser");
+            view.reload(cx);
+        }
+        "Avant vidage" => {
+            // Imposer une reconstruction pendant l’actualisation.
+            assert_eq!(std::fs::read_dir(test_cache()).unwrap().count(), 2);
+            view.sources.clear_cache().unwrap();
+            start("Vidage");
+            view.reload(cx);
+            view.clear_cache(cx);
+        }
+        "Vidage" | "Actualiser" => {
+            if phase == "Vidage" {
                 assert!(bytes() > 0);
                 assert!(std::fs::read_dir(test_cache()).unwrap().next().is_none());
-                entity.update(cx, |view, _| {
-                    assert!(view.cache_action == super::CacheAction::Cleared)
-                });
+                assert!(view.cache_action == super::CacheAction::Cleared);
             }
             start("Édition");
-            entity.update(cx, |view, cx| {
-                view.page = Page::Harness(Harness::Codex);
-                view.codex.open_latest();
-                cx.notify();
-            });
+            view.page = Page::Harness(Harness::Codex);
+            view.codex.open_latest();
         }
-    });
+        _ => unreachable!("Étape inconnue"),
+    }
 }
 
 fn fixtures() -> Sources {

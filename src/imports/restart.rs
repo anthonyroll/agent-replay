@@ -182,7 +182,8 @@ fn cache_failure_preserves_import_warnings_and_readable_diffs() {
     let cache = dir.0.join("cache");
     fs::create_dir(&cache).unwrap();
     let temp = cache.join(format!("copilot-v1.{}.tmp", std::process::id()));
-    fs::create_dir(&temp).unwrap();
+    // Un temporaire préexistant impose l’échec de la création exclusive.
+    fs::write(&temp, b"{").unwrap();
     for (directory, status) in [
         (&blocked, CacheStatus::Unavailable),
         (&cache, CacheStatus::Unavailable),
@@ -198,9 +199,9 @@ fn cache_failure_preserves_import_warnings_and_readable_diffs() {
         assert_eq!(opened.warnings, reference.warnings);
         compare_threads(&opened, &opened.sessions, &reference.sessions);
     }
+    assert!(sources.clear_in(&blocked).is_err());
     assert_eq!(fs::read_to_string(blocked).unwrap(), "occupied");
-    assert!(sources.clear_in(&cache).is_err());
-    assert!(temp.is_dir());
+    assert_eq!(fs::read(temp).unwrap(), b"{");
 }
 
 fn compare_threads(library: &Library, actual: &[Session], expected: &[Session]) {
@@ -309,6 +310,29 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
 }
 
 #[test]
+fn a_missing_explicit_journal_cannot_be_created_by_the_other_index() {
+    let dir = Fixtures::new();
+    let journal = dir.0.join("copilot-v1.json");
+    let sources = Sources::parse(
+        [
+            "--codex",
+            journal.to_str().unwrap(),
+            "--copilot",
+            "tests/fixtures/copilot",
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    let direct = sources.clone().load(Harness::Codex);
+    let copilot = sources.clone().open_in(Harness::Copilot, Some(&dir.0));
+    assert_eq!(copilot.sessions.len(), 1);
+    let codex = sources.open_in(Harness::Codex, Some(&dir.0));
+    assert_eq!(codex.warnings, direct.warnings);
+    assert!(!journal.exists());
+}
+
+#[test]
 fn an_explicit_journal_is_read_only_even_at_the_index_path() {
     let dir = Fixtures::new();
     Sources::parse(
@@ -382,6 +406,21 @@ fn import_during_exclusive_cache_access_cannot_republish_an_index() {
         sources.open_in(Harness::Copilot, Some(&dir.0)).cache,
         CacheStatus::Created
     );
+}
+
+#[test]
+fn another_readers_lock_prevents_a_false_success_when_clearing() {
+    let dir = Fixtures::new();
+    let sources =
+        Sources::parse(["--copilot".into(), "tests/fixtures/copilot".into()].into_iter()).unwrap();
+    sources.clone().open_in(Harness::Copilot, Some(&dir.0));
+    let reader = fs::File::open(&dir.0).unwrap();
+    reader.lock_shared().unwrap();
+    assert!(sources.clear_in(&dir.0).is_err());
+    assert!(dir.0.join("copilot-v1.json").is_file());
+    reader.unlock().unwrap();
+    sources.clear_in(&dir.0).unwrap();
+    assert!(fs::read_dir(&dir.0).unwrap().next().is_none());
 }
 
 #[test]
