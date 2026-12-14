@@ -1,6 +1,6 @@
 # Spécifications d’AgentReplay
 
-Les numéros 10 à 17 reprennent l’[ordre validé du plan](../../PLAN.md#ordre-validé). Chaque fiche décrit une fonctionnalité à réaliser et les critères pour la vérifier. La colonne « Prérequis » indique les numéros du plan.
+Les numéros 10 à 17 reprennent l’[ordre validé du plan](../../PLAN.md#ordre-validé). Les tâches [18](../../PLAN.md#exécutables-windows-et-linux) et [19](../../PLAN.md#statistiques-et-comparaison-de-sessions) sont suivies localement sans priorité fixée. La colonne « Prérequis » indique les numéros du plan.
 
 | Tâche | Fiche | Prérequis | Issue GitHub |
 | ---: | --- | --- | --- |
@@ -12,6 +12,8 @@ Les numéros 10 à 17 reprennent l’[ordre validé du plan](../../PLAN.md#ordre
 | 15 | [Respecter la préférence de réduction des animations](15-reduction-animations.spec.md) | Aucun | [#6](https://github.com/anthonyroll/agent-replay/issues/6) |
 | 16 | [Rendre les interactions visibles à la souris et au clavier](16-retours-interaction.spec.md) | 15 | [#7](https://github.com/anthonyroll/agent-replay/issues/7) |
 | 17 | [Harmoniser les transitions sans interrompre la navigation](17-transitions.spec.md) | 16 | [#8](https://github.com/anthonyroll/agent-replay/issues/8) |
+| 18 | [Lancer AgentReplay sans compiler sous Windows et Linux](18-binaires-natifs.spec.md) | Aucun | Suivi local |
+| 19 | [Lire les statistiques et retrouver une session par son titre](19-statistiques-et-sessions.spec.md) | 5 bis | Suivi local |
 
 ## Dépendances
 

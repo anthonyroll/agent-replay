@@ -6,9 +6,11 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 **Dernier point du 14 décembre 2026.** Le README a été traduit en anglais dans un ton neutre. L’introduction met en avant l’analyse multi-harness et l’optimisation des workflows. Aucun changement de code ni blocage.
 
-**Fait.** La traduction du README est terminée. Les sept tâches produit restent ouvertes ; la prochaine est la [tâche 11](docs/specs/11-reconstruction-cache.spec.md), sur la reconstruction et le vidage du cache.
+**Statistiques.** L’utilisateur a retenu **Synthèse** pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md). Tous les indicateurs sont neutres par défaut. La maquette permet de leur attribuer une couleur individuellement. Les essais ont réussi dans les deux thèmes.
 
-**Vérification.** Modification documentaire seulement ; les liens et ancres ont été préservés. Aucun test requis.
+**Prochaine étape.** La [tâche 11](docs/specs/11-reconstruction-cache.spec.md), sur la reconstruction et le vidage du cache, est la prochaine dans l’ordre validé. Il reste neuf tâches ouvertes, dont sept dans cet ordre et deux suivies localement sans priorité fixée (18 et 19). Avant d’implémenter la tâche 19, vérifier les métadonnées de titre disponibles pour chaque source.
+
+**Vérification du README.** Les liens et les ancres ont été préservés. Aucun test requis pour cette modification documentaire.
 
 ## État au 14 décembre 2026
 
@@ -19,19 +21,21 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Codex Desktop et CLI** — Bibliothèque commune, origine du fil et navigation dans les sous-agents depuis leur conversation parente.
 - [x] **Accueil et navigation** — Dernière session de chaque groupe selon son activité, actualisation des deux bibliothèques et icônes des harness.
 - [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
-- [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](README.md#statistiques-et-comparaison).
-- [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](README.md#compactages) et [coûts observés](README.md#coûts-observés).
+- [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
+- [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
 - [x] **Index local** — Restauration des bibliothèques inchangées et lecture du diff de l’édition visible depuis la source.
 
 La dernière vérification a validé 92 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**7 [tâches à faire](#tâches-à-faire)**
+**9 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
 | [Cache local](#cache-local-des-sessions) | 2 | Gérer la reconstruction, le vidage et les changements de sources. |
+| [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
 | [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
+| [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
 
 ### Ordre validé
 
@@ -191,7 +195,7 @@ wsl.exe -d Ubuntu-24.04 -- bash -lc 'cargo run --locked'
 | PY-2 → TypeScript → TS-2 | La démo s’ouvre sur TS-1 avec un contrôle sauté. TS-2 affiche un échec et conserve TS-1 dans l’historique, sans résultat Python. |
 | TS-2 → Python | La sélection revient à PY-1. Les trois états correspondent au tableau des cas attendus. |
 
-Le README indique la commande de lancement depuis PowerShell, le rôle illustratif des langages et les quatre pistes hors V0. Le bilan distingue les contrôles automatisés, les parcours réellement observés et les vérifications bloquées.
+Le [README](README.md#installing-on-wsl) indique comment installer et lancer l’application sous WSL. Le [guide](docs/usage.md#démos-et-apparence) présente les démos Python et TypeScript. Le bilan distingue les contrôles automatisés, les parcours réellement observés et les vérifications bloquées.
 
 ## Premier harness · Copilot CLI
 
@@ -256,7 +260,7 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Interface simplifiée.** À la demande de l’utilisateur, le principal a intégré Inter, retiré les cartes et les pastilles et rapproché la justification du verdict. Les sélecteurs réutilisent les interactions GPUI. L’ajout de GPUI Kit ne s’est pas avéré nécessaire.
 - **Contrôles automatisés réussis.** Formatage, `cargo check`, cinq tests et Clippy avec refus des avertissements ont réussi sous Ubuntu. Les quatre fichiers de diff sont reconnus par `git apply --numstat`. Une vérification en mémoire a confirmé que les suppressions et le contexte de chaque deuxième diff correspondent au premier snapshot.
 - **Parcours vérifiés sous WSLg.** Les quatre vues ont été contrôlées par capture à 1 080 × 620. PY-2 affiche un seul succès antérieur après deux sélections et aucun résultat courant. Le retour à PY-1 efface l’historique. Chaque changement de démo ouvre son premier snapshot. La touche Tab déplace le focus et Entrée active la sélection. La fermeture de la fenêtre termine le processus normalement.
-- **V0 terminée.** La [commande PowerShell qui réutilise le cache Linux](README.md#lancement-depuis-windows) a été testée. Mesa émet des messages EGL et Zink au démarrage sur cette machine. Ils n’ont empêché aucun des parcours vérifiés.
+- **V0 terminée.** La [commande PowerShell qui réutilise le cache Linux](AGENTS.md#vérifier-depuis-windows) a été testée. Mesa émet des messages EGL et Zink au démarrage sur cette machine. Ils n’ont empêché aucun des parcours vérifiés.
 
 - **Copilot CLI.** L’utilisateur a validé les deux sources en lecture seule et `serde_json` 1.0.157 déjà verrouillé. Modèle a livré le décodage du journal natif et WSL celui des traces OTel. Le principal a repris et intégré les deux lecteurs dans `src/copilot/`, branché les sources et la vue GPUI et assuré la vérification.
 - **Décisions d’import.** Avant la refonte de l’accueil, la lecture automatique commençait à l’ouverture de l’onglet. Les options explicites limitent l’import aux fichiers indiqués. Les traces réparties entre plusieurs exports sont regroupées avant le rattachement des opérations. Une trace ambiguë reste sans attribution. Si un journal existe en plusieurs exemplaires, le lecteur retient la liste d’éditions la plus longue pour éviter de les compter deux fois.
@@ -288,7 +292,7 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 - **Vérification du 14 décembre 2026.** Formatage, compilation, 70 tests et Clippy sans avertissement validés sous WSL. Sous WSLg, les [sessions fictives](tests/fixtures/statistics) ont permis de vérifier la fiche, le choix de plusieurs sessions, les écarts entre Copilot et Codex, la pagination à 820 × 480, l’actualisation, la navigation dans les sous-agents et le détail des compactages. À 1 080 × 620, Tab, Entrée, Échap et le défilement par pages ont été vérifiés. Les 40 secondes du parent restent distinctes des 11 secondes de son sous-agent. Les contrôles ne portent pas sur des journaux personnels.
 
 - **Mesures après intégration.** Trois lancements enchaînés ont donné une médiane de 72,2 ms pour l’import et 2 159 ms pour l’affichage initial, avec des délais d’affichage de 386 à 2 731 ms. L’actualisation a pris 59,0 ms d’import et 74,5 ms jusqu’au rendu. Les deux pics au démarrage se situent hors de la lecture des journaux. Leur cause exacte reste inconnue.
-- **Contre-essai.** Le test distingue désormais le délai avant import. Sur trois lancements espacés de deux secondes, les médianes au démarrage sont de 219,4 ms avant import, 72,4 ms d’import et 408,9 ms jusqu’à l’affichage. À l’actualisation, elles sont de 62,3 ms d’import et 77,9 ms jusqu’à l’affichage. Chaque passage a relu 5 654 octets. Ces petits échantillons ne permettent pas de conclure à un gain de performance. Reprendre le [protocole de mesure](README.md#vérification) pour le futur cache.
+- **Contre-essai.** Le test distingue désormais le délai avant import. Sur trois lancements espacés de deux secondes, les médianes au démarrage sont de 219,4 ms avant import, 72,4 ms d’import et 408,9 ms jusqu’à l’affichage. À l’actualisation, elles sont de 62,3 ms d’import et 77,9 ms jusqu’à l’affichage. Chaque passage a relu 5 654 octets. Ces petits échantillons ne permettent pas de conclure à un gain de performance. Reprendre le [protocole de mesure](docs/usage.md#vérification) pour le futur cache.
 
 - **Lisibilité des statistiques le 14 décembre 2026.** La fiche actuelle affiche la mention « Référence » même lorsqu’une seule session est visible. Une tâche de présentation a été ajoutée dans `PLAN.md`. L’ordre validé des 17 tâches initiales reste inchangé.
 
@@ -300,11 +304,21 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 
 - **Première publication du 14 décembre 2026.** Le principal a retiré le chemin du profil Windows et les compteurs d’activité personnelle de ce journal. Le fichier `.gitignore` exclut les artefacts de compilation, les journaux JSONL hors des exemples de test, les fichiers d’environnement locaux et les formats courants de clés privées. Le contrôle avant envoi porte sur le contenu du commit et l’identité de publication.
 
+- **Documentation du 14 décembre 2026.** Les huit rubriques du README ont été relues et ramenées à deux. Les commandes du README et du guide s’exécutent directement sous WSL. L’URL du dépôt a été vérifiée et l’installation des paquets Ubuntu simulée. Un essai avec `cargo install` en profil de développement dans un dossier isolé a permis de vérifier l’aide et le lancement sur les données fictives. L’installation en profil de production sur un système vierge reste à vérifier.
+
 - **Tâche 10 du 14 décembre 2026.** Le principal a tenu le plan et pris en charge les modifications, la confidentialité et l’intégration. Les agents Lecteurs et Navigation ont analysé en lecture seule `src/imports/` et `src/ui/`. L’utilisateur a autorisé la dépendance directe `serde` avec `derive` déjà verrouillée. L’index JSON reprend la bibliothèque après fusion. Chaque emplacement de diff identifie une ligne du journal dans la version indexée. Un changement de source impose une actualisation.
 - **Vérifications de la tâche 10.** Les tests comparent deux processus à l’import complet, y compris les fils enfants, les indicateurs et les éditions. Ils couvrent aussi les avertissements, les réponses tardives, les fichiers remplacés ou supprimés, l’import limité après découverte et les marqueurs privés. Les [mesures](#tâche-10) excluent un premier essai dont le répertoire de cache n’était pas accessible. Le formatage, la compilation, les tests et Clippy ont réussi sous WSL.
 - **Revue de la tâche 10.** Les agents Standards et Spec ont relu le commit `47c23b8` sans relever d’écart aux consignes ou à la fiche. Les lecteurs conservent leurs traitements distincts des avertissements et de la fin de session. Le principal a reproduit et corrigé une collision entre un journal indiqué explicitement et l’emplacement de l’index. Un test couvre les deux bibliothèques. Le lecteur vérifie également l’identité du fichier ouvert avant de relire l’événement. Aucun fichier ne reste délégué.
 - **Introduction du README le 14 décembre 2026.** Le texte présente AgentReplay comme un outil d’analyse multi-harness et de synthèse par session, avec comparaison, consommation de tokens et utilisation des outils, pour aider à optimiser les workflows. Liens et cohérence relus ; aucun test requis pour cette modification documentaire.
 - **Traduction du README le 14 décembre 2026.** Le fichier a été traduit en anglais avec une formulation neutre. Les ancres historiques et les destinations des liens vers le guide français ont été conservées. Aucun test requis pour cette modification documentaire.
+
+- **Publication de la tâche 10 le 14 décembre 2026.** Après l’envoi des deux commits, la vérification distante a confirmé que `origin/main` pointe sur `fd13eea`. GitHub CLI a fermé l’issue #1 et confirmé son état `COMPLETED`. Les notes locales de ce journal restent hors de l’envoi.
+
+- **Planification du 14 décembre 2026.** Ajout de la [fiche 18](docs/specs/18-binaires-natifs.spec.md) et de son entrée dans le [sommaire](docs/specs/README.md). L’ordre des tâches 1 à 17 reste inchangé. La demande porte sur la distribution des binaires. Aucune compilation ni publication sur GitHub.
+
+- **Tâche 19, cadrage du 14 décembre 2026.** L’agent principal a rédigé la [fiche 19](docs/specs/19-statistiques-et-sessions.spec.md), mis à jour le sommaire et préparé deux variantes de la fiche de statistiques. L’agent Mesures a vérifié les indicateurs existants en lecture seule. La recherche porte sur le titre affiché. Dans la liste, l’identifiant devient secondaire et disparaît pour les sessions sans modification. Les métadonnées de titre disponibles restent à vérifier par source.
+- **Vérifications de la tâche 19.** Sur données fictives, les deux variantes affichent les quatre indicateurs principaux à 820 × 480. Les essais de la maquette couvrent la recherche sans accents ni distinction de casse, le masquage de l’identifiant, les valeurs précises à la souris et au clavier, la comparaison et la présence simulée de RTK. Les liens locaux du plan, du sommaire et de la fiche ont été vérifiés. Aucun changement Rust ni essai de l’application pour cette tâche.
+- **Choix du 14 décembre 2026.** L’utilisateur a retenu **Synthèse** avec une couleur facultative par indicateur. L’agent principal a actualisé la fiche 19 et la maquette. Les essais sur données fictives ont confirmé le départ neutre, les choix indépendants à la souris et au clavier, le retour au neutre et la comparaison en thèmes clair et sombre. Le lecteur de diff conserve son propre thème. Les contrôles portent sur la maquette et les liens locaux. L’implémentation dans l’application reste à faire.
 
 ## Tâches à faire
 
@@ -324,6 +338,7 @@ L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex C
 - [x] Distinguer les statistiques du fil principal et de ses sous-agents. Identifier les totaux partiels et éviter de compter deux fois une opération présente dans le journal et dans un export OpenTelemetry.
 - [x] Depuis une session de référence, sélectionner une ou plusieurs autres sessions Copilot CLI ou Codex. Afficher les valeurs côte à côte, les écarts et les différences de modèle, de harness et de périmètre qui influencent la comparaison.
 - [x] Simplifier la vue **Statistiques**. À l’ouverture, afficher uniquement les statistiques de la session sélectionnée et mettre en avant les indicateurs essentiels. Utiliser des graphiques GPUI Kit uniquement lorsqu’ils facilitent la lecture, en gardant les valeurs et leurs unités accessibles. Afficher le tableau comparatif et les écarts seulement après une action sur **Comparer** et la sélection d’au moins une autre session.
+- [ ] **[19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md)** — Adopter **Synthèse** avec des indicateurs neutres par défaut et une couleur au choix pour chacun. Abréger les tokens et les durées, montrer les valeurs exactes au survol et au clavier, et conditionner les économies RTK à sa détection. Rechercher une session par nom. Afficher le titre en premier et l’identifiant en plus petit uniquement si des fichiers ont été modifiés.
 
 **Critère de lisibilité.** À 820 × 480, la durée, la consommation de tokens et les erreurs se repèrent dès l’ouverture de la fiche. La mention « Référence », les colonnes de comparaison et les écarts sont absents. Quitter la comparaison ramène à cette fiche sans changer de session.
 
@@ -354,3 +369,9 @@ L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex C
 - [x] Repérer les coûts des skills, des compactages et des sorties d’outils. Distinguer les économies estimées par RTK des tokens facturés.
 - [ ] Aider à traduire les règles d’`AGENTS.md` en tests, lint, analyse statique ou CI adaptés au dépôt. Intégrer les résultats existants via des adaptateurs.
 - [ ] Comparer trois exécutions avec la même tâche, le même modèle et la même révision initiale. Utiliser la consigne seule, la même consigne avec un test, puis une consigne courte avec le même test.
+
+### Exécutables Windows et Linux
+
+- [ ] **[18. Lancer AgentReplay sans compiler sous Windows et Linux](docs/specs/18-binaires-natifs.spec.md)** — Fournir `agent-replay.exe` pour Windows sans WSL et `agent-replay` pour Linux. Documenter le lancement direct de chaque binaire.
+
+**Critère de validation.** Sur chaque système, lancer deux fois la même version hors du dépôt, sans Rust ni Cargo, et ouvrir un diff fictif sans déclencher de compilation.
