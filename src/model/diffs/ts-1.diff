@@ -1,0 +1,14 @@
+diff --git a/domain/orders.ts b/domain/orders.ts
+new file mode 100644
+--- /dev/null
++++ b/domain/orders.ts
+@@ -0,0 +1,9 @@
++import type { Order } from './order'
++
++export interface OrderRepository {
++  save(order: Order): void
++}
++
++export function registerOrder(repo: OrderRepository, order: Order) {
++  repo.save(order)
++}

@@ -1,0 +1,5 @@
+{"type":"session_meta","payload":{"id":"demo-panier","timestamp":"2026-12-10T14:03:00Z","source":"vscode","originator":"Codex Desktop","dynamic_tools":[{"name":"search_docs"}]}}
+{"type":"turn_context","payload":{"model":"gpt-5.4"}}
+{"type":"response_item","payload":{"type":"function_call","name":"spawn_agent","namespace":"collaboration","call_id":"c1","arguments":"{}"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"McpToolCall","server":"projet","tool":"lire","id":"m1","status":"completed"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","id":"edit-cart","status":"completed","changes":{"src/panier.rs":{"type":"update","unified_diff":"@@ -1,3 +1,3 @@\n fn total(prix: u32, quantite: u32) -> u32 {\n-    prix + quantite\n+    prix * quantite\n }\n"}}}}}

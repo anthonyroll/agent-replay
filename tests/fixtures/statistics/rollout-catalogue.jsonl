@@ -1,0 +1,12 @@
+{"type":"session_meta","timestamp":"2026-12-10T15:00:00Z","payload":{"id":"demo-catalogue","source":"desktop"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"type":"turn_context","payload":{"turn_id":"t1","model":"modele-a"}}
+{"type":"response_item","payload":{"type":"function_call","name":"read","call_id":"c1"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"c1","status":"completed"}}}
+{"type":"compacted","timestamp":"2026-12-10T15:00:12Z","payload":{}}
+{"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":800,"output_tokens":80}}}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"t2"}}
+{"type":"turn_context","payload":{"turn_id":"t2","model":"modele-b"}}
+{"type":"event_msg","timestamp":"2026-12-10T15:00:31Z","payload":{"type":"item_completed","item":{"type":"ContextCompaction","id":"compact-b"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","id":"c2","status":"completed","changes":{"src/catalogue.rs":{"type":"update","unified_diff":"@@ -1 +1,2 @@\n-let stock = 0;\n+let stock = inventaire();\n+afficher(stock);\n"}}}}}
+{"type":"event_msg","timestamp":"2026-12-10T15:00:40Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1200,"output_tokens":120}}}}

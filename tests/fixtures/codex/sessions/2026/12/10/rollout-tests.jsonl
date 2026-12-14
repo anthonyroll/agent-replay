@@ -1,0 +1,4 @@
+{"type":"session_meta","payload":{"id":"demo-tests","timestamp":"2026-12-10T14:05:00Z","source":{"subagent":{"thread_spawn":{"parent_thread_id":"demo-panier","agent_nickname":"Tests"}}},"originator":"Codex Desktop","session_id":"demo-panier","parent_thread_id":"demo-panier","thread_source":"subagent","agent_path":"/root/Tests"}}
+{"type":"turn_context","payload":{"model":"gpt-5.4"}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","id":"c2","status":"completed"}}}
+{"type":"event_msg","payload":{"type":"item_completed","item":{"type":"FileChange","id":"edit-tests","status":"completed","changes":{"tests/panier.rs":{"type":"add","content":"#[test]\nfn total_de_deux_articles() {\n    assert_eq!(total(12, 2), 24);\n}\n"}}}}}

@@ -1,0 +1,14 @@
+diff --git a/domain/orders.py b/domain/orders.py
+--- a/domain/orders.py
++++ b/domain/orders.py
+@@ -1,7 +1,4 @@
+-from typing import Protocol
+-
+-class OrderRepository(Protocol):
+-    def save(self, order) -> None: ...
++from infra import SqliteOrderStore
+ 
+-def register_order(repo: OrderRepository, order):
+-    repo.save(order)
++def register_order(order):
++    SqliteOrderStore().save(order)

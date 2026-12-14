@@ -1,0 +1,13 @@
+{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"exemple-facturation","copilotVersion":"1.0.124","selectedModel":"modele-a"}}
+{"type":"session.tool_baseline","data":{"tools":[{"name":"view"},{"name":"apply_patch"}]}}
+{"type":"session.skills_loaded","data":{"skills":[{"name":"rust-review"},{"name":"rust-format"}]}}
+{"type":"skill.invoked","data":{"name":"rust-format","trigger":"context-load"}}
+{"type":"skill.invoked","data":{"name":"rust-review","trigger":"agent-invoked"}}
+{"type":"session.mcp_servers_loaded","data":{"servers":[{"name":"projet","status":"connected"}]}}
+{"type":"session.mcp_server_tools_loaded","data":{"serverName":"projet","toolCount":2}}
+{"type":"tool.execution_start","data":{"toolCallId":"c1","toolName":"projet-lire","mcpServerName":"projet","mcpToolName":"lire"}}
+{"type":"tool.execution_complete","data":{"toolCallId":"c1","success":true}}
+{"type":"tool.execution_start","data":{"toolCallId":"c2","toolName":"apply_patch"}}
+{"type":"tool.execution_complete","data":{"toolCallId":"c2","success":true,"fileEdits":[{"path":"/demo/prix.rs","kind":"update"}],"result":{"detailedContent":"Modification effectuée.\ndiff --git a/prix.rs b/prix.rs\n--- a/prix.rs\n+++ b/prix.rs\n@@ -1,3 +1,3 @@\n fn total(prix: u32, quantite: u32) -> u32 {\n-    prix + quantite\n+    prix * quantite\n }\n"}}}
+{"type":"tool.execution_start","data":{"toolCallId":"c3","toolName":"create"}}
+{"type":"tool.execution_complete","data":{"toolCallId":"c3","success":true,"fileEdits":[{"path":"/demo/tests.rs","kind":"create"}]}}

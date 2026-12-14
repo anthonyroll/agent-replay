@@ -1,0 +1,3 @@
+{"type":"thread.started","thread_id":"demo-exec"}
+{"type":"item.completed","item":{"type":"command_execution","id":"item_0","status":"completed"}}
+{"type":"item.completed","item":{"type":"file_change","id":"item_1","status":"completed","changes":[{"path":"src/commande.rs","kind":"update"}]}}

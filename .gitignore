@@ -1,0 +1,15 @@
+/target/
+
+# Journaux locaux et exports de sessions
+*.jsonl
+!tests/fixtures/**/*.jsonl
+*.log
+
+# Configuration privée et clés locales
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

@@ -1,0 +1,23 @@
+{"type":"session.start","timestamp":"2026-12-12T10:00:00Z","data":{"sessionId":"demo-revision","selectedModel":"modele-a"}}
+{"type":"assistant.turn_start","timestamp":"2026-12-12T10:00:01Z","data":{"turnId":"a"}}
+{"type":"session.usage_info","timestamp":"2026-12-12T10:00:02Z","data":{"currentTokens":9800}}
+{"type":"skill.invoked","timestamp":"2026-12-12T10:00:03Z","data":{"name":"revision","tokenCount":18,"content":"Exemple fictif"}}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:04Z","data":{"toolName":"edit","toolCallId":"a1"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:05Z","data":{"toolCallId":"a1","success":false,"outputTokens":10,"rtk":{"saved_tokens":70},"result":{"content":"Échec"}}}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:06Z","data":{"toolName":"edit","toolCallId":"a2"}}
+{"type":"session.model_change","timestamp":"2026-12-12T10:00:07Z","data":{"newModel":"modele-b"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:08Z","data":{"toolCallId":"a2","success":true,"fileEdits":[{"path":"score.txt"}],"result":{"detailedContent":"--- a/score.txt\n+++ b/score.txt\n@@ -1 +1 @@\n-0\n+1\n"},"outputTokens":20}}
+{"type":"assistant.usage","timestamp":"2026-12-12T10:00:09Z","data":{"inputTokens":1000,"outputTokens":100,"billedTokens":900}}
+{"type":"assistant.turn_end","timestamp":"2026-12-12T10:00:11Z","data":{"turnId":"a"}}
+{"type":"session.compaction_start","timestamp":"2026-12-12T10:00:12Z","data":{"preCompactionTokens":10000}}
+{"type":"session.compaction_complete","timestamp":"2026-12-12T10:00:14Z","data":{"success":true,"postCompactionTokens":6000,"messagesRemoved":5,"compactionTokensUsed":{"input":120,"output":20}}}
+{"type":"assistant.turn_start","timestamp":"2026-12-12T10:00:15Z","data":{"turnId":"b"}}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:16Z","data":{"toolName":"edit","toolCallId":"b1"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:17Z","data":{"toolCallId":"b1","success":true,"fileEdits":[{"path":"score.txt"}],"result":{"detailedContent":"--- a/score.txt\n+++ b/score.txt\n@@ -1 +1 @@\n-1\n+2\n"},"outputTokens":20}}
+{"type":"assistant.usage","timestamp":"2026-12-12T10:00:18Z","data":{"inputTokens":800,"outputTokens":150,"billedTokens":850}}
+{"type":"assistant.turn_end","timestamp":"2026-12-12T10:00:21Z","data":{"turnId":"b"}}
+{"type":"session.compaction_complete","timestamp":"2026-12-12T10:00:22Z","data":{"success":true}}
+{"type":"assistant.turn_start","timestamp":"2026-12-12T10:00:23Z","data":{"turnId":"a","model":"modele-c"},"agentId":"controle"}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:24Z","data":{"toolName":"edit","toolCallId":"a2"},"agentId":"controle"}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:25Z","data":{"toolCallId":"a2","success":true,"fileEdits":[{"path":"score.txt"}],"result":{"detailedContent":"--- a/score.txt\n+++ b/score.txt\n@@ -1 +1 @@\n-2\n+3\n"},"outputTokens":20},"agentId":"controle"}
+{"type":"assistant.turn_end","timestamp":"2026-12-12T10:00:26Z","data":{"turnId":"a"},"agentId":"controle"}

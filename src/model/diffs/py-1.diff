@@ -1,0 +1,12 @@
+diff --git a/domain/orders.py b/domain/orders.py
+new file mode 100644
+--- /dev/null
++++ b/domain/orders.py
+@@ -0,0 +1,7 @@
++from typing import Protocol
++
++class OrderRepository(Protocol):
++    def save(self, order) -> None: ...
++
++def register_order(repo: OrderRepository, order):
++    repo.save(order)

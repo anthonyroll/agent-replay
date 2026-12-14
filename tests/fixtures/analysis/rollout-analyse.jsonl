@@ -1,0 +1,15 @@
+{"type":"session_meta","timestamp":"2026-12-12T10:00:00Z","payload":{"id":"demo-analyse","source":"desktop"}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:01Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":0,"output_tokens":0}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:02Z","payload":{"type":"task_started","turn_id":"t1"}}
+{"type":"turn_context","timestamp":"2026-12-12T10:00:03Z","payload":{"turn_id":"t1","model":"modele-a"}}
+{"type":"response_item","timestamp":"2026-12-12T10:00:04Z","payload":{"type":"function_call","name":"apply_patch","call_id":"edit1"}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:06Z","payload":{"type":"item_completed","item":{"id":"edit1","type":"FileChange","status":"completed","changes":{"score.txt":{"type":"update","unified_diff":"@@ -1 +1 @@\n-1\n+2\n"}}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:08Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1500,"output_tokens":100}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:10Z","payload":{"type":"task_complete","turn_id":"t1"}}
+{"type":"compacted","timestamp":"2026-12-12T10:00:11Z","payload":{"pre_compaction_tokens":5000,"post_compaction_tokens":3000,"messages_removed":3,"compaction_tokens_used":{"input":100,"output":15}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:12Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1600,"output_tokens":115}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:13Z","payload":{"type":"task_started","turn_id":"t2"}}
+{"type":"turn_context","timestamp":"2026-12-12T10:00:14Z","payload":{"turn_id":"t2","model":"modele-a"}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:15Z","payload":{"type":"item_completed","item":{"id":"edit2","type":"FileChange","status":"completed","changes":{"score.txt":{"type":"update","unified_diff":"@@ -1 +1 @@\n-2\n+3\n"}}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:16Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":2500,"output_tokens":215}}}}
+{"type":"event_msg","timestamp":"2026-12-12T10:00:18Z","payload":{"type":"task_complete","turn_id":"t2"}}

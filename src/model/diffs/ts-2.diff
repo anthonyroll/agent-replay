@@ -1,0 +1,16 @@
+diff --git a/domain/orders.ts b/domain/orders.ts
+--- a/domain/orders.ts
++++ b/domain/orders.ts
+@@ -1,9 +1,6 @@
+ import type { Order } from './order'
+-
+-export interface OrderRepository {
+-  save(order: Order): void
+-}
++import { SqliteOrderStore } from '../infra/sqlite-order-store'
+ 
+-export function registerOrder(repo: OrderRepository, order: Order) {
+-  repo.save(order)
++export function registerOrder(order: Order) {
++  new SqliteOrderStore().save(order)
+ }

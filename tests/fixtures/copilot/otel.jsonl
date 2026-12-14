@@ -1,0 +1,3 @@
+{"type":"span","traceId":"trace-a","spanId":"appel","parentSpanId":"racine","name":"execute_tool view","attributes":{"gen_ai.operation.name":"execute_tool","gen_ai.tool.name":"view"}}
+{"type":"span","traceId":"trace-a","spanId":"racine","name":"invoke_agent","attributes":{"gen_ai.operation.name":"invoke_agent","gen_ai.conversation.id":"exemple-facturation"}}
+{"type":"span","traceId":"trace-b","spanId":"appel-b","startTime":[1796803200,0],"name":"chat modele-b","attributes":{"gen_ai.operation.name":"chat","gen_ai.conversation.id":"exemple-relecture","gen_ai.response.model":"modele-b"},"events":[{"name":"github.copilot.skill.invoked","attributes":{"github.copilot.skill.name":"documentation"}}]}

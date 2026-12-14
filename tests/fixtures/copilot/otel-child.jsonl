@@ -1,0 +1,1 @@
+{"type":"span","traceId":"trace-b","spanId":"outil-b","parentSpanId":"appel-b","name":"execute_tool grep","attributes":{"gen_ai.operation.name":"execute_tool","gen_ai.tool.name":"grep"}}
