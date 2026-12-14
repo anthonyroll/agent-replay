@@ -65,11 +65,6 @@ impl Sources {
             self.journals.push(profile.join(".copilot/session-state"));
         }
         self.journals.retain(|p| p.is_dir());
-        if let Ok(path) = env::var("COPILOT_OTEL_FILE_EXPORTER_PATH")
-            && !path.is_empty()
-        {
-            self.exports.push(local_path(&path));
-        }
     }
 
     pub fn open(self, harness: Harness) -> Library {
@@ -91,18 +86,27 @@ impl Sources {
 
     fn resolve(mut self, harness: Harness, directory: Option<&Path>) -> Library {
         let mut warnings = Vec::new();
-        if harness == Harness::Codex {
-            if self.initial().is_none() {
-                self.codex = codex::discover();
+        if self.initial().is_none() {
+            match harness {
+                Harness::Copilot => self.discover(),
+                Harness::Codex => self.codex = codex::discover(),
             }
+            if let Ok(path) = env::var("COPILOT_OTEL_FILE_EXPORTER_PATH")
+                && !path.is_empty()
+            {
+                self.exports.push(local_path(&path));
+            }
+        }
+        let cache = directory.and_then(|dir| {
+            let inputs = self.journals.iter().chain(&self.exports).chain(&self.codex);
+            index::path(dir, harness, inputs)
+        });
+        if harness == Harness::Codex {
             let files = codex::files(self.codex, &mut warnings)
                 .into_iter()
                 .map(|path| Source::new(path, Kind::Codex))
                 .collect();
-            return index::open(directory, harness, files, warnings, codex::load);
-        }
-        if self.initial().is_none() {
-            self.discover();
+            return index::open(cache, files, warnings, codex::load);
         }
         let mut files = Vec::new();
         for path in self.journals {
@@ -116,7 +120,7 @@ impl Sources {
                 .into_iter()
                 .map(|p| Source::new(p, Kind::Export)),
         );
-        index::open(directory, harness, files, warnings, load_copilot)
+        index::open(cache, files, warnings, load_copilot)
     }
 }
 

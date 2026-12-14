@@ -23,7 +23,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](README.md#compactages) et [coûts observés](README.md#coûts-observés).
 - [x] **Index local** — Restauration des bibliothèques inchangées et lecture du diff de l’édition visible depuis la source.
 
-La dernière vérification a validé 91 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
+La dernière vérification a validé 92 tests, le formatage, la compilation et Clippy. L’essai graphique de mesure a réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
 **7 [tâches à faire](#tâches-à-faire)**
 
@@ -81,14 +81,16 @@ Pour chaque compactage, distinguer les volumes de contexte attestés, les élém
 3. Raccorder le lecteur asynchrone à la sélection visible, y compris depuis l’accueil. Écarter les réponses tardives. Vérifier l’isolation des imports explicites et l’absence de contenus sensibles sur disque.
 4. Mesurer plusieurs paires de démarrages sous WSLg, documenter le comportement et exécuter les contrôles Rust.
 
-**Résultats du 14 décembre 2026.** Médianes de cinq paires de processus sous WSLg, espacés de deux secondes, avec les mêmes [sources fictives](docs/usage.md#vérification). Chaque paire commence avec un index vide. Seuls les octets lus dans les journaux sont comptés.
+**Résultats du 14 décembre 2026.** Chaque série comporte cinq paires de processus sous WSLg, espacés de deux secondes, avec les mêmes [sources fictives](docs/usage.md#vérification). Chaque paire commence avec un index vide. Le tableau donne les médianes et compte uniquement les octets lus dans les journaux.
 
 | Démarrage | Avant import | Import | Jusqu’à l’accueil | Octets lus |
 | --- | ---: | ---: | ---: | ---: |
-| À froid | 242,5 ms | 114,0 ms | 425,3 ms | 5 654 |
-| À chaud | 214,7 ms | 70,5 ms | 375,2 ms | 0 |
+| Avant revue, à froid | 242,5 ms | 114,0 ms | 425,3 ms | 5 654 |
+| Avant revue, à chaud | 214,7 ms | 70,5 ms | 375,2 ms | 0 |
+| Après correction, à froid | 234,8 ms | 112,7 ms | 423,8 ms | 5 654 |
+| Après correction, à chaud | 234,2 ms | 75,0 ms | 398,7 ms | 0 |
 
-Les dix actualisations ont relu zéro octet. Un essai graphique complémentaire à froid puis à chaud a vérifié l’ouverture depuis l’accueil et la lecture de 299 octets pour la dernière édition Codex. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
+Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Démos de la V0
 
@@ -300,6 +302,7 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 
 - **Tâche 10 du 14 décembre 2026.** Le principal a tenu le plan et pris en charge les modifications, la confidentialité et l’intégration. Les agents Lecteurs et Navigation ont analysé en lecture seule `src/imports/` et `src/ui/`. L’utilisateur a autorisé la dépendance directe `serde` avec `derive` déjà verrouillée. L’index JSON reprend la bibliothèque après fusion. Chaque emplacement de diff identifie une ligne du journal dans la version indexée. Un changement de source impose une actualisation.
 - **Vérifications de la tâche 10.** Les tests comparent deux processus à l’import complet, y compris les fils enfants, les indicateurs et les éditions. Ils couvrent aussi les avertissements, les réponses tardives, les fichiers remplacés ou supprimés, l’import limité après découverte et les marqueurs privés. Les [mesures](#tâche-10) excluent un premier essai dont le répertoire de cache n’était pas accessible. Le formatage, la compilation, les tests et Clippy ont réussi sous WSL.
+- **Revue de la tâche 10.** Les agents Standards et Spec ont relu le commit `47c23b8` sans relever d’écart aux consignes ou à la fiche. Les lecteurs conservent leurs traitements distincts des avertissements et de la fin de session. Le principal a reproduit et corrigé une collision entre un journal indiqué explicitement et l’emplacement de l’index. Un test couvre les deux bibliothèques. Le lecteur vérifie également l’identité du fichier ouvert avant de relire l’événement. Aucun fichier ne reste délégué.
 
 ## Tâches à faire
 

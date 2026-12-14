@@ -68,10 +68,7 @@ fn restart_restores_both_libraries_without_reading_journals() {
     let dir = Fixtures::new();
     for phase in ["cold", "warm"] {
         let status = Command::new(env::current_exe().unwrap())
-            .args([
-                "--exact",
-                "imports::restart::restart_restores_both_libraries_without_reading_journals",
-            ])
+            .args(["--exact", std::thread::current().name().unwrap()])
             .env("XDG_CACHE_HOME", &dir.0)
             .env("AGENT_REPLAY_TEST_PHASE", phase)
             .status()
@@ -182,6 +179,45 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
             .unwrap();
         assert!(status.success(), "{mode}");
     }
+}
+
+#[test]
+fn an_explicit_journal_is_read_only_even_at_the_index_path() {
+    let dir = Fixtures::new();
+    Sources::parse(
+        ["--copilot", "tests/fixtures/copilot"]
+            .into_iter()
+            .map(String::from),
+    )
+    .unwrap()
+    .open_in(Harness::Copilot, Some(&dir.0));
+    let path = fs::read_dir(&dir.0)
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let fixture = include_bytes!("../../tests/fixtures/copilot/events.jsonl");
+    fs::write(&path, fixture).unwrap();
+    let library = Sources::parse(["--copilot".into(), path.to_str().unwrap().into()].into_iter())
+        .unwrap()
+        .open_in(Harness::Copilot, Some(&dir.0));
+    assert_eq!(library.sessions.len(), 1);
+    assert!(fs::read(&path).unwrap() == fixture);
+    // L’autre bibliothèque peut avoir reçu ce même chemin explicitement.
+    let sources = Sources::parse(
+        [
+            "--codex",
+            path.to_str().unwrap(),
+            "--copilot",
+            "tests/fixtures/copilot",
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    sources.open_in(Harness::Copilot, Some(&dir.0));
+    assert!(fs::read(&path).unwrap() == fixture);
 }
 
 #[test]

@@ -34,7 +34,10 @@ struct Stamp {
 
 impl Stamp {
     fn read(path: &Path) -> Option<Self> {
-        let m = path.symlink_metadata().ok()?;
+        Self::from_metadata(&path.symlink_metadata().ok()?)
+    }
+
+    fn from_metadata(m: &fs::Metadata) -> Option<Self> {
         m.is_file().then(|| Self {
             device: m.dev(),
             inode: m.ino(),
@@ -55,6 +58,14 @@ impl Source {
     pub(super) fn unchanged(&self) -> bool {
         self.stamp.is_some() && self.stamp == Stamp::read(&self.path)
     }
+
+    pub(super) fn open_unchanged(&self) -> Option<fs::File> {
+        if !self.unchanged() {
+            return None;
+        }
+        let file = fs::File::open(&self.path).ok()?;
+        (self.stamp == Stamp::from_metadata(&file.metadata().ok()?)).then_some(file)
+    }
 }
 
 pub(super) fn directory() -> Option<PathBuf> {
@@ -65,27 +76,45 @@ pub(super) fn directory() -> Option<PathBuf> {
         .map(|p| p.join("agent-replay"))
 }
 
-pub(super) fn open(
-    directory: Option<&Path>,
+pub(super) fn path<'a>(
+    directory: &Path,
     harness: Harness,
+    mut inputs: impl Iterator<Item = &'a PathBuf>,
+) -> Option<PathBuf> {
+    let name = match harness {
+        Harness::Copilot => "copilot-v1.json",
+        Harness::Codex => "codex-v1.json",
+    };
+    let path = directory.join(name);
+    match path.symlink_metadata() {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Some(path),
+        Ok(meta) if meta.is_file() => {
+            // Un fichier explicitement choisi pour l'une ou l'autre bibliothèque
+            // reste en lecture seule, même s'il occupe le chemin de l'index.
+            let collision = inputs.any(|p| {
+                p.file_name().is_some_and(|s| s.eq_ignore_ascii_case(name))
+                    && p.metadata()
+                        .is_ok_and(|m| m.dev() == meta.dev() && m.ino() == meta.ino())
+            });
+            (!collision).then_some(path)
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn open(
+    path: Option<PathBuf>,
     files: Vec<Source>,
     warnings: Vec<String>,
     import: impl FnOnce(&[Source], Vec<String>) -> Library,
 ) -> Library {
-    let path = directory
-        .filter(|_| {
-            warnings.is_empty()
-                && !files.is_empty()
-                && files
-                    .iter()
-                    .all(|f| f.stamp.is_some() && f.path.is_absolute())
-        })
-        .map(|dir| {
-            dir.join(match harness {
-                Harness::Copilot => "copilot-v1.json",
-                Harness::Codex => "codex-v1.json",
-            })
-        });
+    let path = path.filter(|_| {
+        warnings.is_empty()
+            && !files.is_empty()
+            && files
+                .iter()
+                .all(|f| f.stamp.is_some() && f.path.is_absolute())
+    });
     if let Some(path) = &path
         && let Ok(data) = fs::read(path)
         && let Ok(library) = serde_json::from_slice::<Library>(&data)

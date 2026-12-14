@@ -6,7 +6,7 @@ use super::{
     sources::LIMIT,
 };
 use serde_json::Value;
-use std::{fs::File, os::unix::fs::FileExt};
+use std::os::unix::fs::FileExt;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Record {
@@ -55,10 +55,10 @@ impl Library {
 impl DiffRequest {
     pub(crate) fn read(self) -> Option<String> {
         // Une position n'identifie une édition que dans la version indexée du journal.
-        if self.record.len as u64 > LIMIT || !self.source.unchanged() {
+        if self.record.len as u64 > LIMIT {
             return None;
         }
-        let file = File::open(&self.source.path).ok()?;
+        let file = self.source.open_unchanged()?;
         let mut bytes = vec![0; self.record.len];
         file.read_exact_at(&mut bytes, self.record.offset).ok()?;
         #[cfg(test)]
