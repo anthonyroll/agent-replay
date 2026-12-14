@@ -1,14 +1,14 @@
 # AgentReplay
 
-## Comprendre et optimiser tes workflows
+## Understand and optimize coding workflows
 
-AgentReplay rassemble les sessions de plusieurs harness pour donner une vue claire de chaque workflow : comparaison, consommation de tokens et utilisation des outils. Repère les pistes pour optimiser tes harness et tes pratiques — au-delà d’un simple lecteur de sessions.
+AgentReplay brings together sessions from multiple harnesses to provide a clear breakdown of every session, including comparisons, token usage, and tool activity. This makes it easier to identify ways to optimize harnesses and workflows—not just review sessions.
 
 <a name="lancement-depuis-windows"></a>
 
-## Installation sous WSL
+## Installing on WSL
 
-Ouvre un terminal Ubuntu 24.04 sous WSL 2. Il te faut [WSLg](https://learn.microsoft.com/fr-fr/windows/wsl/tutorials/gui-apps) pour afficher la fenêtre et [rustup](https://rustup.rs/) pour installer la version de Rust prévue par le projet.
+Open an Ubuntu 24.04 terminal in WSL 2. [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps) is required to display the application window, and [rustup](https://rustup.rs/) is required to install the Rust version specified by the project.
 
 ```bash
 sudo apt update
@@ -21,15 +21,15 @@ cargo install --path . --locked
 agent-replay
 ```
 
-Par défaut, `agent-replay` ouvre tes sessions locales. Pour l’essayer avec les sessions fictives du dépôt, lance cette commande depuis la racine du projet.
+By default, `agent-replay` opens locally available sessions. To try the app with the sample sessions in this repository, run this command from the project root.
 
 ```bash
 agent-replay --codex tests/fixtures/analysis --copilot tests/fixtures/analysis
 ```
 
-Le [guide d’utilisation](docs/usage.md) explique comment importer d’autres journaux,
-<a name="statistiques-et-comparaison"></a>[comparer des sessions](docs/usage.md#statistiques-et-comparaison) et lire les données sur les
-<a name="compactages"></a>[compactages](docs/usage.md#compactages) et les
-<a name="coûts-observés"></a>[coûts observés](docs/usage.md#coûts-observés).
+The [user guide](docs/usage.md) explains how to import other logs,
+<a name="statistiques-et-comparaison"></a>[compare sessions](docs/usage.md#statistiques-et-comparaison), and understand data about
+<a name="compactages"></a>[compactions](docs/usage.md#compactages) and
+<a name="coûts-observés"></a>[observed costs](docs/usage.md#coûts-observés).
 
-<a name="vérification"></a>[Lancer les tests](docs/usage.md#vérification) · [Consulter les spécifications](docs/specs/README.md)
+<a name="vérification"></a>[Run the tests](docs/usage.md#vérification) · [View the specifications](docs/specs/README.md)
