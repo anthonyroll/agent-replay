@@ -4,11 +4,11 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**14 décembre 2026.** La [tâche 11](#tâche-11) est publiée sur `main`. GitHub confirme la clôture de l’[issue #2](https://github.com/anthonyroll/agent-replay/issues/2) comme terminée. Les 98 tests Rust et les deux essais WSLg ont réussi. Aucun blocage.
+**14 décembre 2026.** Les [tâches 20 à 22](#harness-et-configuration) sont spécifiées. Les issues [#9](https://github.com/anthonyroll/agent-replay/issues/9), [#10](https://github.com/anthonyroll/agent-replay/issues/10) et [#11](https://github.com/anthonyroll/agent-replay/issues/11) sont ouvertes. Les trois fonctionnalités restent à implémenter. Aucun blocage pour la suite du plan.
 
 **Prochaine étape.** [Tâche 12 — Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([issue #3](https://github.com/anthonyroll/agent-replay/issues/3)). Son prérequis est satisfait. Commencer par comparer l’actualisation avec cache à un import complet après modification d’une copie des journaux fictifs. Vérifier ensemble les tâches 10 à 12 sur les mêmes données.
 
-**Suite du plan.** Il reste huit tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 et 19 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Suite du plan.** Il reste onze tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 14 décembre 2026
 
@@ -25,7 +25,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 La dernière vérification a validé 98 tests, le formatage, la compilation et Clippy. Les deux essais graphiques ont réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**8 [tâches à faire](#tâches-à-faire)**
+**11 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
@@ -34,6 +34,7 @@ La dernière vérification a validé 98 tests, le formatage, la compilation et C
 | [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
 | [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
+| [Harness et configuration](#harness-et-configuration) | 3 | Ajouter Claude Code et Antigravity, configurer les favoris au premier lancement et regrouper les réglages. |
 
 ### Ordre validé
 
@@ -338,6 +339,11 @@ Deux réglages indépendants permettent de choisir l’apparence de l’interfac
 
 - **Publication de la tâche 11 le 14 décembre 2026.** Les commits `45be380` et `c3a1b75` ont été poussés sur `main`. Après vérification de la branche distante à `c3a1b75`, l’agent principal a fermé l’issue #2 et vérifié son état `completed` sur GitHub. L’issue #3 est ouverte et prête à être traitée. Son implémentation reste à faire.
 
+- **Cadrage des tâches 20 à 22 du 14 décembre 2026.** Le principal tient le plan, rédige les fiches et le sommaire, crée les issues et adapte la consigne de publication du dépôt. Les agents Détection et Préférences ont vérifié en lecture seule la découverte des journaux, les arguments de lancement et les réglages existants. Prévoir une fiche commune à Claude Code et Antigravity, une pour la première configuration et la détection des installations, puis une pour l’onglet Paramètres. Vérifier les liens et la correspondance des critères avec GitHub.
+
+- **Fiches et issues créées.** Les issues #9, #10 et #11 reprennent chacune les sept critères de leur fiche. Le parcours prévu distingue une installation de la présence de journaux et respecte les lancements limités à des sources explicites. Le premier lancement et les paramètres partageront les mêmes favoris. L’ordre validé reste inchangé. Le principal a vérifié les 75 liens et ancres locaux des six fichiers modifiés et comparé les trois issues aux fiches. Aucun changement de code ni essai Rust pour ce cadrage.
+- **Consigne du dépôt.** À la demande de l’utilisateur, les commits et les push ordinaires liés au travail demandé dans AgentReplay ne nécessitent plus de confirmation supplémentaire. Les protections concernant les commandes destructives, le force-push et la mise en production restent en vigueur.
+
 ## Tâches à faire
 
 L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex CLI. Elle n’ouvre aucun dépôt, n’analyse aucun code et n’exécute aucun contrôle. La collecte active de traces et le stockage en base restent hors périmètre.
@@ -393,3 +399,11 @@ L’application lit les sources locales de Copilot CLI, Codex Desktop et Codex C
 - [ ] **[18. Lancer AgentReplay sans compiler sous Windows et Linux](docs/specs/18-binaires-natifs.spec.md)** — Fournir `agent-replay.exe` pour Windows sans WSL et `agent-replay` pour Linux. Documenter le lancement direct de chaque binaire.
 
 **Critère de validation.** Sur chaque système, lancer deux fois la même version hors du dépôt, sans Rust ni Cargo, et ouvrir un diff fictif sans déclencher de compilation.
+
+### Harness et configuration
+
+- [ ] **[20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md)** ([#9](https://github.com/anthonyroll/agent-replay/issues/9)) — Ajouter deux bibliothèques et intégrer les fils, les éditions, les statistiques et la comparaison dans les parcours existants.
+- [ ] **[21. Configurer AgentReplay au premier lancement et détecter les harness installés](docs/specs/21-premier-lancement.spec.md)** ([#10](https://github.com/anthonyroll/agent-replay/issues/10)) — Proposer un choix manuel des favoris, une détection locale avec sélection modifiable et la possibilité de passer cette étape.
+- [ ] **[22. Regrouper les réglages de l’application dans un onglet Paramètres](docs/specs/22-parametres.spec.md)** ([#11](https://github.com/anthonyroll/agent-replay/issues/11)) — Réunir les harness, les sources, l’apparence, l’accessibilité et la gestion du cache. Reprendre les choix du premier lancement.
+
+**Critère de validation.** Sur un profil fictif, détecter les installations, corriger la sélection, ouvrir une session puis modifier les favoris depuis les paramètres. Vérifier leur persistance après redémarrage et l’isolation d’un import explicite. Les tâches 20 et 21 peuvent avancer séparément. La tâche 22 réutilise le vidage de la tâche 11 et la configuration de la tâche 21.
