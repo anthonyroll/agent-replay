@@ -6,6 +6,8 @@ AgentReplay est une application de bureau pour relire tes sessions Codex (Deskto
 
 Tes journaux restent sur ta machine. AgentReplay les lit sans exécuter les commandes qu’ils contiennent.
 
+<a name="lancement-depuis-windows"></a>
+
 ## Installation sous WSL
 
 Ouvre un terminal Ubuntu 24.04 sous WSL 2. Il te faut [WSLg](https://learn.microsoft.com/fr-fr/windows/wsl/tutorials/gui-apps) pour afficher la fenêtre et [rustup](https://rustup.rs/) pour installer la version de Rust prévue par le projet.
@@ -27,4 +29,9 @@ Par défaut, `agent-replay` ouvre tes sessions locales. Pour l’essayer avec le
 agent-replay --codex tests/fixtures/analysis --copilot tests/fixtures/analysis
 ```
 
-Le [guide d’utilisation](docs/usage.md) explique comment ouvrir d’autres journaux et lire les statistiques.
+Le [guide d’utilisation](docs/usage.md) explique comment importer d’autres journaux,
+<a name="statistiques-et-comparaison"></a>[comparer des sessions](docs/usage.md#statistiques-et-comparaison) et lire les données sur les
+<a name="compactages"></a>[compactages](docs/usage.md#compactages) et les
+<a name="coûts-observés"></a>[coûts observés](docs/usage.md#coûts-observés).
+
+<a name="vérification"></a>[Lancer les tests](docs/usage.md#vérification) · [Consulter les spécifications](docs/specs/README.md)
