@@ -1,0 +1,99 @@
+# Utiliser AgentReplay
+
+Après l’[installation sous WSL](../README.md#installation-sous-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
+
+L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** relit les journaux et conserve la sélection si la session existe toujours.
+
+## Choisir les journaux à ouvrir
+
+Par défaut, AgentReplay cherche les [sessions Codex](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/recorder.rs) dans `~/.codex/sessions` et `~/.codex/archived_sessions`, et les [sessions Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) dans `~/.copilot/session-state`. Les variables `CODEX_HOME` et `COPILOT_HOME` remplacent les dossiers de base. Si `COPILOT_OTEL_FILE_EXPORTER_PATH` est définie, l’application lit aussi cet [export OpenTelemetry](https://docs.github.com/en/copilot/reference/enterprise-administrators/opentelemetry-reference).
+
+Si tu lances l’application depuis un dossier sous `/mnt/c/Users/<profil>/`, elle cherche aussi les journaux dans les dossiers `.codex` et `.copilot` de ce profil Windows.
+
+Pour limiter la lecture à certains fichiers, indique leurs chemins au lancement. Chaque option peut se répéter. Dès que tu en utilises une, la recherche automatique est désactivée pour les deux onglets.
+
+| Option | Sources acceptées |
+| --- | --- |
+| `--codex` | Fichier JSONL, dossier daté, dossier de sessions ou dossier `.codex`. Dans un dossier, le lecteur recherche les fichiers `rollout-*.jsonl`. Pour une [sortie de `codex exec --json`](https://developers.openai.com/codex/noninteractive/), indique le fichier directement. |
+| `--copilot` | Fichier `events.jsonl`, dossier de la session ou dossier `session-state`. |
+| `--otel` | Export JSONL contenant des spans Copilot ou des lots OTLP JSON avec `resourceSpans`. Pour une trace répartie sur plusieurs fichiers, répète l’option. |
+
+Ces deux exemples utilisent les journaux fictifs du dépôt. Exécute-les séparément depuis sa racine.
+
+```bash
+agent-replay --codex tests/fixtures/codex --codex tests/fixtures/codex/exec.jsonl
+```
+
+```bash
+agent-replay --copilot tests/fixtures/copilot --otel tests/fixtures/copilot/otel.jsonl
+```
+
+Les chemins WSL et les chemins Windows absolus avec lettre de lecteur sont acceptés. Avec `--codex`, l’application s’ouvre sur Codex. Inclus les journaux des sous-agents pour les retrouver dans la conversation parente. Un sous-agent sans parent connu reste consultable séparément.
+
+Pour Copilot, le lecteur rapproche le journal et les exports par identifiant de session. À défaut, il utilise le `traceId` uniquement si la trace correspond à une seule session. Il ignore les exports de métriques et les lignes vides, et signale les lignes JSON invalides ou supérieures à 8 Mio.
+
+## Retrouver une modification
+
+**Contexte** indique les modèles, les outils, les skills et les serveurs MCP mentionnés dans le journal. **Sous-agents** ouvre les fils enfants avec leurs propres modifications et statistiques.
+
+Dans **Modifications**, passe d’une édition à l’autre pour lire les diffs. **Appel** situe le début de l’édition. **Confirmation** indique que le lecteur n’a pu rattacher que le résultat. Selon le journal, tu verras aussi le tour, l’heure, le modèle, l’outil, le dernier volume de contexte connu et les skills invoqués dans ce tour depuis le dernier compactage.
+
+Le lecteur affiche uniquement les changements attestés. Si le journal contient un chemin sans diff, il affiche le nom du fichier. Il ne consulte pas le dépôt pour compléter le code manquant. L’aperçu se limite à 2 000 lignes et 4 096 octets par ligne. Les lignes longues se poursuivent après le signe ↳.
+
+Avant de partager une capture, vérifie les diffs. Ils peuvent contenir du code sensible et des chemins locaux.
+
+## Statistiques et comparaison
+
+La fiche **Statistiques** affiche la durée observée, les tokens entrants et sortants et les erreurs du fil sélectionné. Les compteurs du parent excluent les sous-agents. Un tiret indique une valeur inconnue et un astérisque un total partiel. Les décomptes de lignes couvrent les diffs disponibles avant la limite d’aperçu.
+
+Pour comparer plusieurs sessions, clique sur **Comparer**, ajoute les fils qui t’intéressent puis clique sur **Terminer**. La première colonne reste la référence. **Modifier** rouvre la sélection et **Quitter** ramène à la fiche. Utilise Tab et Entrée pour choisir les commandes, Échap pour fermer le sélecteur et les touches de défilement par page pour parcourir la fiche.
+
+Les écarts se calculent par rapport à la référence. Ils restent vides si une mesure manque, si elle est partielle ou si tu compares un fil principal à un sous-agent. Les tours Codex, les tours Copilot et les invocations OpenTelemetry ont des définitions différentes. Le lecteur rapproche les appels par identifiant et évite de cumuler deux relevés de la même consommation.
+
+### Compactages
+
+Chaque compactage indique sa position dans le fil, son état, l’heure UTC et le modèle si le journal les précise. Le pourcentage de réduction exige deux relevés de contexte et une valeur initiale non nulle.
+
+Dans les [exemples fictifs](../tests/fixtures/analysis), le premier compactage Copilot fait passer le contexte de 10 000 à 6 000 tokens. Cette baisse de 40 % ne dit pas quelles consignes ont disparu. Seules les références explicites à des lignes perdues d’`AGENTS.md` sont affichées.
+
+**Comparer les périodes** retient jusqu’à trois tours terminés de chaque côté, en nombre égal. Le lecteur exclut les tours qui chevauchent le compactage et s’arrête au compactage suivant ou à une interruption dans la suite des tours. Tu peux comparer la durée cumulée, les tokens consommés, les appels répétés au même outil et les essais jusqu’à la première édition confirmée. Ces écarts ne prouvent aucun lien de causalité. Sans mesure comparable, la fiche indique **Impact indéterminé**.
+
+### Coûts observés
+
+Les coûts des skills, des compactages et des sorties d’outils peuvent déjà faire partie de la consommation du fil. Les volumes en octets UTF-8 mesurent la taille du texte. Le lecteur affiche séparément les tokens facturés et les économies estimées par RTK, uniquement si le journal les précise. Il ne consulte aucune base RTK.
+
+### Essai de comparaison
+
+Depuis la racine du dépôt, ouvre les [sessions fictives](../tests/fixtures/statistics) puis compare la session Codex de 40 secondes avec celle de Copilot de 30 secondes. Le sous-agent Codex a sa propre durée de 11 secondes.
+
+```bash
+agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statistics --codex tests/fixtures/codex/exec.jsonl
+```
+
+## Démos et apparence
+
+Dans **Démos**, passe de PY-1 à PY-2. Le premier contrôle a réussi, mais le second changement importe directement SQLite. Le succès précédent reste dans l’historique et aucun contrôle ne valide cette nouvelle version. Dans la démo TypeScript, le contrôle est sauté sur TS-1 et échoue sur TS-2. Les verdicts sont simulés. L’application n’exécute pas le code des exemples.
+
+**Apparence** permet de choisir séparément le thème de l’interface et celui du code. Seuls les noms des deux thèmes sont enregistrés dans `$XDG_CONFIG_HOME/agent-replay/appearance.json` ou, par défaut, dans `~/.config/agent-replay/appearance.json`.
+
+Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) ([licence](../assets/inter/OFL.txt)) et [JetBrains Mono 2.304](https://github.com/JetBrains/JetBrainsMono/tree/v2.304) ([licence](../assets/jetbrains-mono/OFL.txt)). Les icônes proviennent de [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) ([licence](../assets/icons/LICENSE-octicons)) et de [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/codex.svg) ([licence](../assets/icons/LICENSE-lobe-icons)).
+
+## Vérification
+
+Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI avec [Wayland](https://gpui.rs/docs/platforms/linux/).
+
+```bash
+cargo fmt --check
+cargo check --locked
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
+```
+
+L’essai graphique suivant ouvre l’accueil sur des données fictives, lance **Actualiser** et ferme la fenêtre. Il mesure le délai avant import, la durée de lecture, le délai jusqu’à l’affichage et les octets lus. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
+
+```bash
+XDG_CONFIG_HOME="$HOME/.cache/agent-replay/ui-check" \
+  cargo test --locked ui::measurement::measure_home -- --ignored --nocapture
+```
+
+Le [plan de travail](../PLAN.md#ordre-validé) détaille les prochaines étapes.
