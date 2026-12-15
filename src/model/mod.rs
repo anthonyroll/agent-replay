@@ -1,18 +1,22 @@
 //! Données synthétiques et décisions métier d'AgentReplay.
 
+pub(crate) mod local;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Transmission {
     Sent,
     Unknown,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Compliance {
     Compliant,
     Violation,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum CheckStatus {
     Passed,
     Skipped,

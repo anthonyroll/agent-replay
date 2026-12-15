@@ -1,0 +1,1 @@
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","proposal":{"id":"architecture-ci","method":"ci","tool":"Vérification des imports","criterion":"Aucun module du domaine ne dépend de l’infrastructure.","example":"Importer OrderRepository.","violation":"Importer SQLite."}}

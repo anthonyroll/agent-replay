@@ -38,6 +38,7 @@ pub(super) struct Browser {
     session: usize,
     section: usize,
     change: usize,
+    reviewing: bool,
     comparison: statistics::Comparison,
     scroll: UniformListScrollHandle,
     detail_scroll: UniformListScrollHandle,
@@ -64,6 +65,7 @@ impl Browser {
             session: 0,
             section: 0,
             change: 0,
+            reviewing: false,
             comparison: statistics::Comparison::default(),
             scroll: UniformListScrollHandle::new(),
             detail_scroll: UniformListScrollHandle::new(),
@@ -470,6 +472,19 @@ impl Browser {
             .pb_3()
             .flex_shrink_0()
             .child(heading(format!("Édition {} sur {count}", self.change + 1)).flex_1())
+            .child(p.button(
+                "review",
+                if self.reviewing {
+                    "Voir le diff"
+                } else {
+                    "Règles"
+                },
+                cx,
+                |v, _| {
+                    let browser = v.current_browser();
+                    browser.reviewing = !browser.reviewing;
+                },
+            ))
             .child(
                 p.button("prev", "← Précédente", cx, |v, _| {
                     let b = v.current_browser();
@@ -483,6 +498,15 @@ impl Browser {
                 })
                 .disabled(self.change + 1 >= count),
             );
+        if self.reviewing {
+            return div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(nav)
+                .child(view.review.render(self.harness, session, self.change, cx));
+        }
         let ctx = &change.context;
         let source = if ctx.at_call { "Appel" } else { "Confirmation" };
         let mut details = vec![format!("{source} · Événement {}", ctx.position)];
@@ -555,11 +579,13 @@ impl Browser {
             );
         }
         body.child(
-            p.note("Transmission inconnue · Conformité non évaluée · Aucun contrôle lié au diff")
+            div()
                 .px_4()
                 .py_2p5()
                 .border_t_1()
                 .border_color(p.line)
+                .truncate()
+                .child(p.status("review-summary", view.review.summary()))
                 .flex_shrink_0(),
         )
     }

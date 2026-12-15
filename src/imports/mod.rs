@@ -19,6 +19,7 @@ mod windows;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use edition::DiffRequest;
+pub(crate) use sources::local_path;
 pub use sources::{Sources, USAGE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

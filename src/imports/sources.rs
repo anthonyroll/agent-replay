@@ -248,7 +248,7 @@ pub(super) fn windows_profile(cwd: &Path) -> Option<&Path> {
     cwd.ancestors().find(|p| p.parent() == Some(users))
 }
 
-pub(super) fn local_path(value: &str) -> PathBuf {
+pub(crate) fn local_path(value: &str) -> PathBuf {
     let bytes = value.as_bytes();
     if bytes.len() > 2
         && bytes[0].is_ascii_alphabetic()

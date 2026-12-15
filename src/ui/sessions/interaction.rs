@@ -192,6 +192,289 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
     .unwrap();
 }
 
+fn open_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
+    window.render_frame(cx);
+    open_recent(window, cx, "recent-copilot", "Copilot CLI");
+    window.click("review", cx);
+    window.click("rules-path", cx);
+    window.input("tests/fixtures/review/AGENTS.md", cx);
+    if let Some(path) = report {
+        window.click("report-path", cx);
+        window.input(path, cx);
+    }
+    window.click("review-load", cx);
+}
+
+#[gpui_kit::test]
+async fn local_rules_offer_a_criterion_without_claiming_execution(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| open_review(window, cx, None))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find_by_label("AGENTS.md:3").visible());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        let proposal = window.find("proposal");
+        let proposal = proposal.label().unwrap();
+        for expected in [
+            "Analyse statique",
+            "domaine",
+            "infrastructure",
+            "OrderRepository",
+            "SQLite",
+        ] {
+            assert!(proposal.contains(expected), "{proposal}");
+        }
+        window.click("rule-next", cx);
+        assert!(window.find_by_label("AGENTS.md:4").visible());
+        assert!(
+            window
+                .find("proposal")
+                .label()
+                .unwrap()
+                .contains("À apprécier")
+        );
+        window.click("review", cx);
+        assert!(window.find("next").disabled().unwrap());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn checks_follow_the_edit_in_both_directions(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        open_review(window, cx, Some("tests/fixtures/review/report.jsonl"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("lint · Sauté\nunitaires · Échoué")
+        );
+        assert_eq!(
+            window.find("prior-checks").label(),
+            Some("v1 · frontières · Réussi")
+        );
+        window.click("prev", cx);
+        assert_eq!(
+            window.find("prior-checks").label(),
+            Some("Aucun contrôle antérieur")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("frontières · Réussi")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conformité non évaluée")
+        );
+        window.click("rule-next", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        window.click("next", cx);
+        assert_eq!(
+            window.find("prior-checks").label(),
+            Some("Aucun contrôle antérieur")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn review_keeps_independent_proofs_and_flags_conflicts(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        open_review(window, cx, Some("tests/fixtures/review/mixed.jsonl"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("report-warning").is_some());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("lint · Contradictoire\ntypes · Réussi")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conformité non évaluée")
+        );
+        window.click("prev", cx);
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Règle transmise · Événement 10")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conforme · Le calcul reste dans le domaine.")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        open_review(window, cx, Some("tests/fixtures/review/ambiguous.jsonl"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert_eq!(
+            window.find("prior-checks").label(),
+            Some("v1 · imports · Réussi")
+        );
+        assert!(window.try_find("binding-warning").is_some());
+        open_recent(window, cx, "recent-codex", "Codex");
+        window.click("review", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        click_label(window, "Sous-agents (2)", cx);
+        click_label(window, "Ouvrir le sous-agent Calcul · demo-calcul", cx);
+        click_label(window, "Modifications", cx);
+        assert!(window.try_find("binding-warning").is_some());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        window.click("agents-back", cx);
+        click_label(window, "Ouvrir le sous-agent Tests · demo-tests", cx);
+        click_label(window, "Modifications", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("imports · Réussi")
+        );
+        window.click("agents-back", cx);
+        click_label(window, "Modifications", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn declared_ci_step_stays_a_proposal_until_attested(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        open_review(window, cx, Some("tests/fixtures/review/proposal.jsonl"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("report-warning").is_none());
+        assert!(
+            window
+                .find("proposal")
+                .label()
+                .unwrap()
+                .contains("Étape de CI · Vérification des imports")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("architecture-ci · Absent")
+        );
+        window.click("prev", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("architecture-ci · Absent")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn unreadable_report_keeps_the_last_review_outside_the_session_cache(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let cache = dir.0.join("cache");
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| view.sources.test_cache = Some(cache.clone()));
+        open_review(window, cx, Some("tests/fixtures/review/report.jsonl"));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!cache.exists());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("report-path", cx);
+        window.press("end", cx);
+        window.input(".missing", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("review-error")
+                .label()
+                .unwrap()
+                .contains("Revue précédente conservée")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("lint · Sauté\nunitaires · Échoué")
+        );
+        window.click("review", cx);
+        assert!(
+            window
+                .find("review-summary")
+                .label()
+                .unwrap()
+                .contains("AGENTS.md:3")
+        );
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let index = std::fs::read_to_string(cache.join("copilot-v1.json")).unwrap();
+    for private in [
+        "AGENTS.md",
+        "frontières",
+        "unitaires",
+        "cœur métier",
+        "report.jsonl",
+    ] {
+        assert!(!index.contains(private));
+    }
+}
+
 const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
 
 #[gpui_kit::test]
@@ -312,12 +595,20 @@ async fn compact_window_shows_theme_choices_and_switches_demo_snapshots(cx: &mut
 
         click_label(window, "Démos", cx);
         assert_eq!(window.find_by_label("PY-1").selected(), Some(true));
+        assert_eq!(window.find("demo-result").label(), Some("Réussi"));
+        assert!(window.try_find("demo-history").is_none());
         click_label(window, "PY-2", cx);
         assert!(window.find("PY-2").visible());
+        assert_eq!(window.find("demo-result").label(), Some("Aucun"));
+        assert_eq!(window.find("demo-history").label(), Some("PY-1 · Réussi"));
         click_label(window, "TypeScript", cx);
         assert_eq!(window.find_by_label("TS-1").selected(), Some(true));
+        assert_eq!(window.find("demo-result").label(), Some("Sauté"));
+        assert!(window.try_find("demo-history").is_none());
         click_label(window, "TS-2", cx);
         assert!(window.find("TS-2").visible());
+        assert_eq!(window.find("demo-result").label(), Some("Échoué"));
+        assert_eq!(window.find("demo-history").label(), Some("TS-1 · Sauté"));
         assert!(window.find_by_label("Lignes du diff").visible());
         window.press("tab", cx);
         assert_eq!(window.find_by_label("Lignes du diff").focused(), Some(true));

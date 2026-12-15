@@ -6,13 +6,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 **15 décembre 2026.** La migration vers GPUI Kit 1.0.0 est validée sous WSLg. La revue a couvert l’accueil, les bibliothèques, le lecteur de diff, les statistiques, les démos et l’apparence. Lancer `.\scripts\check.ps1 -E2e` pour vérifier rapidement les [parcours au clavier et à la souris](src/ui/sessions/interaction.rs) sur données fictives, sans capture. Les [contrôles Windows](scripts/check.ps1) les incluent et ajoutent les essais WSLg avec `-Ui`. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
 
-**Prochaine étape.** [Tâche 13 — Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([issue #4](https://github.com/anthonyroll/agent-replay/issues/4)). La [tâche 12](docs/specs/12-changements-sources.spec.md) termine le chantier du cache local. Le premier lancement reconstruit les index des versions précédentes.
+**Tâche 13 implémentée localement.** Dans **Modifications**, ouvrir **Règles** avec un document d’instructions et un [rapport JSONL facultatif](docs/usage.md#règles-et-contrôles). Les preuves restent hors du cache. [Issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
 
-**Suite du plan.** Il reste dix tâches à réaliser, dont cinq dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Prochaine étape.** [Tâche 14 — Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([issue #5](https://github.com/anthonyroll/agent-replay/issues/5)). Conserver la distinction entre résultats courants, historique et absence de preuve.
+
+**Suite du plan.** Il reste neuf tâches à réaliser, dont quatre dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 15 décembre 2026
 
-**8 lots livrés**
+**9 lots livrés**
 
 - [x] **V0** — Application native Rust et GPUI sous WSLg, deux démos et quatre snapshots avec contrôles simulés.
 - [x] **Copilot CLI** — Lecture locale des journaux `events.jsonl` et des exports OpenTelemetry, rapprochement des sources, contexte et modifications.
@@ -22,15 +24,16 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
 - [x] **Index local** — Réutilisation des journaux inchangés, actualisation des sessions, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
+- [x] **Règles et contrôles** — [Revue locale par édition](docs/usage.md#règles-et-contrôles), propositions, preuves de transmission, annotations du diff et historique par fil.
 
 La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**10 [tâches à faire](#tâches-à-faire)**
+**9 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
 | [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
-| [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
+| [Autres tâches](#autres-tâches-déjà-prévues) | 1 | Comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
 | [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
 | [Harness et configuration](#harness-et-configuration) | 3 | Ajouter Claude Code et Antigravity, configurer les favoris au premier lancement et regrouper les réglages. |
@@ -61,6 +64,14 @@ La vérification couvre le formatage, la compilation, les tests Rust, les parcou
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Tâche 13, revue des règles
+
+**Objectif et plan.** Pour l’édition sélectionnée, proposer un critère à partir d’un `AGENTS.md` choisi explicitement, puis séparer transmission, conformité et résultats par contrôle. Vérifier la revue rendue depuis des fichiers fictifs, la navigation dans les éditions et les quatre snapshots de démo. Terminer par les contrôles Rust et WSLg sans capture et la revue du diff.
+
+**Responsabilités et décisions.** Les lectures déléguées ont vérifié les identifiants des imports et les parcours GPUI. Le principal a intégré le lecteur local, le rapprochement, la vue et les tests. Le rapport associe explicitement un snapshot à un identifiant d’édition unique dans un fil. Un appel réussi ne prouve ni l’envoi de la règle ni le respect de celle-ci. Les [exemples fictifs](tests/fixtures/review) couvrent les doublons, les conflits, les sous-agents et les propositions sans résultat.
+
+**Vérifications.** Sur une copie limitée à la tâche 13, le formatage, la compilation, les 117 tests dont 12 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi. Les avertissements Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture. La prochaine étape est la tâche 14.
 
 ### 15 décembre 2026 — Tâche 12, actualisation des sessions
 
@@ -192,7 +203,7 @@ Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](doc
 
 ### Autres tâches déjà prévues
 
-- [ ] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
+- [x] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
 - [ ] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
 
 ### Animations fluides dans toute l’application

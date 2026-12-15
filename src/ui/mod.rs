@@ -3,6 +3,7 @@ mod home;
 #[cfg(test)]
 pub(crate) mod measurement;
 mod reader;
+mod review;
 mod sessions;
 mod theme;
 
@@ -66,6 +67,7 @@ pub(super) struct AgentReplay {
     saving: bool,
     demo_patches: std::collections::BTreeMap<&'static str, diff::Patch>,
     replay: Replay,
+    review: review::Panel,
     demo: usize,
     snapshot: usize,
     page: Page,
@@ -126,6 +128,7 @@ impl AgentReplay {
             comparison_focus: cx.focus_handle().tab_stop(true),
             saving: false,
             replay,
+            review: review::Panel::new(window, cx),
             demo_patches,
             demo: 0,
             snapshot: 0,
@@ -629,6 +632,7 @@ impl Palette {
 }
 
 fn evaluation(review: &Review, p: Palette) -> Div {
+    use gpui_kit::TestSupportExt;
     let (transmission, evidence) = match review.transmission {
         Transmission::Sent => (
             "Transmise",
@@ -664,7 +668,13 @@ fn evaluation(review: &Review, p: Palette) -> Div {
                 .justify_between()
                 .py_4()
                 .child("Contrôle simulé")
-                .child(heading(current)),
+                .child(
+                    heading(current)
+                        .id("demo-result")
+                        .test_support()
+                        .role(gpui_kit::Role::Status)
+                        .aria_label(current),
+                ),
         )
         .child(
             div()
@@ -675,13 +685,15 @@ fn evaluation(review: &Review, p: Palette) -> Div {
                 .when(review.history.is_empty(), |history| {
                     history.child(p.note("Aucun contrôle antérieur.").mt_2())
                 })
-                .children(review.history.iter().map(|item| {
-                    row()
-                        .justify_between()
-                        .mt_2()
-                        .child(p.note(item.snapshot_id))
-                        .child(p.note(check_label(item.status)))
-                })),
+                .when(!review.history.is_empty(), |history| {
+                    let entries = review
+                        .history
+                        .iter()
+                        .map(|item| format!("{} · {}", item.snapshot_id, check_label(item.status)))
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    history.child(div().mt_2().child(p.status("demo-history", entries)))
+                }),
         )
 }
 
