@@ -6,6 +6,28 @@ L’activité d’un sous-agent compte pour la date de sa conversation parente. 
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
+## Timeline en temps actif
+
+Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Contexte**. **Inventaire** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.
+
+Les pistes et la liste suivent le même intervalle. **Pistes** (D) déplie les outils, skills, appels MCP et sous-agents. La courbe utilise les relevés d’occupation disponibles. Survole un repère ou parcours les événements avec les flèches. Un clic ou Entrée ouvre le détail ou le diff. **← Timeline** ou Échap revient au même zoom. Les événements sans date restent accessibles par leur position dans la vue **Tout**.
+
+| Action | Souris | Clavier |
+| --- | --- | --- |
+| Zoomer sur une cible | Double clic ou Ctrl+molette | + et − |
+| Déplacer la vue | Glisser sur les pistes ou cliquer sur ‹ et › | Page précédente et Page suivante |
+| Retrouver toute la session | Tout | 0 |
+| Passer du temps actif au temps réel et inversement | Temps réel ou Temps actif | T |
+| Délimiter une période | Début puis flèches ou repère de fin | Espace puis flèches |
+| Retenir A et choisir B | Comparer puis Début sur la seconde période | C puis Espace et flèches |
+| Annuler la sélection | Annuler | Échap |
+
+Une période **[début, fin[** inclut le début et exclut la fin, en UTC. Les compteurs portent sur les événements datés. Aucun coût global n’est réparti entre les périodes. La comparaison de périodes reste indépendante du protocole A/B/C de **Statistiques**.
+
+Les temps de travail des fils se recouvrent parfois. Chaque seconde compte une fois, même si deux outils tournent ensemble. Les repères de pause conservent les bornes des attentes de validation attestées et des interruptions entre tours. Un outil actif reste compté. Une durée partielle ne couvre que les intervalles établis. Quand aucune paire de bornes n’est exploitable, le temps actif reste inconnu. Un silence du journal ne prouve aucune pause.
+
+La timeline relit à la demande les journaux du fil et de ses sous-agents. Pour un fil Copilot présent à la fois dans un journal natif et dans un export, elle privilégie le journal natif. Pour les fils disponibles uniquement via OpenTelemetry, elle rapproche les spans des exports du périmètre et affiche une couverture partielle.
+
 ## Index local
 
 Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils et des appels à rapprocher, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Sans identifiant d’appel, une empreinte permet de retrouver l’édition. L’index exclut les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.

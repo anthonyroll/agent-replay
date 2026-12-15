@@ -62,7 +62,15 @@ impl Threads {
     ) {
         window.focus(self.focus(view), cx);
         match self {
-            Self::Sessions => view.current_browser().select(ix, false),
+            Self::Sessions => {
+                let browser = view.current_browser();
+                let changed = browser.session != ix || browser.agent.is_some();
+                browser.select(ix, false);
+                if changed {
+                    browser.open_timeline();
+                    window.focus(&view.detail_focus, cx);
+                }
+            }
             Self::Agents => {
                 let b = view.current_browser();
                 b.cursor = ix;

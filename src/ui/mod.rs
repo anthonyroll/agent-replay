@@ -178,6 +178,10 @@ impl AgentReplay {
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings {
             self.close_settings(window, cx);
+        } else if matches!(self.page, Page::Harness(_)) && self.current_browser().dismiss_timeline()
+        {
+            window.focus(&self.detail_focus, cx);
+            self.selection_changed(cx);
         } else if matches!(self.page, Page::Harness(_))
             && self.current_browser().statistics_key("escape")
         {

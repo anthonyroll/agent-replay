@@ -1,6 +1,6 @@
 use gpui_kit::{
     Context, Div, FontWeight,
-    component::{Disableable, scroll::ScrollableElement},
+    component::{Disableable, Sizable, scroll::ScrollableElement},
     div,
     prelude::*,
     rems,
@@ -181,7 +181,8 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
         Harness::Claude => "recent-claude",
         Harness::Antigravity => "recent-antigravity",
     })
-    .w_full()
+    .flex_1()
+    .min_w_0()
     .accessibility_label(format!(
         "Ouvrir {} · {}",
         harness.label(),
@@ -214,7 +215,30 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
     div()
         .border_t_1()
         .border_color(p.line)
-        .child(interactive)
+        .child(row().child(interactive).when(latest.is_some(), |bar| {
+            let id = match harness {
+                Harness::Copilot => "timeline-copilot",
+                Harness::Codex => "timeline-codex",
+                Harness::Claude => "timeline-claude",
+                Harness::Antigravity => "timeline-antigravity",
+            };
+            bar.child(
+                gpui_kit::component::button::Button::new(id)
+                    .small()
+                    .outline()
+                    .label("Timeline")
+                    .tooltip(format!("Parcourir la dernière session {}", harness.label()))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if view.browser(harness).open_latest() {
+                            view.browser(harness).open_timeline();
+                            view.page = Page::Harness(harness);
+                            view.settings = false;
+                            window.focus(&view.detail_focus, cx);
+                            view.selection_changed(cx);
+                        }
+                    })),
+            )
+        }))
         .when_some(warning, |row, message| {
             row.child(p.note(message.clone()).px_4().pb_3())
         })
