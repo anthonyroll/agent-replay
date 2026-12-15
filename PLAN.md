@@ -76,6 +76,12 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 Les onglets principaux et secondaires partagent une couleur de libellé plus claire en thème sombre. Dans Apparence, le survol des choix laisse la coche visible et le bouton ouvert conserve son contour au clavier. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la navigation à la souris et au clavier à 820 × 480 dans les deux thèmes. Les [tests du thème](src/ui/theme.rs) contrôlent le contraste des couleurs appliquées.
 
+**Vérifications.** Sur `b9a37f2`, les 156 tests, dont 35 parcours GPUI, le formatage, la compilation, Clippy et les deux essais WSLg séparés ont réussi. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
+**Accueil.** Cinq paires du [protocole](docs/usage.md#vérification) sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, compilation exclue, quatre bibliothèques fictives. À froid, 657,1 · 424,4 · 412,1 · 408,9 · 394,6 ms (médiane 412,1 ms). À chaud, 403,9 · 385,0 · 400,9 · 396,1 · 394,3 ms (médiane 396,1 ms). Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs, les binaires recompilés de `b809aa2` et `b9a37f2` affichent respectivement la première trame en 26,9 et 29,3 ms, le zoom en 23,2 et 25,4 ms et le déplacement en 24,7 et 26,6 ms. Le pic mémoire du processus de test passe de 94 668 à 94 768 Kio. Un seul essai par version ne permet pas d’attribuer ces écarts au correctif.
+
 ### 15 décembre 2026 — Tâche 24, timeline en temps actif
 
 **Décisions.** Après les lectures déléguées et la normalisation initiale de trois formats, l’agent principal a intégré les bornes de travail, la lecture différée hors index, les pistes et le détail virtualisé. L’union des intervalles préserve l’activité des outils pendant une attente. Le [journal fictif](tests/fixtures/timeline/events.jsonl) donne 3 min 45 s actives sur 1 h 00 min 45 s. Les périodes restent en UTC et la comparaison A/B/C conserve son état.
