@@ -604,7 +604,12 @@ async fn only_the_clicked_session_reads_one_local_document(cx: &mut TestAppConte
             &format!(r#""source":"cli","cwd":"{}""#, path.display()),
         )
     };
-    fs::write(profile.join("sessions/rollout-a.jsonl"), journal(&cwd)).unwrap();
+    // Comme à l’import, un événement avant l’en-tête ne masque pas la session.
+    fs::write(
+        profile.join("sessions/rollout-a.jsonl"),
+        format!("{{\"type\":\"event_msg\"}}\n{}", journal(&cwd)),
+    )
+    .unwrap();
     fs::write(
         profile.join("sessions/rollout-b.jsonl"),
         journal(other.parent().unwrap())
@@ -921,6 +926,26 @@ async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_sour
         assert_eq!(
             window.find("transmission").label(),
             Some("Transmission inconnue")
+        );
+        // Le même rapport ne peut pas attester deux documents différents du fil.
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert!(
+            window
+                .find("review-error")
+                .label()
+                .unwrap()
+                .contains("autre source")
         );
         unread(&claude, rules);
         fs::rename(&agents, cwd.join("ancien.md")).unwrap();

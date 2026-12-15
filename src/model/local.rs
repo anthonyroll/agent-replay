@@ -3,6 +3,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    hash::{DefaultHasher, Hasher},
     io::Read,
     path::{Path, PathBuf},
 };
@@ -96,7 +97,23 @@ pub(crate) struct RuleBook {
     pub path: PathBuf,
     pub rules: Vec<Rule>,
     pub warning: Option<&'static str>,
+    report_id: Option<u64>,
     observations: Vec<Observation>,
+}
+
+// Le rapport JSONL n’identifie pas le document. Dans une même revue, son
+// contenu ne peut servir de preuve pour deux sources, même après renommage.
+#[derive(Default)]
+pub(crate) struct ReportBindings(BTreeMap<u64, PathBuf>);
+
+impl ReportBindings {
+    pub fn accepts(&mut self, book: &RuleBook) -> bool {
+        let Some(id) = book.report_id else {
+            return true;
+        };
+        let path = std::path::absolute(&book.path).unwrap_or_else(|_| book.path.clone());
+        self.0.entry(id).or_insert_with(|| path.clone()) == &path
+    }
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {
@@ -176,6 +193,7 @@ impl RuleBook {
             path: path.to_owned(),
             rules,
             warning: None,
+            report_id: None,
             observations: Vec::new(),
         };
         if let Some(report) = report {
@@ -190,9 +208,11 @@ impl RuleBook {
                     );
                 }
             }
-            if book.observations.is_empty()
-                && book.rules.iter().all(|rule| rule.proposals.is_empty())
-            {
+            if !book.observations.is_empty() {
+                let mut hash = DefaultHasher::new();
+                hash.write(data);
+                book.report_id = Some(hash.finish());
+            } else if book.rules.iter().all(|rule| rule.proposals.is_empty()) {
                 book.warning = Some(
                     "Rapport illisible ou sans entrée exploitable. Vérifiez le chemin et le format JSONL.",
                 );

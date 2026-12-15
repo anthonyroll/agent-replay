@@ -17,7 +17,7 @@ use crate::{
     imports::{Harness, InstructionFile, InstructionRequest, Session, Sources, local_path},
     model::{
         Compliance,
-        local::{ResultState, RuleBook, source},
+        local::{ReportBindings, ResultState, RuleBook, source},
     },
 };
 
@@ -29,6 +29,7 @@ pub(super) struct Panel {
     detecting: bool,
     instructions: Entity<InputState>,
     report: Entity<InputState>,
+    bindings: ReportBindings,
     book: Option<RuleBook>,
     selected: usize,
     draft: Option<proposal::Draft>,
@@ -46,6 +47,7 @@ impl Panel {
             detecting: false,
             instructions: cx.new(|cx| InputState::new(window, cx)),
             report: cx.new(|cx| InputState::new(window, cx)),
+            bindings: ReportBindings::default(),
             book: None,
             selected: 0,
             draft: None,
@@ -59,6 +61,7 @@ impl Panel {
             self.target = target;
             self.revision += 1;
             self.candidates.clear();
+            self.bindings = ReportBindings::default();
             self.active = None;
             self.detecting = false;
             self.loading = false;
@@ -77,6 +80,7 @@ impl Panel {
             return;
         }
         self.detecting = true;
+        self.error = None;
         let revision = self.revision;
         let sources = sources.clone();
         let read = cx.background_spawn(async move {
@@ -142,6 +146,10 @@ impl Panel {
                 match result {
                     Ok(book) if book.report_unavailable() && panel.book.is_some() => {
                         panel.error = book.warning;
+                    }
+                    Ok(book) if !panel.bindings.accepts(&book) => {
+                        panel.error =
+                            Some("Ce rapport est déjà lié à une autre source dans ce fil.");
                     }
                     Ok(book) => {
                         // Le prochain document ne doit pas hériter du rapport précédent.

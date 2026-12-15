@@ -39,7 +39,7 @@ pub(crate) struct InstructionFile {
 }
 
 // Refuser aussi les liens intermédiaires et les chemins avec remontée.
-fn directory(dir: &Path) -> bool {
+fn is_safe_directory(dir: &Path) -> bool {
     dir.is_absolute()
         && dir.as_os_str().len() < 4096
         && !dir.components().any(|c| matches!(c, Component::ParentDir))
@@ -59,7 +59,7 @@ impl InstructionFile {
     }
 
     fn metadata(&self) -> Option<fs::Metadata> {
-        if !directory(self.path.parent()?) {
+        if !is_safe_directory(self.path.parent()?) {
             return None;
         }
         let meta = self.path.symlink_metadata().ok()?;
@@ -91,7 +91,8 @@ impl InstructionRequest {
                     let data = &record["data"];
                     data["context"].get("cwd").unwrap_or(&data["cwd"])
                 }
-                _ => return false,
+                (Kind::Codex, Some("thread.started")) => return false,
+                _ => return true,
             };
             cwd = value
                 .as_str()
@@ -112,21 +113,10 @@ impl InstructionRequest {
         if let Some(cwd) = self.launch_directory()
             && root.parent().is_some()
             && cwd.starts_with(&root)
-            && directory(&cwd)
+            && is_safe_directory(&cwd)
         {
-            files.extend(InstructionFile::candidate(cwd.join("AGENTS.md"), false));
-            if !codex {
-                files.extend(InstructionFile::candidate(cwd.join("CLAUDE.md"), false));
-            }
-            preferred = (!files.is_empty()).then_some(0);
-            if !codex {
-                files.extend(InstructionFile::candidate(
-                    cwd.join(".claude/CLAUDE.md"),
-                    false,
-                ));
-            }
             // Sans racine Git attestée, se limiter au dossier de lancement.
-            if let Some(project) = cwd
+            let project = cwd
                 .ancestors()
                 .take_while(|p| p.starts_with(&root))
                 .find(|p| {
@@ -134,20 +124,21 @@ impl InstructionRequest {
                         .symlink_metadata()
                         .is_ok_and(|m| m.is_dir() || m.is_file())
                 })
-            {
-                for dir in cwd
-                    .ancestors()
-                    .take_while(|p| p.starts_with(project))
-                    .skip(1)
-                {
-                    files.extend(InstructionFile::candidate(dir.join("AGENTS.md"), false));
-                    if !codex {
-                        files.extend(InstructionFile::candidate(dir.join("CLAUDE.md"), false));
-                        files.extend(InstructionFile::candidate(
-                            dir.join(".claude/CLAUDE.md"),
-                            false,
-                        ));
-                    }
+                .unwrap_or(&cwd);
+            for dir in cwd.ancestors().take_while(|p| p.starts_with(project)) {
+                files.extend(InstructionFile::candidate(dir.join("AGENTS.md"), false));
+                if !codex {
+                    files.extend(InstructionFile::candidate(dir.join("CLAUDE.md"), false));
+                }
+                // Ni les parents ni .claude ne déclenchent de lecture automatique.
+                if dir == cwd && !files.is_empty() {
+                    preferred = Some(0);
+                }
+                if !codex {
+                    files.extend(InstructionFile::candidate(
+                        dir.join(".claude/CLAUDE.md"),
+                        false,
+                    ));
                 }
             }
         }

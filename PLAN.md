@@ -75,6 +75,8 @@ Les deux lectures déléguées ont identifié les points d’ouverture du détai
 
 **Vérifications.** Les trois nouveaux parcours GPUI sur profils fictifs couvrent le choix au clavier et à la souris, les références circulaires, la séparation des preuves, le cache, les chemins interdits et les résultats tardifs. Le formatage, la compilation, les tests, Clippy et les deux essais WSLg passent. Aucun journal personnel ni capture.
 
+**Revue du commit `843efa9`.** Après les deux revues, l’agent principal a corrigé la lecture des journaux dont l’en-tête suit un événement et empêché la réutilisation d’un même rapport de preuves pour deux documents pendant la revue d’un fil. Hors du [périmètre autorisé](docs/usage.md#règles-et-contrôles), conserver la sélection manuelle. Aucune publication demandée.
+
 ### 15 décembre 2026 — Tâche 13, revue des règles
 
 **Objectif et plan.** Pour l’édition sélectionnée, proposer un critère à partir d’un `AGENTS.md` choisi explicitement, puis séparer transmission, conformité et résultats par contrôle. Vérifier la revue rendue depuis des fichiers fictifs, la navigation dans les éditions et les quatre snapshots de démo. Terminer par les contrôles Rust et WSLg sans capture et la revue du diff.
