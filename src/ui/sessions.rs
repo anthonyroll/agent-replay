@@ -30,7 +30,7 @@ pub(super) enum DiffState {
 }
 
 pub(super) struct Browser {
-    harness: Harness,
+    pub(super) harness: Harness,
     agent: Option<usize>,
     parent_change: usize,
     pub(super) library: Option<Library>,
@@ -146,11 +146,7 @@ impl Browser {
         cx.spawn(async move |view, cx| {
             let library = import.await;
             let _ = view.update(cx, |view, cx| {
-                let (browser, other) = match harness {
-                    Harness::Codex => (&mut view.codex, &mut view.copilot),
-                    Harness::Copilot => (&mut view.copilot, &mut view.codex),
-                };
-                statistics::refresh(browser, other, library);
+                statistics::refresh(view.all_browsers_mut(), harness, library);
                 view.clear_when_idle(cx);
                 #[cfg(test)]
                 super::measurement::loaded(view);
@@ -447,6 +443,12 @@ impl Browser {
                 }
                 Harness::Codex => {
                     "Utilisez --codex pour un dossier de sessions ou un fichier JSONL."
+                }
+                Harness::Claude => {
+                    "Utilisez --claude pour un dossier de projets ou un fichier JSONL."
+                }
+                Harness::Antigravity => {
+                    "Utilisez --antigravity pour un dossier brain ou un fichier transcript.jsonl."
                 }
             };
             detail = detail.child(

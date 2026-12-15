@@ -19,7 +19,7 @@ impl AgentReplay {
             CacheAction::Cleared => "Cache vidé. Les sessions restent ouvertes.",
             CacheAction::Failed => "Échec du vidage. Des données peuvent rester dans le cache.",
             CacheAction::Idle => {
-                let statuses = [&self.copilot, &self.codex].map(|browser| {
+                let statuses = self.all_browsers().map(|browser| {
                     browser
                         .library
                         .as_ref()
@@ -41,10 +41,10 @@ impl AgentReplay {
 
     pub(super) fn home(&self, cx: &Context<Self>) -> Div {
         let p = Palette::current(cx);
-        let busy = self.codex.loading || self.copilot.loading;
+        let busy = self.loading();
         let refresh = p
             .button("reload-all", "Actualiser", cx, Self::reload)
-            .tooltip("Actualiser les deux bibliothèques (Ctrl+R)")
+            .tooltip("Actualiser les quatre bibliothèques (Ctrl+R)")
             .loading(busy)
             .disabled(busy || self.cache_action.busy());
         let content = div()
@@ -52,11 +52,11 @@ impl AgentReplay {
             .w_full()
             .mx_auto()
             .px_10()
-            .py_10()
+            .py_4()
             .child(
                 row()
                     .justify_between()
-                    .mb_6()
+                    .mb_3()
                     .child(
                         div()
                             .text_2xl()
@@ -77,8 +77,11 @@ impl AgentReplay {
                     .child(p.note("Session").flex_1())
                     .child(p.note("Dernière activité").w(rems(12.))),
             )
-            .child(recent(Harness::Copilot, &self.copilot, p, cx))
-            .child(recent(Harness::Codex, &self.codex, p, cx))
+            .children(
+                self.all_browsers()
+                    .into_iter()
+                    .map(|browser| recent(browser.harness, browser, p, cx)),
+            )
             .child(
                 row()
                     .justify_between()
@@ -116,7 +119,7 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
                 .child(heading(harness.label()))
                 .child(p.note(source).mt_1()),
         );
-    let mut line = row().gap_4().px_4().min_h(rems(6.25)).child(brand);
+    let mut line = row().gap_4().px_4().min_h(rems(4.)).child(brand);
     if let Some(session) = latest {
         let summary = if let Some(change) = session.changes.last() {
             change.label.clone()
@@ -175,6 +178,8 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
     let interactive = gpui_kit::base::Button::new(match harness {
         Harness::Copilot => "recent-copilot",
         Harness::Codex => "recent-codex",
+        Harness::Claude => "recent-claude",
+        Harness::Antigravity => "recent-antigravity",
     })
     .w_full()
     .accessibility_label(format!(

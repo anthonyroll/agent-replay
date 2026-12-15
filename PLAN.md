@@ -1,27 +1,30 @@
 # AgentReplay
 
-AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex, de lire leurs diffs et de comparer leurs statistiques. Deux démos illustrent trois questions indépendantes. La consigne a-t-elle été transmise au modèle ? Le changement la respecte-t-il ? Un contrôle a-t-il réussi pour ce snapshot précis ?
+AgentReplay permet de parcourir les sessions locales de Copilot CLI, de Codex, de Claude Code et d’Antigravity, de lire leurs diffs et de comparer leurs statistiques. Deux démos illustrent trois questions indépendantes. La consigne a-t-elle été transmise au modèle ? Le changement la respecte-t-il ? Un contrôle a-t-il réussi pour ce snapshot précis ?
 
 ## Reprise de session
 
+**15 décembre 2026 — [Tâche 20](docs/specs/20-claude-code-antigravity.spec.md) intégrée à `main` par la [PR #14](https://github.com/anthonyroll/agent-replay/pull/14).** Les quatre bibliothèques participent à l’accueil, à l’actualisation, à la comparaison et au vidage. Les options [`--claude` et `--antigravity`](docs/usage.md#choisir-les-journaux-à-ouvrir) limitent la lecture aux sources indiquées. La détection des installations est indépendante des journaux. Les favoris restent dans la tâche 21.
+
 **15 décembre 2026.** La migration vers GPUI Kit 1.0.0 est validée sous WSLg. La revue a couvert l’accueil, les bibliothèques, le lecteur de diff, les statistiques, les démos et l’apparence. Lancer `.\scripts\check.ps1 -E2e` pour vérifier rapidement les [parcours au clavier et à la souris](src/ui/sessions/interaction.rs) sur données fictives, sans capture. Les [contrôles Windows](scripts/check.ps1) les incluent et ajoutent les essais WSLg avec `-Ui`. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
 
-**Tâche 13 implémentée localement.** Dans **Modifications**, ouvrir **Règles** avec un document d’instructions et un [rapport JSONL facultatif](docs/usage.md#règles-et-contrôles). Les preuves restent hors du cache. [Issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
+**Tâches 13 et 13.1 — [PR #15](https://github.com/anthonyroll/agent-replay/pull/15).** Dans **Modifications**, ouvrir **Règles** avec un document d’instructions et un [rapport JSONL facultatif](docs/usage.md#règles-et-contrôles). Les preuves restent hors du cache. [Issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
 
-**Sous-tâche 13.1 implémentée localement.** Au clic sur une session, lire au plus un fichier de consignes dans son dossier de lancement. Dans [Modifications → Règles](docs/usage.md#règles-et-contrôles), les autres chemins attendent un choix explicite. La détection locale ne prouve pas la transmission. [Issue #13](https://github.com/anthonyroll/agent-replay/issues/13).
+**Détection des consignes.** Au clic sur une session Codex ou Copilot CLI, lire au plus un fichier de consignes dans son dossier de lancement. Dans [Modifications → Règles](docs/usage.md#règles-et-contrôles), les autres chemins attendent un choix explicite. La détection locale ne prouve pas la transmission. [Issue #13](https://github.com/anthonyroll/agent-replay/issues/13).
 
 **Prochaine étape.** [Tâche 14 — Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([issue #5](https://github.com/anthonyroll/agent-replay/issues/5)). Conserver la distinction entre résultats courants, historique et absence de preuve.
 
-**Suite du plan.** Il reste neuf tâches à réaliser, dont quatre dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Suite du plan.** Il reste huit tâches à réaliser, dont quatre dans l’ordre validé. Les tâches 18, 19, 21 et 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 15 décembre 2026
 
-**9 lots livrés**
+**10 lots livrés**
 
 - [x] **V0** — Application native Rust et GPUI sous WSLg, deux démos et quatre snapshots avec contrôles simulés.
 - [x] **Copilot CLI** — Lecture locale des journaux `events.jsonl` et des exports OpenTelemetry, rapprochement des sources, contexte et modifications.
 - [x] **Codex Desktop et CLI** — Bibliothèque commune, origine du fil et navigation dans les sous-agents depuis leur conversation parente.
-- [x] **Accueil et navigation** — Dernière session de chaque groupe selon son activité, actualisation des deux bibliothèques et icônes des harness.
+- [x] **Claude Code et Antigravity** — Journaux JSONL, éditions confirmées, sous-agents et statistiques par fil.
+- [x] **Accueil et navigation** — Dernière session de chaque groupe selon son activité, actualisation des quatre bibliothèques et icônes des harness.
 - [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
 - [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
@@ -30,7 +33,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**9 [tâches à faire](#tâches-à-faire)**
+**8 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
@@ -38,7 +41,7 @@ La vérification couvre le formatage, la compilation, les tests Rust, les parcou
 | [Autres tâches](#autres-tâches-déjà-prévues) | 1 | Comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
 | [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
-| [Harness et configuration](#harness-et-configuration) | 3 | Ajouter Claude Code et Antigravity, configurer les favoris au premier lancement et regrouper les réglages. |
+| [Harness et configuration](#harness-et-configuration) | 2 | Configurer les favoris au premier lancement et regrouper les réglages. |
 
 ### Ordre validé
 
@@ -67,6 +70,12 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 ## Journal de travail
 
+### 15 décembre 2026 — Intégration de la tâche 20 dans la PR #15
+
+Après la vérification déléguée des imports, l’agent principal a intégré `main` (`419deb4`) en conservant la détection des installations et celle des consignes. Un nouveau parcours GPUI a reproduit une erreur d’attribution quand deux bibliothèques partagent les mêmes identifiants de fil et d’édition. La revue distingue désormais les preuves de Claude Code et d’Antigravity de celles de Codex. Pour ces deux nouvelles bibliothèques, le choix du fichier de consignes reste manuel.
+
+**Vérifications.** Le formatage, la compilation, les 132 tests dont 20 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi sur données fictives. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
 ### 15 décembre 2026 — Sous-tâche 13.1, détection des consignes
 
 Les deux lectures déléguées ont identifié les points d’ouverture du détail et l’absence de dossier de lancement dans l’index. L’agent principal a intégré la détection et les tests de la [sous-issue #13](https://github.com/anthonyroll/agent-replay/issues/13), rattachée à l’[issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
@@ -86,6 +95,12 @@ Les deux lectures déléguées ont identifié les points d’ouverture du détai
 **Après revue.** Le formulaire **Proposer…** permet de choisir la méthode et de préciser le contrôle sans rédiger de rapport. La saisie et le JSONL partagent les mêmes validations. Le lecteur rapproche les règles au même endroit et décode chaque ligne du rapport séparément. Un octet invalide ne masque plus les autres résultats.
 
 **Vérifications.** Sur une copie limitée à la tâche 13, le formatage, la compilation, les 118 tests dont 13 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi. Les avertissements Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture. La prochaine étape est la tâche 14.
+
+### 15 décembre 2026 — Import de Claude Code et d’Antigravity
+
+Les quatre onglets conservent leur nom accessible. Un logo grisé permet de consulter des journaux sans installation détectée. Les tests sur données fictives couvrent la navigation au clavier et à la souris à 820 × 480, l’ouverture des diffs, les copies, le périmètre d’import et la restauration sans relecture des journaux. Les [limites des formats](docs/usage.md#claude-code-et-antigravity) sont documentées.
+
+Après revue, le contrôle Windows avec `-Ui` sur la tâche isolée valide le formatage, la compilation, Clippy, 121 tests et deux essais WSLg. Sur ces quatre bibliothèques fictives, **Actualiser** a relu zéro octet. La revue a notamment couvert les compteurs de cache de Claude Code et la copie d’un transcript Antigravity hors de son dossier de conversation.
 
 ### 15 décembre 2026 — Tâche 12, actualisation des sessions
 
@@ -239,7 +254,7 @@ Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](doc
 
 ### Harness et configuration
 
-- [ ] [20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md) ([#9](https://github.com/anthonyroll/agent-replay/issues/9))
+- [x] [20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md) ([#9](https://github.com/anthonyroll/agent-replay/issues/9))
 - [ ] [21. Configurer AgentReplay au premier lancement et détecter les harness installés](docs/specs/21-premier-lancement.spec.md) ([#10](https://github.com/anthonyroll/agent-replay/issues/10))
 - [ ] [22. Regrouper les réglages de l’application dans un onglet Paramètres](docs/specs/22-parametres.spec.md) ([#11](https://github.com/anthonyroll/agent-replay/issues/11))
 

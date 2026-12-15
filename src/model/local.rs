@@ -300,12 +300,16 @@ impl Observation {
 }
 
 pub(crate) fn source(harness: Harness, session: &Session) -> &'static str {
-    match (harness, session.origin) {
-        (Harness::Copilot, _) => "copilot",
-        (_, Origin::Desktop) => "codex_desktop",
-        (_, Origin::Cli) => "codex_cli",
-        (_, Origin::Agent) => "codex_agent",
-        _ => "codex",
+    match harness {
+        Harness::Copilot => "copilot",
+        Harness::Claude => "claude",
+        Harness::Antigravity => "antigravity",
+        Harness::Codex => match session.origin {
+            Origin::Desktop => "codex_desktop",
+            Origin::Cli => "codex_cli",
+            Origin::Agent => "codex_agent",
+            _ => "codex",
+        },
     }
 }
 

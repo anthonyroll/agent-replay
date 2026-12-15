@@ -30,6 +30,7 @@ const LABELS: [&str; 10] = [
 pub(super) struct Key {
     harness: Harness,
     origin: Origin,
+    source: String,
     id: String,
     parent: Option<String>,
 }
@@ -54,6 +55,7 @@ impl Column<'_> {
         Key {
             harness: self.harness,
             origin: self.session.origin,
+            source: self.session.source().into(),
             id: self.session.id.clone(),
             parent: self.session.parent_id.clone(),
         }
@@ -62,6 +64,7 @@ impl Column<'_> {
     fn matches(self, key: &Key) -> bool {
         self.harness == key.harness
             && self.session.origin == key.origin
+            && self.session.source() == key.source
             && self.session.id == key.id
             && self.session.parent_id == key.parent
     }
@@ -100,46 +103,68 @@ fn columns(browser: &Browser) -> impl Iterator<Item = Column<'_>> {
         })
 }
 
-// Les deux sélecteurs peuvent pointer vers la bibliothèque qui vient de changer.
-pub(super) fn refresh(browser: &mut Browser, other: &mut Browser, library: Library) {
-    let highlighted = |a: &Browser, b: &Browser| {
-        if a.comparison.choosing {
-            candidate(a, b, a.cursor).map(Column::key)
-        } else {
-            None
-        }
-    };
-    let here = highlighted(browser, other);
-    let there = highlighted(other, browser);
-    browser.replace_library(library);
-    reconcile(browser, other, here);
-    reconcile(other, browser, there);
-}
-
-fn reconcile(browser: &mut Browser, other: &Browser, highlighted: Option<Key>) {
-    let mut comparison = std::mem::take(&mut browser.comparison);
-    let all = || columns(browser).chain(columns(other));
-    comparison
-        .selected
-        .retain(|key| all().any(|col| col.matches(key)));
-    comparison.offset = comparison
-        .offset
-        .min(comparison.selected.len().saturating_sub(1));
-    if comparison.choosing {
-        let count = (browser.threads.len() + other.threads.len()).saturating_sub(1);
-        browser.cursor = highlighted
+// Les sélecteurs peuvent référencer toute bibliothèque qui vient de changer.
+pub(super) fn refresh(mut browsers: [&mut Browser; 4], harness: Harness, library: Library) {
+    let shared = browsers.each_ref().map(|b| &**b);
+    let highlighted = shared.map(|browser| {
+        browser
+            .comparison
+            .choosing
+            .then(|| {
+                candidate(
+                    browser,
+                    AgentReplay::browsers_for(shared, browser.harness).1,
+                    browser.cursor,
+                )
+                .map(Column::key)
+            })
+            .flatten()
+    });
+    let changed = browsers.iter_mut().find(|b| b.harness == harness).unwrap();
+    changed.replace_library(library);
+    let mut comparisons = browsers
+        .each_mut()
+        .map(|b| std::mem::take(&mut b.comparison));
+    let shared = browsers.each_ref().map(|b| &**b);
+    let changed = *shared.iter().find(|b| b.harness == harness).unwrap();
+    for comparison in &mut comparisons {
+        comparison
+            .selected
+            .retain(|key| key.harness != harness || columns(changed).any(|col| col.matches(key)));
+        comparison.offset = comparison
+            .offset
+            .min(comparison.selected.len().saturating_sub(1));
+    }
+    let cursors = std::array::from_fn::<_, 4, _>(|i| {
+        let browser = shared[i];
+        let (_, others) = AgentReplay::browsers_for(shared, browser.harness);
+        let count = candidate_count(browser, others);
+        let cursor = highlighted[i]
+            .as_ref()
             .and_then(|key| {
                 (0..count)
-                    .find(|&ix| candidate(browser, other, ix).is_some_and(|col| col.matches(&key)))
+                    .find(|&ix| candidate(browser, others, ix).is_some_and(|col| col.matches(key)))
             })
             .unwrap_or(0);
-        if count > 0 {
-            browser
-                .detail_scroll
-                .scroll_to_item(browser.cursor, ScrollStrategy::Nearest);
+        (count, cursor)
+    });
+    for (i, (browser, comparison)) in browsers.into_iter().zip(comparisons).enumerate() {
+        browser.comparison = comparison;
+        if browser.comparison.choosing {
+            let (count, cursor) = cursors[i];
+            browser.cursor = cursor;
+            if count > 0 {
+                browser
+                    .detail_scroll
+                    .scroll_to_item(cursor, ScrollStrategy::Nearest);
+            }
         }
     }
-    browser.comparison = comparison;
+}
+
+pub(super) fn candidate_count(browser: &Browser, others: [&Browser; 3]) -> usize {
+    (browser.threads.len() + others.iter().map(|b| b.threads.len()).sum::<usize>())
+        .saturating_sub(1)
 }
 
 fn picker_button(label: &'static str, view: &AgentReplay, cx: &Context<AgentReplay>) -> Button {
@@ -151,7 +176,7 @@ fn picker_button(label: &'static str, view: &AgentReplay, cx: &Context<AgentRepl
         .on_click(cx.listener(|view, _, window, cx| {
             let (browser, other) = view.browsers();
             let choosing = !browser.comparison.choosing;
-            let has_candidates = browser.threads.len() + other.threads.len() > 1;
+            let has_candidates = candidate_count(browser, other) > 0;
             let browser = view.current_browser();
             browser.reset_cursor();
             browser.comparison.show_picker(choosing);
@@ -210,7 +235,7 @@ impl Comparison {
         };
         let candidates = || {
             columns(browser)
-                .chain(columns(other))
+                .chain(other.into_iter().flat_map(columns))
                 .filter(|col| !std::ptr::eq(col.session, session))
         };
         if self.selected.is_empty() {
@@ -297,7 +322,7 @@ impl Comparison {
         p: Palette,
     ) -> Div {
         let (browser, other) = view.browsers();
-        let count = (browser.threads.len() + other.threads.len()).saturating_sub(1);
+        let count = candidate_count(browser, other);
         let reference = Column {
             harness: browser.harness,
             session,
@@ -344,7 +369,7 @@ impl Comparison {
 // de ne parcourir que les lignes demandées, même en fin de bibliothèque.
 pub(super) fn candidate<'a>(
     browser: &'a Browser,
-    other: &'a Browser,
+    others: [&'a Browser; 3],
     ix: usize,
 ) -> Option<Column<'a>> {
     let reference = browser
@@ -352,11 +377,15 @@ pub(super) fn candidate<'a>(
         .binary_search(&(browser.session, browser.agent))
         .ok()?;
     let ix = ix + usize::from(ix >= reference);
-    let (owner, ix) = if ix < browser.threads.len() {
-        (browser, ix)
-    } else {
-        (other, ix - browser.threads.len())
-    };
+    let mut ix = ix;
+    let mut owner = browser;
+    for next in others {
+        if ix < owner.threads.len() {
+            break;
+        }
+        ix -= owner.threads.len();
+        owner = next;
+    }
     let (session, agent) = *owner.threads.get(ix)?;
     let root = owner.library.as_ref()?.sessions.get(session)?;
     let session = match agent {
@@ -469,6 +498,13 @@ fn comparable(a: Column<'_>, b: Column<'_>, index: usize) -> bool {
         return false;
     }
     // Les tours d’assistant, invocations OTel et tours Codex n’ont pas la même unité.
+    if a.harness != b.harness
+        && (matches!(a.harness, Harness::Claude | Harness::Antigravity)
+            || matches!(b.harness, Harness::Claude | Harness::Antigravity))
+        && matches!(index, 1..=3)
+    {
+        return false;
+    }
     index != 1 || (a.harness == b.harness && a.session.native == b.session.native)
 }
 
@@ -614,6 +650,17 @@ mod tests {
         assert!(!comparable(reference, child, 2));
         assert!(!comparable(reference, other, 1));
         assert!(comparable(reference, other, 2));
+        for harness in [Harness::Claude, Harness::Antigravity] {
+            let imported = Column {
+                harness,
+                session: reference.session,
+            };
+            for index in 1..=3 {
+                assert!(!comparable(reference, imported, index));
+            }
+            assert!(reference.key() != imported.key());
+            assert!(comparable(reference, imported, 4));
+        }
         let values = reference.session.stats.measures();
         let child_key = child.key();
         drop(candidates);
@@ -622,8 +669,14 @@ mod tests {
         a.comparison.toggle(other.key());
         let mut fresh = sources.load(Harness::Codex);
         fresh.sessions.reverse();
-        refresh(&mut a, &mut b, fresh);
-        assert!(candidate(&a, &b, a.cursor).unwrap().matches(&child_key));
+        let mut c = Browser::new(Harness::Claude);
+        let mut d = Browser::new(Harness::Antigravity);
+        refresh([&mut b, &mut a, &mut c, &mut d], Harness::Codex, fresh);
+        assert!(
+            candidate(&a, [&b, &c, &d], a.cursor)
+                .unwrap()
+                .matches(&child_key)
+        );
         assert_eq!(a.comparison.selected.len(), 2);
         assert_eq!(a.section, 2);
         assert_eq!(
@@ -634,11 +687,14 @@ mod tests {
         );
         a.cursor = a.threads.len() - 1;
         assert_eq!(
-            candidate(&a, &b, a.cursor).unwrap().harness,
+            candidate(&a, [&b, &c, &d], a.cursor).unwrap().harness,
             Harness::Copilot
         );
-        refresh(&mut b, &mut a, Library::default());
-        assert_eq!(a.cursor, 0);
+        refresh(
+            [&mut b, &mut a, &mut c, &mut d],
+            Harness::Copilot,
+            Library::default(),
+        );
         assert_eq!(a.comparison.selected.len(), 1);
         let remaining = a.comparison.selected[0].clone();
         a.comparison.toggle(remaining);

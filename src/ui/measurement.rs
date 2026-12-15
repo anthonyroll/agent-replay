@@ -64,8 +64,7 @@ pub(super) fn importing() {
 }
 
 pub(super) fn loaded(view: &AgentReplay) {
-    if !view.copilot.loading
-        && !view.codex.loading
+    if !view.loading()
         && let Some(mut sample) = CURRENT.take()
     {
         sample.imported = Some(sample.import_start.elapsed());
@@ -74,7 +73,7 @@ pub(super) fn loaded(view: &AgentReplay) {
 }
 
 pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<AgentReplay>) {
-    if view.copilot.loading || view.codex.loading || view.cache_action.busy() {
+    if view.loading() || view.cache_action.busy() {
         return;
     }
     let Some(sample) = CURRENT.take() else { return };
@@ -92,7 +91,7 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
         }
         return;
     }
-    for browser in [&view.copilot, &view.codex] {
+    for browser in view.all_browsers() {
         let library = browser.library.as_ref().unwrap();
         assert!(library.warnings.is_empty() && library.latest_index().is_some());
     }
@@ -121,7 +120,10 @@ fn advance(phase: &str, view: &mut AgentReplay, cx: &mut Context<AgentReplay>) {
         }
         "Avant vidage" => {
             // Imposer une reconstruction pendant l’actualisation.
-            assert_eq!(std::fs::read_dir(test_cache()).unwrap().count(), 2);
+            assert_eq!(
+                std::fs::read_dir(test_cache()).unwrap().count(),
+                Harness::ALL.len()
+            );
             view.sources.clear_cache().unwrap();
             start("Vidage");
             view.reload(cx);
@@ -152,6 +154,10 @@ fn fixtures() -> Sources {
             "tests/fixtures/codex",
             "--codex",
             "tests/fixtures/codex/exec.jsonl",
+            "--claude",
+            "tests/fixtures/claude",
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
         ]
         .into_iter()
         .map(String::from),

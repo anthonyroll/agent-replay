@@ -83,7 +83,7 @@ pub(in crate::imports) fn file_change(changes: &Value) -> Option<Change> {
     files.finish()
 }
 
-fn update(old: &str, new: &str, diff: &str) -> Option<String> {
+pub(in crate::imports) fn update(old: &str, new: &str, diff: &str) -> Option<String> {
     let lines: Vec<_> = diff.lines().collect();
     let start = lines.iter().position(|line| line.starts_with("@@ "))?;
     let end = hunks_end(&lines, start)?;

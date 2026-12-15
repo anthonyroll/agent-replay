@@ -1,0 +1,2 @@
+{"type":"assistant","isSidechain":true,"agentId":"aux","sessionId":"shared","timestamp":"2026-12-10T12:05:00Z","message":{"id":"m1","model":"claude-aux","usage":{"input_tokens":8,"output_tokens":2},"content":[{"type":"tool_use","id":"edit-1","name":"Write","input":{"file_path":"src/test.rs","content":"FICHIER_PRIVE"}}]}}
+{"type":"user","isSidechain":true,"agentId":"aux","sessionId":"shared","timestamp":"2026-12-10T12:05:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"edit-1","is_error":false,"content":"SORTIE_PRIVEE"}]}}

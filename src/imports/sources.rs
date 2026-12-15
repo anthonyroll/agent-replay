@@ -1,5 +1,5 @@
 use super::{
-    Harness, Library, Session, codex, copilot,
+    Harness, Library, Session, antigravity, claude, codex, copilot,
     edition::Record,
     index::{self, Kind, Source},
     otel,
@@ -12,13 +12,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-pub const USAGE: &str = "agent-replay [--copilot JOURNAL_OU_DOSSIER]... [--otel EXPORT.jsonl]... [--codex JOURNAL_OU_DOSSIER]...";
+pub const USAGE: &str = "agent-replay [--copilot JOURNAL_OU_DOSSIER]... [--otel EXPORT.jsonl]... [--codex JOURNAL_OU_DOSSIER]... [--claude JOURNAL_OU_DOSSIER]... [--antigravity JOURNAL_OU_DOSSIER]...";
 
 #[derive(Clone, Default)]
 pub struct Sources {
     journals: Vec<PathBuf>,
     exports: Vec<PathBuf>,
     codex: Vec<PathBuf>,
+    claude: Vec<PathBuf>,
+    antigravity: Vec<PathBuf>,
     #[cfg(test)]
     pub(crate) test_cache: Option<PathBuf>,
 }
@@ -31,6 +33,8 @@ impl Sources {
                 "--copilot" => &mut sources.journals,
                 "--otel" => &mut sources.exports,
                 "--codex" => &mut sources.codex,
+                "--claude" => &mut sources.claude,
+                "--antigravity" => &mut sources.antigravity,
                 _ => return Err(format!("Option inconnue. {USAGE}")),
             };
             let path = args
@@ -47,6 +51,10 @@ impl Sources {
             Some(Harness::Codex)
         } else if !self.journals.is_empty() || !self.exports.is_empty() {
             Some(Harness::Copilot)
+        } else if !self.claude.is_empty() {
+            Some(Harness::Claude)
+        } else if !self.antigravity.is_empty() {
+            Some(Harness::Antigravity)
         } else {
             None
         }
@@ -73,7 +81,11 @@ impl Sources {
     // L'autorisation vient des dossiers choisis au lancement ou du profil
     // qui contient réellement le journal. Le journal ne peut pas la définir.
     pub(super) fn instruction_roots(&self, journal: &Source) -> Option<(PathBuf, Option<PathBuf>)> {
-        let codex = journal.kind == Kind::Codex;
+        let codex = match journal.kind {
+            Kind::Codex => true,
+            Kind::Copilot => false,
+            Kind::Claude | Kind::Antigravity | Kind::Export => return None,
+        };
         if self.initial().is_some() {
             let inputs = if codex { &self.codex } else { &self.journals };
             let dir = inputs
@@ -113,7 +125,12 @@ impl Sources {
     }
 
     fn inputs(&self) -> impl Iterator<Item = &PathBuf> + Clone {
-        self.journals.iter().chain(&self.exports).chain(&self.codex)
+        self.journals
+            .iter()
+            .chain(&self.exports)
+            .chain(&self.codex)
+            .chain(&self.claude)
+            .chain(&self.antigravity)
     }
 
     pub(crate) fn clear_cache(&self) -> io::Result<()> {
@@ -152,12 +169,33 @@ impl Sources {
             match harness {
                 Harness::Copilot => self.discover(),
                 Harness::Codex => self.codex = codex::discover(),
+                Harness::Claude => {
+                    self.claude = profiles()
+                        .map(|p| p.join(".claude/projects"))
+                        .filter(|p| p.is_dir())
+                        .collect()
+                }
+                Harness::Antigravity => {
+                    self.antigravity = profiles()
+                        .flat_map(|p| antigravity::roots(&p.join(".gemini")))
+                        .filter(|p| p.is_dir())
+                        .collect()
+                }
             }
         }
-        if harness == Harness::Codex {
-            let files = codex::files(self.codex, &mut warnings)
+        let journals = match harness {
+            Harness::Codex => Some((Kind::Codex, codex::files(self.codex, &mut warnings))),
+            Harness::Claude => Some((Kind::Claude, claude::files(self.claude, &mut warnings))),
+            Harness::Antigravity => Some((
+                Kind::Antigravity,
+                antigravity::files(self.antigravity, &mut warnings),
+            )),
+            Harness::Copilot => None,
+        };
+        if let Some((kind, paths)) = journals {
+            let files = paths
                 .into_iter()
-                .map(|path| Source::new(path, Kind::Codex))
+                .map(|path| Source::new(path, kind))
                 .collect();
             return index::open(cache, harness, files, warnings);
         }
@@ -175,6 +213,16 @@ impl Sources {
         );
         index::open(cache, harness, files, warnings)
     }
+}
+
+pub(super) fn profiles() -> impl Iterator<Item = PathBuf> {
+    let home = env::var_os("HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute());
+    let windows = env::current_dir()
+        .ok()
+        .and_then(|cwd| windows_profile(&cwd).map(Path::to_owned));
+    home.into_iter().chain(windows)
 }
 
 fn discovered_export() -> Option<PathBuf> {
@@ -205,6 +253,8 @@ impl Contribution {
         let warnings = &mut part.warnings;
         let journal = match first.kind {
             Kind::Codex => codex::read(&first.path, warnings),
+            Kind::Claude => claude::read(&first.path, warnings),
+            Kind::Antigravity => antigravity::read(&first.path, warnings),
             Kind::Copilot => read_copilot(&first.path, warnings),
             Kind::Export => {
                 part.read_exports();
@@ -217,7 +267,7 @@ impl Contribution {
                     session.mark_incomplete();
                 }
                 session.prepare();
-                if first.kind == Kind::Codex {
+                if first.kind != Kind::Copilot {
                     // Aucun export à rapprocher. Ne pas indexer les appels individuels.
                     session.stats.finish_calls();
                 }

@@ -74,8 +74,8 @@ impl Threads {
                 window.focus(&view.back_focus, cx);
             }
             Self::Candidates => {
-                let (browser, other) = view.browsers();
-                let Some(key) = statistics::candidate(browser, other, ix).map(|col| col.key())
+                let (browser, others) = view.browsers();
+                let Some(key) = statistics::candidate(browser, others, ix).map(|col| col.key())
                 else {
                     return;
                 };
@@ -151,7 +151,7 @@ impl Threads {
             format!("rows-{:?}-{}", browser.harness, self.id()),
             count,
             cx.processor(move |view, range: Range<usize>, window, cx| {
-                let (browser, other) = view.browsers();
+                let (browser, others) = view.browsers();
                 let cursor = self.cursor(browser).min(count.saturating_sub(1));
                 let focused = self.focus(view).is_focused(window);
                 range
@@ -182,7 +182,7 @@ impl Threads {
                                 (browser.harness, s, name, super::agent_row(s, p), false)
                             }
                             Self::Candidates => {
-                                let col = statistics::candidate(browser, other, ix)?;
+                                let col = statistics::candidate(browser, others, ix)?;
                                 col.presentation(&browser.comparison, p)
                             }
                         };

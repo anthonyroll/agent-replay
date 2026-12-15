@@ -6,6 +6,133 @@ use gpui_kit::{
     test::{TestEventExt, TestQueryExt, TestWindowExt},
 };
 
+#[gpui_kit::test]
+async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
+    let sources = Sources::parse(
+        ["--claude", "tests/fixtures/claude"]
+            .into_iter()
+            .map(String::from),
+    )
+    .unwrap();
+    let harness = sources.initial().unwrap();
+    assert_eq!(harness.label(), "Claude Code");
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.browser(harness).replace_library(sources.load(harness))
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        open_recent(window, cx, "recent-claude", "Claude Code");
+        click_label(window, "Sous-agents (1)", cx);
+        assert_eq!(
+            window
+                .within("agent-list")
+                .find_all_by_role(Role::ListBoxOption)
+                .len(),
+            1
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn harness_tabs_keep_their_name_and_keyboard_path_without_installations(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        for installed in [
+            vec![],
+            vec![Harness::Codex, Harness::Claude],
+            Harness::ALL.to_vec(),
+        ] {
+            view.update(cx, |view, cx| {
+                view.installed.clone_from(&installed);
+                cx.notify();
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            for harness in Harness::ALL {
+                let tab = window.find_by_label(harness.label());
+                assert!(tab.visible());
+                let width = tab.bounds().size.width;
+                assert_eq!(
+                    width > px(48.),
+                    installed.contains(&harness),
+                    "{}",
+                    harness.label()
+                );
+                assert!(tab.bounds().right() <= window.find("appearance").bounds().left());
+                click_label(window, harness.label(), cx);
+                let selected = window.find_by_label(harness.label());
+                assert_eq!(selected.selected(), Some(true));
+                assert_eq!(
+                    selected.bounds().size.width > px(48.),
+                    installed.contains(&harness)
+                );
+            }
+            click_label(window, "Accueil", cx);
+            for harness in Harness::ALL {
+                window.press("right", cx);
+                window.press("enter", cx);
+                assert_eq!(window.find_by_label(harness.label()).selected(), Some(true));
+            }
+        }
+    })
+    .unwrap();
+}
+
+fn load_claude_and_antigravity(view: &Entity<AgentReplay>, cx: &mut App) {
+    let sources = Sources::parse(
+        [
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
+            "--claude",
+            "tests/fixtures/claude",
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    view.update(cx, |view, _| {
+        for harness in [Harness::Claude, Harness::Antigravity] {
+            view.browser(harness)
+                .replace_library(sources.clone().load(harness));
+        }
+        view.sources = sources;
+    });
+}
+
+#[gpui_kit::test]
+async fn compare_claude_and_antigravity_with_the_same_id(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        load_claude_and_antigravity(&view, cx);
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-antigravity", "Antigravity");
+        assert_eq!(
+            window.find("diff-status").label(),
+            Some("Aucun diff lisible pour cette édition.")
+        );
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.press("end", cx);
+        window.press("up", cx);
+        window.press("space", cx);
+        let rows = window
+            .within("comparison-list")
+            .find_all_by_role(Role::ListBoxOption);
+        assert!(
+            rows.iter().any(|r| r.selected() == Some(true)
+                && r.label().unwrap().contains("Claude Code · shared"))
+        );
+        window.press("escape", cx);
+        assert!(window.find("compare-clear").visible());
+    })
+    .unwrap();
+}
+
 // Ne jamais lancer la découverte ou écrire dans le cache de l'utilisateur.
 fn fixture(
     window: &mut Window,
@@ -195,6 +322,10 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
 fn open_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
     window.render_frame(cx);
     open_recent(window, cx, "recent-copilot", "Copilot CLI");
+    load_review(window, cx, report);
+}
+
+fn load_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
     window.click("review", cx);
     window.click("rules-path", cx);
     window.input("tests/fixtures/review/AGENTS.md", cx);
@@ -203,6 +334,46 @@ fn open_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
         window.input(path, cx);
     }
     window.click("review-load", cx);
+}
+
+#[gpui_kit::test]
+async fn review_separates_harnesses_with_matching_thread_and_edit_ids(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let report = dir.0.join("rapport.jsonl");
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update(|cx| load_claude_and_antigravity(&view, cx));
+    for (harness, recent, source, edit) in [
+        (Harness::Claude, "recent-claude", "claude", "edit-1"),
+        (
+            Harness::Antigravity,
+            "recent-antigravity",
+            "antigravity",
+            "1-0",
+        ),
+    ] {
+        let observation = |origin: &str, status: &str| {
+            serde_json::json!({
+                "line": 3, "rule": "Le cœur métier ne doit pas dépendre de l’infrastructure.",
+                "source": origin, "thread": "shared", "edit": edit, "snapshot": "v1",
+                "proof": {"kind": "check", "id": "test", "status": status}
+            })
+        };
+        let codex = observation("codex", "passed");
+        let current = observation(source, "failed");
+        std::fs::write(&report, format!("{codex}\n{current}\n")).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            open_recent(window, cx, recent, harness.label());
+            load_review(window, cx, report.to_str());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("current-checks").label(), Some("test · Échoué"));
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]
