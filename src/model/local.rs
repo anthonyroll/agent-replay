@@ -1,16 +1,16 @@
-//! Documents explicitement choisis pour la revue. Aucun lien avec l’index.
+//! Documents de la revue locale. Aucun lien avec l’index.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use serde::Deserialize;
 
 use super::{CheckStatus, Compliance};
-use crate::imports::{Harness, Origin, Session};
+use crate::imports::{Harness, InstructionFile, Origin, Session};
 
 pub(crate) struct Rule {
     pub line: usize,
@@ -93,34 +93,60 @@ impl Proposal {
 
 pub(crate) struct RuleBook {
     pub source: String,
+    pub path: PathBuf,
     pub rules: Vec<Rule>,
     pub warning: Option<&'static str>,
     observations: Vec<Observation>,
 }
 
 fn read(path: &Path) -> Option<Vec<u8>> {
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    read_file(fs::File::open(path).ok()?)
+}
+
+fn read_file(file: fs::File) -> Option<Vec<u8>> {
     const LIMIT: u64 = 1024 * 1024;
-    let meta = fs::metadata(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > LIMIT {
         return None;
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .ok()?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= LIMIT).then_some(bytes)
 }
 
 impl RuleBook {
+    pub fn name(&self) -> &str {
+        self.path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+    }
+
     pub fn open(path: &Path, report: Option<&Path>) -> Result<Self, &'static str> {
-        if path.file_name().is_none_or(|name| name != "AGENTS.md") {
-            return Err("Indiquez le chemin du fichier AGENTS.md.");
+        if !matches!(
+            path.file_name().and_then(|s| s.to_str()),
+            Some("AGENTS.md" | "CLAUDE.md")
+        ) {
+            return Err("Indiquez le chemin du fichier AGENTS.md ou CLAUDE.md.");
         }
-        let document = read(path)
+        Self::parse(path, read(path), report)
+    }
+
+    pub fn detected(file: &InstructionFile, report: Option<&Path>) -> Result<Self, &'static str> {
+        Self::parse(&file.path, file.open().and_then(read_file), report)
+    }
+
+    fn parse(
+        path: &Path,
+        bytes: Option<Vec<u8>>,
+        report: Option<&Path>,
+    ) -> Result<Self, &'static str> {
+        let document = bytes
             .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or("AGENTS.md illisible. Vérifiez le chemin, l’UTF-8 et la limite de 1 Mio.")?;
+            .ok_or("Consignes illisibles. Vérifiez le chemin, l’UTF-8 et la limite de 1 Mio.")?;
         let rules: Vec<_> = document
             .trim_start_matches('\u{feff}')
             .lines()
@@ -147,6 +173,7 @@ impl RuleBook {
         }
         let mut book = Self {
             source: path.display().to_string(),
+            path: path.to_owned(),
             rules,
             warning: None,
             observations: Vec::new(),

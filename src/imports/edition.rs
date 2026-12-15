@@ -56,6 +56,7 @@ impl Change {
 impl Session {
     // L'ordre de découverte peut changer sans que l'édition ait changé.
     pub(super) fn locate_in(&mut self, file: usize) {
+        self.journal = self.native.then_some(file);
         for change in &mut self.changes {
             if let Some(record) = &mut change.record {
                 record.file = file;

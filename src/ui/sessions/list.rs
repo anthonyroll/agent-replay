@@ -207,8 +207,13 @@ impl Threads {
                             .when(!selected, |b| b.hover(|s| s.bg(p.hover)))
                             .active(|s| s.bg(p.selected))
                             .child(content.w_full().line_height(rems(1.25)))
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                self.activate(ix, view, window, cx)
+                            .on_click(cx.listener(move |view, event, window, cx| {
+                                self.activate(ix, view, window, cx);
+                                if self == Self::Sessions
+                                    && matches!(event, gpui_kit::ClickEvent::Mouse(_))
+                                {
+                                    view.review.detect(&view.sources, cx);
+                                }
                             }));
                         Some(div().px_2().py_0p5().child(button))
                     })

@@ -388,6 +388,14 @@ async fn review_keeps_independent_proofs_and_flags_conflicts(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut TestAppContext) {
+    let reopen = |window: &mut Window, cx: &mut App| {
+        assert!(window.try_find("current-checks").is_none());
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/ambiguous.jsonl", cx);
+        window.click("review-load", cx);
+    };
     let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
         open_review(window, cx, Some("tests/fixtures/review/ambiguous.jsonl"));
@@ -407,6 +415,12 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         assert!(window.try_find("binding-warning").is_some());
         open_recent(window, cx, "recent-codex", "Codex");
         window.click("review", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("Aucun résultat")
@@ -414,6 +428,12 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         click_label(window, "Sous-agents (2)", cx);
         click_label(window, "Ouvrir le sous-agent Calcul · demo-calcul", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert!(window.try_find("binding-warning").is_some());
         assert_eq!(
             window.find("current-checks").label(),
@@ -422,12 +442,24 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         window.click("agents-back", cx);
         click_label(window, "Ouvrir le sous-agent Tests · demo-tests", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("imports · Réussi")
         );
         window.click("agents-back", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("Aucun résultat")
@@ -529,6 +561,380 @@ async fn unreadable_report_keeps_the_last_review_outside_the_session_cache(
 }
 
 const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
+
+fn unread(path: &std::path::Path, body: &str) {
+    use std::{fs, time::SystemTime};
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+    let times = fs::FileTimes::new().set_accessed(SystemTime::UNIX_EPOCH);
+    fs::File::open(path).unwrap().set_times(times).unwrap();
+}
+
+fn was_read(path: &std::path::Path) -> bool {
+    path.metadata().unwrap().accessed().unwrap() > std::time::SystemTime::UNIX_EPOCH
+}
+
+#[gpui_kit::test]
+async fn only_the_clicked_session_reads_one_local_document(cx: &mut TestAppContext) {
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let profile = dir.0.join(".codex");
+    let cwd = dir.0.join("projet/src");
+    let local = cwd.join("AGENTS.md");
+    let global = profile.join("AGENTS.md");
+    let parent = dir.0.join("projet/AGENTS.md");
+    let other = dir.0.join("autre/AGENTS.md");
+    let referenced = cwd.join("regles.md");
+    let linked = cwd.join("suite.md");
+    fs::create_dir_all(profile.join("sessions")).unwrap();
+    fs::create_dir_all(dir.0.join("projet/.git")).unwrap();
+    unread(
+        &local,
+        "- Règle privée\n@AGENTS.md\n@regles.md\n[Suite](suite.md)",
+    );
+    unread(&global, "- Règle privée");
+    unread(&parent, "- Règle parente");
+    unread(&other, "- Autre projet");
+    unread(&referenced, "@AGENTS.md");
+    unread(&linked, "- Ne pas lire");
+    let journal = |path: &std::path::Path| {
+        CLI.replace(
+            r#""source":"cli""#,
+            &format!(r#""source":"cli","cwd":"{}""#, path.display()),
+        )
+    };
+    fs::write(profile.join("sessions/rollout-a.jsonl"), journal(&cwd)).unwrap();
+    fs::write(
+        profile.join("sessions/rollout-b.jsonl"),
+        journal(other.parent().unwrap())
+            .replace("demo-terminal", "autre-fil")
+            .replace("09:15", "08:15"),
+    )
+    .unwrap();
+    let cache = dir.0.join("cache");
+    let mut sources =
+        Sources::parse(["--codex".into(), profile.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(cache.clone());
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.sources = sources;
+            view.codex
+                .replace_library(view.sources.clone().open(Harness::Codex));
+            view.selection_changed(cx);
+            window.focus(&view.list_focus, cx);
+        });
+        window.render_frame(cx);
+        window.press("down", cx);
+        window.press("up", cx);
+        window.press("enter", cx);
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let untouched = || {
+        for path in [&global, &parent, &other, &referenced, &linked] {
+            assert!(!was_read(path), "{}", path.display());
+        }
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        for _ in 0..12 {
+            if window.find("recent-codex").focused() == Some(true) {
+                break;
+            }
+            window.press("tab", cx);
+        }
+        assert_eq!(window.find("recent-codex").focused(), Some(true));
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    untouched();
+    assert!(!was_read(&local));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-codex", "Codex");
+        window.click("review", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    untouched();
+    assert!(was_read(&local));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("rule-source")
+                .label()
+                .unwrap()
+                .contains("Détectée localement")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conformité non évaluée")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert!(
+            window
+                .find_by_label(&format!("Projet · {}", parent.display()))
+                .visible()
+        );
+        window.click("rules-path", cx);
+        window.press("shift-tab", cx);
+        assert_eq!(
+            window
+                .find_by_label(&format!("Globale · {}", global.display()))
+                .focused(),
+            Some(true)
+        );
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&global));
+    assert!(!was_read(&parent));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), global.to_str());
+        click_label(window, &format!("Projet · {}", parent.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), parent.to_str());
+        window.click("ignore-rules", cx);
+        assert!(window.try_find("rule-source").is_none());
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.press("tab", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:3"));
+        // Quitter le second fil avant le retour de la détection.
+        let rows = window.find_all_by_role(Role::ListBoxOption);
+        let second = rows
+            .iter()
+            .find(|r| r.label().unwrap().ends_with("autre-fil"))
+            .unwrap()
+            .label()
+            .unwrap()
+            .to_owned();
+        click_label(window, &second, cx);
+        window.press("up", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("rule-source").is_none());
+        assert!(window.try_find("ignore-rules").is_none());
+        // Un choix manuel fait avant le retour de la détection reste prioritaire.
+        open_recent(window, cx, "recent-codex", "Codex");
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:3"));
+    })
+    .unwrap();
+    let index = fs::read_to_string(cache.join("codex-v1.json")).unwrap();
+    assert!(!index.contains("Règle privée") && !index.contains("AGENTS.md"));
+}
+
+#[gpui_kit::test]
+async fn untrusted_session_directories_cannot_authorize_instructions(cx: &mut TestAppContext) {
+    use std::{fs, os::unix::fs::symlink};
+
+    let dir = crate::imports::Fixtures::new();
+    let home = dir.0.join("profil");
+    let profile = home.join(".codex");
+    let outside = dir.0.join("externe");
+    let forbidden = outside.join("AGENTS.md");
+    let global = profile.join("AGENTS.md");
+    unread(&forbidden, "- Privé");
+    unread(&global, "- Globale");
+    fs::create_dir_all(profile.join("sessions")).unwrap();
+    fs::create_dir_all(home.join("projet")).unwrap();
+    symlink(&outside, home.join("lien")).unwrap();
+    symlink(&forbidden, home.join("projet/AGENTS.md")).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    for path in [
+        &outside,
+        &home.join("../externe"),
+        &home.join("lien"),
+        &home.join("projet"),
+    ] {
+        fs::write(
+            profile.join("sessions/rollout-test.jsonl"),
+            CLI.replace(
+                r#""source":"cli""#,
+                &format!(r#""source":"cli","cwd":"{}""#, path.display()),
+            ),
+        )
+        .unwrap();
+        let sources =
+            Sources::parse(["--codex".into(), profile.display().to_string()].into_iter()).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.codex
+                    .replace_library(sources.clone().load(Harness::Codex));
+                view.sources = sources;
+            });
+            window.render_frame(cx);
+            open_recent(window, cx, "recent-codex", "Codex");
+            if window.find("review").label() == Some("Règles") {
+                window.click("review", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!was_read(&forbidden) && !was_read(&global));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("rule-source").is_none());
+            assert!(window.find("rules-path").visible());
+            assert!(
+                window
+                    .find_by_label(&format!("Globale · {}", global.display()))
+                    .visible()
+            );
+        })
+        .unwrap();
+    }
+    // Changer le fichier entre sa proposition et le choix ne doit pas contourner le périmètre.
+    fs::rename(&global, profile.join("avant.md")).unwrap();
+    symlink(&forbidden, &global).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        click_label(window, &format!("Globale · {}", global.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!was_read(&forbidden));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("review-error").visible());
+        assert_ne!(window.find("review-load").disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_source(
+    cx: &mut TestAppContext,
+) {
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let sessions = dir.0.join(".copilot/session-state");
+    let cwd = dir.0.join("projet/src");
+    let agents = cwd.join("AGENTS.md");
+    let claude = cwd.join("CLAUDE.md");
+    let nested = dir.0.join("projet/.claude/CLAUDE.md");
+    let rules = include_str!("../../../tests/fixtures/review/AGENTS.md");
+    for path in [&agents, &claude, &nested] {
+        unread(path, rules);
+    }
+    fs::create_dir_all(dir.0.join("projet/.git")).unwrap();
+    fs::create_dir_all(sessions.join("facturation")).unwrap();
+    let journal = include_str!("../../../tests/fixtures/copilot/events.jsonl").replace(
+        r#""sessionId":"exemple-facturation""#,
+        &format!(
+            r#""sessionId":"exemple-facturation","context":{{"cwd":"{}"}}"#,
+            cwd.display()
+        ),
+    );
+    fs::write(sessions.join("facturation/events.jsonl"), journal).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), sessions.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 1080., 700., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.copilot
+                .replace_library(sources.clone().load(Harness::Copilot));
+            view.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        click_label(window, "Modifications", cx);
+        window.click("review", cx);
+        assert!(!was_read(&agents));
+        let label = window.find_all_by_role(Role::ListBoxOption)[0]
+            .label()
+            .unwrap()
+            .to_owned();
+        click_label(window, &label, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&agents));
+    assert!(!was_read(&claude) && !was_read(&nested));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find_by_label(&format!("Projet · {}", nested.display()))
+                .visible()
+        );
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("frontières · Réussi")
+        );
+        click_label(window, &format!("Projet · {}", claude.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), claude.to_str());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        unread(&claude, rules);
+        fs::rename(&agents, cwd.join("ancien.md")).unwrap();
+        open_recent(window, cx, "recent-copilot", "Copilot CLI");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&claude) && !was_read(&nested));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), claude.to_str());
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 async fn refresh_follows_the_edit_and_drops_removed_comparisons(cx: &mut TestAppContext) {

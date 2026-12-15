@@ -15,7 +15,7 @@ use super::{
 };
 use reader::Reader;
 
-pub(super) fn discover() -> Vec<PathBuf> {
+pub(super) fn profiles() -> impl Iterator<Item = PathBuf> {
     let home = env::var_os("CODEX_HOME")
         .filter(|s| !s.is_empty())
         .map(|s| local_path(&s.to_string_lossy()))
@@ -23,9 +23,11 @@ pub(super) fn discover() -> Vec<PathBuf> {
     let windows = env::current_dir()
         .ok()
         .and_then(|cwd| windows_profile(&cwd).map(|p| p.join(".codex")));
-    [home, windows]
-        .into_iter()
-        .flatten()
+    [home, windows].into_iter().flatten()
+}
+
+pub(super) fn discover() -> Vec<PathBuf> {
+    profiles()
         .flat_map(|home| [home.join("sessions"), home.join("archived_sessions")])
         .filter(|p| p.is_dir())
         .collect()

@@ -8,6 +8,8 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 **Tâche 13 implémentée localement.** Dans **Modifications**, ouvrir **Règles** avec un document d’instructions et un [rapport JSONL facultatif](docs/usage.md#règles-et-contrôles). Les preuves restent hors du cache. [Issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
 
+**Sous-tâche 13.1 implémentée localement.** Au clic sur une session, lire au plus un fichier de consignes dans son dossier de lancement. Dans [Modifications → Règles](docs/usage.md#règles-et-contrôles), les autres chemins attendent un choix explicite. La détection locale ne prouve pas la transmission. [Issue #13](https://github.com/anthonyroll/agent-replay/issues/13).
+
 **Prochaine étape.** [Tâche 14 — Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([issue #5](https://github.com/anthonyroll/agent-replay/issues/5)). Conserver la distinction entre résultats courants, historique et absence de preuve.
 
 **Suite du plan.** Il reste neuf tâches à réaliser, dont quatre dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
@@ -64,6 +66,14 @@ La vérification couvre le formatage, la compilation, les tests Rust, les parcou
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Sous-tâche 13.1, détection des consignes
+
+Les deux lectures déléguées ont identifié les points d’ouverture du détail et l’absence de dossier de lancement dans l’index. L’agent principal a intégré la détection et les tests de la [sous-issue #13](https://github.com/anthonyroll/agent-replay/issues/13), rattachée à l’[issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
+
+**Décision.** Au clic, lire un seul fichier de consignes dans le dossier de lancement de la session. Privilégier `AGENTS.md`, puis `CLAUDE.md` pour Copilot si le premier est absent. Proposer les autres chemins sans lire leur contenu. Conserver le Markdown et réserver JSONL aux rapports choisis explicitement.
+
+**Vérifications.** Les trois nouveaux parcours GPUI sur profils fictifs couvrent le choix au clavier et à la souris, les références circulaires, la séparation des preuves, le cache, les chemins interdits et les résultats tardifs. Le formatage, la compilation, les tests, Clippy et les deux essais WSLg passent. Aucun journal personnel ni capture.
 
 ### 15 décembre 2026 — Tâche 13, revue des règles
 
@@ -206,6 +216,7 @@ Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](doc
 ### Autres tâches déjà prévues
 
 - [x] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
+  - [x] [13.1 Détecter les consignes à l’ouverture du détail d’une session](https://github.com/anthonyroll/agent-replay/issues/13)
 - [ ] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
 
 ### Animations fluides dans toute l’application

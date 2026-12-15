@@ -405,6 +405,11 @@ impl AgentReplay {
     }
 
     fn selection_changed(&mut self, cx: &mut Context<Self>) {
+        let target = match self.page {
+            Page::Harness(_) => self.browsers().0.review_target(),
+            _ => None,
+        };
+        self.review.track(target);
         for harness in Harness::ALL {
             let visible = self.page == Page::Harness(harness);
             self.browser(harness).sync_diff(visible, cx);

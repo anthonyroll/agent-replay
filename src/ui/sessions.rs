@@ -51,6 +51,13 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    pub(super) fn review_target(&self) -> Option<crate::imports::InstructionRequest> {
+        let library = self.library.as_ref()?;
+        let root = library.sessions.get(self.session)?;
+        let thread = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
+        library.instruction_request(thread)
+    }
+
     pub(super) fn statistics_key(&mut self, key: &str) -> bool {
         self.section == 2 && self.comparison.on_key(key)
     }
@@ -226,12 +233,14 @@ impl Browser {
         self.loading = false;
     }
 
-    pub(super) fn open_latest(&mut self) {
+    pub(super) fn open_latest(&mut self) -> bool {
         if let Some(lib) = &self.library
             && let Some(index) = lib.latest_index()
         {
             self.select(index, true);
+            return true;
         }
+        false
     }
 
     fn select(&mut self, index: usize, latest: bool) {

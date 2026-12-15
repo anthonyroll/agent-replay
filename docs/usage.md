@@ -88,7 +88,16 @@ agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statisti
 
 ## Règles et contrôles
 
-Dans **Modifications**, choisis une édition, puis clique sur **Règles**. Indique le chemin du fichier `AGENTS.md` et, si tu en as un, celui du rapport JSONL. Clique sur **Ouvrir**. Les deux fichiers doivent être locaux, en UTF-8 et d’au plus 1 Mio chacun. Ils restent en mémoire dans la fenêtre. La revue ne lance aucune commande, ne modifie pas la CI et ne copie rien dans l’index.
+Clique sur une session à l’accueil ou dans la liste. AgentReplay lit au plus **un fichier de consignes** dans le dossier où la session a démarré. Il privilégie `AGENTS.md`. Pour Copilot CLI, il essaie `CLAUDE.md` si `AGENTS.md` est absent. Le démarrage, l’actualisation, le survol et la navigation au clavier ne déclenchent aucune lecture automatique des consignes.
+
+Dans **Modifications → Règles**, **Détectée localement** indique que la règle figure dans le fichier actuel. Seule une preuve associée au contexte de l’édition peut établir sa transmission. Les autres chemins sont proposés sans lecture de leur contenu. Choisis une source à la souris ou avec Tab puis Entrée, ou clique sur **Ignorer**. Changer de fil écarte la revue précédente.
+
+- **Projet** — Depuis le dossier de lancement jusqu’à la racine Git la plus proche, Codex propose `AGENTS.md`. Copilot propose aussi `CLAUDE.md` et `.claude/CLAUDE.md`. Sans racine Git identifiable, la recherche se limite au dossier de lancement.
+- **Globale** — Codex propose le fichier `AGENTS.md` de son profil.
+
+Le dossier de lancement doit appartenir au répertoire personnel du profil qui contient le journal. Avec des sources explicites, la recherche reste dans le dossier fourni, sauf si tu as indiqué un profil `.codex` ou un dossier `.copilot/session-state`, qui identifient le répertoire personnel. Un journal isolé ne suffit pas à autoriser la recherche. Les liens symboliques, les chemins avec remontée et les références dans les consignes sont ignorés.
+
+Pour ouvrir un fichier manuellement, indique son chemin (`AGENTS.md` ou `CLAUDE.md`), puis clique sur **Ouvrir**. Tu peux ajouter un rapport JSONL à cette étape ou laisser le champ de consignes vide pour l’associer à la source active. Le rapport reste facultatif et ne suit pas les changements de source. Les fichiers doivent être locaux, en UTF-8 et d’au plus 1 Mio chacun. La revue reste en mémoire, ne lance aucune commande et ne copie rien dans l’index.
 
 **Règle précédente** et **Règle suivante** parcourent les lignes non vides hors titres Markdown. La revue affiche le chemin, le numéro de ligne et le texte sans la puce initiale (`- `, `* ` ou `+ `). **Précédente** et **Suivante** changent d’édition en gardant la règle. **Voir le diff** revient au code.
 
