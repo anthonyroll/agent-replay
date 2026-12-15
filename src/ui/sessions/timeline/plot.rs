@@ -72,7 +72,7 @@ impl Timeline {
             while start < stop {
                 let index = indices[start];
                 let pos = self.x(tr, &tr.events[index]);
-                let x = ((pos - self.left) / self.width()).clamp(0., 1.);
+                let x = ((pos - self.viewport_start) / self.width()).clamp(0., 1.);
                 let next = pos + self.width() / 160.;
                 let n = indices[start..stop]
                     .partition_point(|&i| self.x(tr, &tr.events[i]) < next)
@@ -91,12 +91,12 @@ impl Timeline {
         }
         let cursor = self
             .selected_x()
-            .map(|pos| ((pos - self.left) / self.width()) as f32);
+            .map(|pos| ((pos - self.viewport_start) / self.width()) as f32);
         let anchor = self.anchor.and_then(|at| {
             let i = tr.events[..tr.dated].partition_point(|e| e.at < Some(at));
-            tr.events
-                .get(i)
-                .map(|event| ((self.x(tr, event) - self.left) / self.width()).clamp(0., 1.) as f32)
+            tr.events.get(i).map(|event| {
+                ((self.x(tr, event) - self.viewport_start) / self.width()).clamp(0., 1.) as f32
+            })
         });
         let marks = Rc::new(marks);
         let painted = marks.clone();
@@ -120,7 +120,7 @@ impl Timeline {
                 MouseButton::Left,
                 cx.listener(move |view, e: &MouseDownEvent, window, cx| {
                     let t = &mut view.current_browser().timeline;
-                    t.drag = Some((relative(down.get(), e.position), t.left));
+                    t.drag = Some((relative(down.get(), e.position), t.viewport_start));
                     window.focus(&view.detail_focus, cx);
                 }),
             )
@@ -165,7 +165,7 @@ impl Timeline {
                         if let Some(i) = target {
                             t.select(i);
                         }
-                        t.zoom(1, t.left + x * t.width());
+                        t.zoom(1, t.viewport_start + x * t.width());
                         cx.notify();
                     } else if let Some(i) = target {
                         act(view, Action::Select(i), window, cx);
@@ -180,7 +180,10 @@ impl Timeline {
                 let t = &mut view.current_browser().timeline;
                 let x = relative(wheel.get(), e.position);
                 let dy = e.delta.pixel_delta(window.rem_size()).y;
-                t.zoom(if dy > px(0.) { 1 } else { -1 }, t.left + x * t.width());
+                t.zoom(
+                    if dy > px(0.) { 1 } else { -1 },
+                    t.viewport_start + x * t.width(),
+                );
                 cx.stop_propagation();
                 cx.notify();
             }))

@@ -154,3 +154,38 @@ fn export_only_session_uses_its_own_dated_spans() {
     assert_eq!(trace.active(), Some(4_000_000_000));
     assert_eq!(trace.elapsed(), 4_000_000_000);
 }
+
+#[test]
+fn period_counts_one_compaction_for_a_start_and_its_confirmation() {
+    let library = Sources::parse(
+        ["--copilot", "tests/fixtures/statistics/events.jsonl"]
+            .map(String::from)
+            .into_iter(),
+    )
+    .unwrap()
+    .load(Harness::Copilot);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    assert_eq!(trace.period(trace.first..trace.last).compactions, 1);
+}
+
+#[test]
+fn cli_marks_a_failed_test_as_an_error_and_keeps_its_duration() {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("exec.jsonl");
+    std::fs::write(&path, r#"{"type":"thread.started","thread_id":"test"}
+{"type":"item.started","timestamp":"2026-12-10T10:00:00Z","item":{"type":"command_execution","id":"check"}}
+{"type":"item.completed","timestamp":"2026-12-10T10:00:10Z","item":{"type":"command_execution","id":"check","exit_code":1,"status":"failed"}}
+{"type":"turn.completed","timestamp":"2026-12-10T10:00:11Z"}"#).unwrap();
+    let library = Sources::parse(["--codex".into(), path.display().to_string()].into_iter())
+        .unwrap()
+        .load(Harness::Codex);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    assert_eq!(trace.period(trace.first..trace.last).errors, 1);
+    assert_eq!(trace.active(), Some(10_000_000_000));
+}

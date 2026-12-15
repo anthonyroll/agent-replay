@@ -23,15 +23,15 @@ use std::{
 
 // Nanosecondes UTC. Les deux côtés d'une rupture partagent une abscisse,
 // jamais une identité ni une date.
-pub(crate) type Instant = i128;
-const SECOND: Instant = 1_000_000_000;
+pub(crate) type Nanos = i128;
+const SECOND: Nanos = 1_000_000_000;
 
-fn timestamp(s: &str) -> Option<Instant> {
+fn timestamp(s: &str) -> Option<Nanos> {
     let (secs, nanos) = time::parse_instant(s)?;
-    Some(Instant::from(secs) * SECOND + Instant::from(nanos))
+    Some(Nanos::from(secs) * SECOND + Nanos::from(nanos))
 }
 
-pub(crate) fn date(at: Instant) -> String {
+pub(crate) fn date(at: Nanos) -> String {
     let value = time::from_unix(at.div_euclid(SECOND) as i64, at.rem_euclid(SECOND) as u32)
         .unwrap_or_default();
     value
@@ -95,14 +95,14 @@ impl Sample {
 }
 
 pub(crate) struct Event {
-    pub at: Option<Instant>,
+    pub at: Option<Nanos>,
     pub position: usize,
     pub agent: Option<usize>,
     pub track: Track,
     pub label: String,
     pub context: Option<u64>,
     pub edit: Option<usize>,
-    pub axis: Instant,
+    pub axis: Nanos,
     pub span: Option<Span>,
 }
 
@@ -120,10 +120,10 @@ pub(crate) struct Trace {
     pub partial: bool,
     pub breaks: Vec<Span>,
     work: Vec<Span>,
-    totals: Vec<Instant>,
-    pub first: Instant,
-    pub last: Instant,
-    pub tracks: [Vec<usize>; 11],
+    totals: Vec<Nanos>,
+    pub first: Nanos,
+    pub last: Nanos,
+    pub tracks: [Vec<usize>; Track::Break as usize + 1],
     pub dated: usize,
     pub peak: u64,
 }
@@ -131,7 +131,7 @@ pub(crate) struct Trace {
 #[derive(Debug)]
 pub(crate) struct Period {
     pub bounds: Span,
-    pub active: Option<Instant>,
+    pub active: Option<Nanos>,
     pub compactions: usize,
     pub edits: usize,
     pub errors: usize,
@@ -154,15 +154,15 @@ impl Trace {
         }
     }
 
-    pub fn elapsed(&self) -> Instant {
+    pub fn elapsed(&self) -> Nanos {
         self.last - self.first
     }
 
-    pub fn active(&self) -> Option<Instant> {
+    pub fn active(&self) -> Option<Nanos> {
         self.totals.last().copied()
     }
 
-    fn work_before(&self, at: Instant) -> Instant {
+    fn work_before(&self, at: Nanos) -> Nanos {
         let i = self.work.partition_point(|s| s.start < at);
         if i == 0 {
             return 0;
@@ -225,6 +225,7 @@ struct Stream {
     clock: Thread,
     decoder: formats::Decoder,
     finished: HashSet<String>,
+    compactions: HashSet<usize>,
 }
 
 struct Journal {
@@ -290,6 +291,12 @@ impl Library {
                 id,
                 Stream {
                     agent,
+                    compactions: thread
+                        .stats
+                        .compactions
+                        .iter()
+                        .map(|c| c.position)
+                        .collect(),
                     ..Default::default()
                 },
             );
@@ -421,7 +428,12 @@ impl Stream {
         } else {
             self.decoder.decode(kind, event)
         };
-        for sample in samples {
+        for mut sample in samples {
+            // L’import a déjà rapproché début, fin et notifications redondantes.
+            // Garder les autres lignes consultables sans recompter l’opération.
+            if sample.track == Track::Compaction && !self.compactions.contains(&self.position) {
+                sample.track = Track::Other;
+            }
             let mut span = None;
             if let Some((edge, id)) = sample.edge {
                 if edge == Edge::ToolEnd && !id.is_empty() && !self.finished.insert(id.clone()) {

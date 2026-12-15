@@ -85,7 +85,9 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 **Grande session.** Sur 60 001 événements Copilot fictifs, le test GPUI isolé à 820 × 480 mesure une première trame après import en 20,6 ms avant et 33,9 ms avec la timeline. Le pic mémoire du processus de test passe de 67 556 à 94 948 Kio (VmHWM, génération et import inclus). Avec la lecture différée, la chronologie est prête en 873,4 ms. Le clic de zoom prend 33,9 ms et le déplacement 32,5 ms, trames du pilote incluses. Ces actions n’existaient pas avant. Ces mesures ponctuelles ne permettent pas de conclure à un gain de vitesse.
 
-**Vérifications.** Le contrôle Windows avec `-Ui` valide le formatage, la compilation, 151 tests dont 33 parcours GPUI, Clippy et les deux essais WSLg séparés. Les parcours vérifient notamment les deux thèmes, le retour du diff, les périodes adjacentes, la conservation de la comparaison A/B/C et le remplacement du journal pendant la lecture. Aucun journal personnel ni capture.
+**Revue de `ca342bc`.** La revue des conventions a proposé de préciser les unités et les dimensions des pistes, de nommer les paramètres du zoom et de séparer le rendu de la navigation. La revue de la fiche a relevé un double comptage possible des compactages Copilot, la troncature des mesures de périodes et l’absence de parcours de timeline pour trois harness. Le correctif reprend les positions rapprochées par l’import, laisse les mesures passer à la ligne et teste les quatre bibliothèques. Il reprend aussi le statut des commandes Codex pour conserver à la fois l’erreur et la durée du test.
+
+**Vérifications.** Après revue, le contrôle Windows avec `-Ui` valide le formatage, la compilation, 154 tests dont 34 parcours GPUI, Clippy et les deux essais WSLg séparés. Les tests vérifient notamment les deux thèmes, le retour du diff, les périodes adjacentes, la conservation de la comparaison A/B/C et le remplacement du journal pendant la lecture. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
 
 ### 15 décembre 2026 — Refonte du parcours de lecture
 

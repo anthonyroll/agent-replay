@@ -14,6 +14,7 @@ use super::{
     sources::{import_while, local_path, windows_profile},
 };
 use reader::Reader;
+pub(super) use reader::status_failed;
 
 pub(super) fn profiles() -> impl Iterator<Item = PathBuf> {
     let home = env::var_os("CODEX_HOME")

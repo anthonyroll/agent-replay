@@ -1,5 +1,5 @@
 use super::{Edge, Sample, Track};
-use crate::imports::index::Kind;
+use crate::imports::{codex::status_failed, index::Kind};
 use serde_json::Value;
 
 #[derive(Default)]
@@ -52,7 +52,17 @@ fn codex(event: &Value) -> Vec<Sample> {
             Sample::new(Track::Turn, "Fin du tour").edge(Edge::TurnEnd, turn)
         }
         ("turn_context", _) => Sample::new(Track::Turn, "Contexte du tour"),
-        ("response_item", "function_call" | "custom_tool_call") => tool(name, Edge::ToolStart, id),
+        ("response_item", "function_call" | "custom_tool_call") => {
+            if let Some(server) = text(&data["namespace"]).and_then(|ns| ns.strip_prefix("mcp__")) {
+                Sample::new(
+                    Track::Mcp,
+                    format!("MCP · {server}/{}", name.unwrap_or("Outil")),
+                )
+                .edge(Edge::ToolStart, id)
+            } else {
+                tool(name, Edge::ToolStart, id)
+            }
+        }
         ("response_item", "function_call_output" | "custom_tool_call_output") => {
             tool(None, Edge::ToolEnd, id)
         }
@@ -63,11 +73,15 @@ fn codex(event: &Value) -> Vec<Sample> {
             } else {
                 Edge::ToolEnd
             };
-            Sample::new(Track::Mcp, text(&invocation["tool"]).unwrap_or("MCP"))
-                .edge(edge, id.or_else(|| text(&invocation["call_id"])))
+            let sample = if edge == Edge::ToolEnd && status_failed(data) == Some(true) {
+                Sample::new(Track::Error, "Échec MCP")
+            } else {
+                Sample::new(Track::Mcp, text(&invocation["tool"]).unwrap_or("MCP"))
+            };
+            sample.edge(edge, id.or_else(|| text(&invocation["call_id"])))
         }
         ("event_msg", "exec_command_end" | "patch_apply_end") => {
-            if data["success"] == false || data["exit_code"].as_i64().is_some_and(|n| n != 0) {
+            if status_failed(data) == Some(true) {
                 Sample::new(Track::Error, "Échec de l’outil").edge(Edge::ToolEnd, id)
             } else {
                 tool(None, Edge::ToolEnd, id)
@@ -103,12 +117,16 @@ fn codex(event: &Value) -> Vec<Sample> {
                 Edge::ToolEnd
             };
             match text(&item["type"]) {
+                Some(_) if !started && status_failed(item) == Some(true) => {
+                    Sample::new(Track::Error, "Échec de l’outil").edge(edge, item_id)
+                }
                 Some("McpToolCall" | "mcp_tool_call") => {
                     Sample::new(Track::Mcp, "MCP").edge(edge, item_id)
                 }
-                Some("CommandExecution" | "command_execution" | "FileChange" | "file_change") => {
-                    tool(None, edge, item_id)
-                }
+                Some(
+                    "CommandExecution" | "command_execution" | "FileChange" | "file_change"
+                    | "WebSearch" | "web_search" | "ImageView" | "image_view",
+                ) => tool(None, edge, item_id),
                 Some("ContextCompaction" | "context_compaction") => {
                     Sample::new(Track::Compaction, "Compactage")
                 }

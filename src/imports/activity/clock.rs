@@ -1,11 +1,11 @@
-use super::{Edge, Instant};
+use super::{Edge, Nanos};
 use std::{collections::HashMap, ops::Range};
 
-pub(super) type Span = Range<Instant>;
+pub(super) type Span = Range<Nanos>;
 
 #[derive(Default)]
 pub(super) struct Thread {
-    pending: HashMap<(Edge, String), Option<Instant>>,
+    pending: HashMap<(Edge, String), Option<Nanos>>,
     turns: Vec<Span>,
     tools: Vec<Span>,
     waits: Vec<Span>,
@@ -14,7 +14,7 @@ pub(super) struct Thread {
 }
 
 impl Thread {
-    pub fn observe(&mut self, edge: Edge, id: String, at: Option<Instant>) -> Option<Span> {
+    pub fn observe(&mut self, edge: Edge, id: String, at: Option<Nanos>) -> Option<Span> {
         use Edge::*;
         // Les tours séquentiels du flux CLI peuvent être anonymes. Sans
         // identifiant, deux outils simultanés ne sont pas appariables.
@@ -28,13 +28,19 @@ impl Thread {
             ToolEnd => ToolStart,
             WaitEnd => WaitStart,
             _ => {
-                if let Some(previous) = self.pending.get_mut(&(edge, id.clone())) {
-                    self.partial = true;
-                    self.uncertain_wait |= edge == WaitStart;
-                    *previous = None;
-                } else {
-                    self.pending.insert((edge, id), at);
-                }
+                self.pending
+                    .entry((edge, id))
+                    .and_modify(|previous| {
+                        // Un appel peut aussi être annoncé par le flux des items.
+                        if edge == ToolStart {
+                            *previous = previous.or(at);
+                        } else {
+                            self.partial = true;
+                            self.uncertain_wait |= edge == WaitStart;
+                            *previous = None;
+                        }
+                    })
+                    .or_insert(at);
                 return None;
             }
         };

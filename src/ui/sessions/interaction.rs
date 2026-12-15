@@ -136,6 +136,63 @@ async fn timeline_discards_a_late_result_after_the_journal_changes(cx: &mut Test
 }
 
 #[gpui_kit::test]
+async fn timeline_preserves_missing_times_and_partial_harness_coverage(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    for (harness, flag, path, active) in [
+        (
+            Harness::Codex,
+            "--codex",
+            "tests/fixtures/codex/exec.jsonl",
+            "inconnu",
+        ),
+        (
+            Harness::Claude,
+            "--claude",
+            "tests/fixtures/claude",
+            "3 s (partiel)",
+        ),
+        (
+            Harness::Antigravity,
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
+            "2 s (partiel)",
+        ),
+    ] {
+        let sources = Sources::parse([flag, path].map(String::from).into_iter()).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.browser(harness).replace_library(sources.load(harness))
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            click_label(window, harness.label(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let status = window.find("timeline-duration").label().unwrap().to_owned();
+            assert!(status.contains(active), "{harness:?} {status}");
+            window.click("timeline-next", cx);
+            window.press("end", cx);
+            let summary = window.find("timeline-summary").label().unwrap().to_owned();
+            if harness == Harness::Codex {
+                assert!(summary.contains("Sans date · n° 3"), "{summary}");
+                assert_eq!(window.find("timeline-start").disabled(), Some(true));
+            } else {
+                assert!(summary.contains("2026-12-10"));
+            }
+            window.press("t", cx);
+            assert_eq!(
+                window.find("timeline-summary").label(),
+                Some(summary.as_str())
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppContext) {
     use gpui_kit::{InputEvent, Modifiers, ScrollDelta, ScrollEvent, point};
     for (interface, pointer) in [(0, false), (1, true), (0, true), (1, false)] {
