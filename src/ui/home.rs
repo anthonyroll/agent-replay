@@ -78,10 +78,9 @@ impl AgentReplay {
                     .child(p.note("Dernière activité").w(rems(12.))),
             )
             .children(
-                Harness::ALL
+                self.all_browsers()
                     .into_iter()
-                    .zip(self.all_browsers())
-                    .map(|(harness, browser)| recent(harness, browser, p, cx)),
+                    .map(|browser| recent(browser.harness, browser, p, cx)),
             )
             .child(
                 row()

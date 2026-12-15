@@ -94,6 +94,8 @@ pub struct Change {
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
     pub(crate) stats: stats::Statistics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcript_hash: Option<u64>,
     pub id: String,
     pub origin: Origin,
     pub parent_id: Option<String>,

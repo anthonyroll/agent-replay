@@ -260,10 +260,14 @@ impl AgentReplay {
         let Page::Harness(harness) = self.page else {
             unreachable!("Bibliothèques hors session")
         };
-        let mut browsers = self.all_browsers();
-        browsers[..=harness as usize].rotate_right(1);
-        let [current, a, b, c] = browsers;
-        (current, [a, b, c])
+        Self::browsers_for(self.all_browsers(), harness)
+    }
+
+    fn browsers_for(mut browsers: [&Browser; 4], harness: Harness) -> (&Browser, [&Browser; 3]) {
+        let current = browsers.iter().position(|b| b.harness == harness).unwrap();
+        browsers[..=current].rotate_right(1);
+        let [selected, a, b, c] = browsers;
+        (selected, [a, b, c])
     }
 
     fn current_browser(&mut self) -> &mut Browser {

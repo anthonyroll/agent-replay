@@ -671,6 +671,80 @@ fn explicit_file_after_discovery_restricts_all_libraries_even_after_refresh() {
 }
 
 #[test]
+fn cached_claude_tokens_and_unconfirmed_writes_stay_distinct() {
+    let dir = Fixtures::new();
+    let journal = dir.0.join("test.jsonl");
+    fs::write(&journal, r#"{"type":"assistant","sessionId":"a","message":{"id":"m1","usage":{"input_tokens":8,"cache_read_input_tokens":15,"cache_creation_input_tokens":2,"output_tokens":3},"content":[{"type":"tool_use","id":"e","name":"Edit","input":{"file_path":"a.rs"}}]}}
+{"type":"user","sessionId":"a","message":{"content":[{"type":"tool_result","tool_use_id":"e","is_error":"malforme"}]}}
+"#).unwrap();
+    let sources =
+        Sources::parse(["--claude".into(), journal.to_str().unwrap().into()].into_iter()).unwrap();
+    let library = sources.load(Harness::Claude);
+    let root = &library.sessions[0];
+    assert_eq!(root.stats.input.value, Some(8));
+    assert!(root.stats.input.partial);
+    assert_eq!(root.stats.errors.value, None);
+    assert!(root.changes.is_empty());
+}
+
+#[test]
+fn a_detached_copy_uses_the_antigravity_conversation_when_it_is_unique() {
+    let dir = Fixtures::new();
+    let original =
+        "tests/fixtures/antigravity-cli/brain/shared/.system_generated/logs/transcript.jsonl";
+    let copy = dir.0.join("copie.jsonl");
+    fs::copy(original, &copy).unwrap();
+    let sources = Sources::parse(
+        [
+            "--antigravity",
+            original,
+            "--antigravity",
+            copy.to_str().unwrap(),
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    let cache = dir.0.join("cache");
+    sources.clone().open_in(Harness::Antigravity, Some(&cache));
+    let warm = compare_refresh(&sources, Harness::Antigravity, &cache, 0);
+    assert_eq!(warm.sessions.len(), 1);
+    assert_eq!(warm.sessions[0].id, "shared");
+    assert_eq!(warm.sessions[0].source(), "Antigravity CLI");
+    assert_eq!(warm.sessions[0].changes.len(), 1);
+}
+
+#[test]
+fn antigravity_discovery_ignores_links_and_rejects_unknown_step_formats() {
+    let dir = Fixtures::new();
+    let brain = dir.0.join("brain");
+    let conversation = brain.join("copie");
+    let outside = dir.0.join("autre");
+    fs::create_dir_all(&conversation).unwrap();
+    fs::create_dir_all(outside.join("logs")).unwrap();
+    fs::write(
+        outside.join("logs/transcript.jsonl"),
+        r#"{"type":"USER_INPUT","step_index":0,"content":"PROMPT_PRIVE"}"#,
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&outside, conversation.join(".system_generated")).unwrap();
+    let unknown = brain.join("inconnue/.system_generated/logs");
+    fs::create_dir_all(&unknown).unwrap();
+    fs::write(
+        unknown.join("transcript.jsonl"),
+        r#"{"type":"INCONNU_PRIVE","step_index":0}"#,
+    )
+    .unwrap();
+    let sources =
+        Sources::parse(["--antigravity".into(), brain.to_str().unwrap().into()].into_iter())
+            .unwrap();
+    let library = sources.load(Harness::Antigravity);
+    assert!(library.sessions.is_empty());
+    assert!(!library.warnings.is_empty());
+    assert!(library.warnings.iter().all(|w| !w.contains("_PRIVE")));
+}
+
+#[test]
 fn antigravity_keeps_agent_diffs_separate_and_rejects_ambiguous_results() {
     let dir = Fixtures::new();
     let root = dir.0.join("root.jsonl");

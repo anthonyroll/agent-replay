@@ -113,7 +113,7 @@ pub(super) fn refresh(mut browsers: [&mut Browser; 4], harness: Harness, library
             .then(|| {
                 candidate(
                     browser,
-                    other_browsers(shared, browser.harness),
+                    AgentReplay::browsers_for(shared, browser.harness).1,
                     browser.cursor,
                 )
                 .map(Column::key)
@@ -137,7 +137,7 @@ pub(super) fn refresh(mut browsers: [&mut Browser; 4], harness: Harness, library
     }
     let cursors = std::array::from_fn::<_, 4, _>(|i| {
         let browser = shared[i];
-        let others = other_browsers(shared, browser.harness);
+        let (_, others) = AgentReplay::browsers_for(shared, browser.harness);
         let count = candidate_count(browser, others);
         let cursor = highlighted[i]
             .as_ref()
@@ -160,15 +160,6 @@ pub(super) fn refresh(mut browsers: [&mut Browser; 4], harness: Harness, library
             }
         }
     }
-}
-
-fn other_browsers(browsers: [&Browser; 4], harness: Harness) -> [&Browser; 3] {
-    let mut others = browsers.into_iter().filter(|b| b.harness != harness);
-    [
-        others.next().unwrap(),
-        others.next().unwrap(),
-        others.next().unwrap(),
-    ]
 }
 
 pub(super) fn candidate_count(browser: &Browser, others: [&Browser; 3]) -> usize {

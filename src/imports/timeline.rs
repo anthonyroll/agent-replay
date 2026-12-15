@@ -189,24 +189,13 @@ impl Statistics {
         let new = id.is_none_or(|key| !self.outcomes.contains_key(key));
         self.call(id, failed);
         if new {
-            let edit = matches!(
-                name,
-                Some(
-                    "apply_patch"
-                        | "edit"
-                        | "create"
-                        | "write_file"
-                        | "edit_file"
-                        | "multi_edit"
-                        | "Edit"
-                        | "Write"
-                        | "MultiEdit"
-                        | "NotebookEdit"
-                        | "write_to_file"
-                        | "replace_file_content"
-                        | "multi_replace_file_content"
-                )
-            );
+            let edit = name.is_some_and(|name| {
+                matches!(
+                    name,
+                    "apply_patch" | "edit" | "create" | "write_file" | "edit_file" | "multi_edit"
+                ) || super::claude::is_editor(name)
+                    || super::antigravity::is_editor(name)
+            });
             let index = self.timeline.current.as_mut().and_then(|active| {
                 active.turn.tools.push(name.map(str::to_owned));
                 if !edit {

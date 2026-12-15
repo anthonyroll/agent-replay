@@ -55,7 +55,7 @@ Pour Copilot, le lecteur rapproche le journal et les exports par identifiant de 
 
 ### Claude Code et Antigravity
 
-Claude Code range les journaux dans `~/.claude/projects/<projet>/`. Pour retrouver les sous-agents, inclus le dossier `<session>/subagents/`. Le lecteur utilise les identifiants de session et d’agent et le marqueur `isSidechain`. Un résultat positif associé à un appel d’édition confirme le changement. Le diff provient des blocs valides de `toolUseResult.structuredPatch`. Les tokens en entrée correspondent à `input_tokens`, hors compteurs de cache.
+Claude Code range les journaux dans `~/.claude/projects/<projet>/`. Pour retrouver les sous-agents, inclus le dossier `<session>/subagents/`. Le lecteur utilise les identifiants de session et d’agent et le marqueur `isSidechain`. Un résultat positif associé à un appel d’édition confirme le changement. Le diff provient des blocs valides de `toolUseResult.structuredPatch`. Les tokens en entrée correspondent à `input_tokens`, hors compteurs de cache. Un astérisque indique que des tokens lus ou écrits en cache sont exclus du total.
 
 Pour Antigravity, AgentReplay recherche `brain/<conversationId>/.system_generated/logs/transcript.jsonl` sous `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` et `~/.gemini/antigravity-ide`. L’origine dépend du chemin. Un fichier isolé sans identifiant reçoit une empreinte qui change si son contenu change. Seul un lien explicite avec la conversation racine rattache un sous-agent.
 

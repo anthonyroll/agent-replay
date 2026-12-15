@@ -30,7 +30,7 @@ pub(super) enum DiffState {
 }
 
 pub(super) struct Browser {
-    harness: Harness,
+    pub(super) harness: Harness,
     agent: Option<usize>,
     parent_change: usize,
     pub(super) library: Option<Library>,

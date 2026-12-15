@@ -23,9 +23,8 @@ pub(super) fn files(paths: Vec<PathBuf>, warnings: &mut Vec<String>) -> BTreeSet
             continue;
         }
         for suffix in [LOG, "logs/transcript.jsonl", "transcript.jsonl"] {
-            let file = path.join(suffix);
-            if file.is_file() {
-                files.insert(file);
+            if let Some(log) = transcript(&path, suffix) {
+                files.insert(log);
             }
         }
         for brain in roots(&path).into_iter().chain([path.join("brain"), path]) {
@@ -37,16 +36,27 @@ pub(super) fn files(paths: Vec<PathBuf>, warnings: &mut Vec<String>) -> BTreeSet
                 continue;
             };
             for entry in entries.flatten() {
-                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                    let log = entry.path().join(LOG);
-                    if log.is_file() {
-                        files.insert(log);
-                    }
+                if entry.file_type().is_ok_and(|kind| kind.is_dir())
+                    && let Some(log) = transcript(&entry.path(), LOG)
+                {
+                    files.insert(log);
                 }
             }
         }
     }
     files
+}
+
+// La découverte ne doit pas sortir du dossier choisi via un lien intermédiaire.
+fn transcript(dir: &Path, suffix: &str) -> Option<PathBuf> {
+    let mut path = dir.to_owned();
+    for component in Path::new(suffix) {
+        path.push(component);
+        if path.symlink_metadata().ok()?.is_symlink() {
+            return None;
+        }
+    }
+    path.is_file().then_some(path)
 }
 
 fn location(path: &Path) -> (Origin, Option<&str>) {
@@ -65,6 +75,13 @@ fn location(path: &Path) -> (Origin, Option<&str>) {
         _ => Origin::Antigravity,
     };
     (origin, conversation.file_name().and_then(|s| s.to_str()))
+}
+
+pub(super) fn is_editor(name: &str) -> bool {
+    matches!(
+        name,
+        "write_to_file" | "replace_file_content" | "multi_replace_file_content"
+    )
 }
 
 fn target(call: &Value) -> Option<String> {
@@ -90,6 +107,7 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
     let mut conflict = false;
     let mut fingerprint = DefaultHasher::new();
     let mut pending = None;
+    let mut recognized = false;
     import_while(path, 0, warnings, |event, at| {
         let Some(kind) = event["type"].as_str() else {
             return true;
@@ -106,16 +124,15 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
                 slot.get_or_insert_with(|| id.to_owned());
             }
         }
-        if identity.is_none() {
-            event.hash(&mut fingerprint);
-        }
+        event.hash(&mut fingerprint);
         let stamp = event["created_at"].as_str();
         let step = event["step_index"].as_u64();
-        if !matches!(
+        let known = matches!(
             kind,
             "USER_INPUT" | "PLANNER_RESPONSE" | "CODE_ACTION" | "RUN_COMMAND" | "GENERIC"
-        ) && step.is_none()
-        {
+        );
+        recognized |= known;
+        if !known && step.is_none() {
             return true;
         }
         if let Some(utc) = stamp.and_then(time::iso_utc) {
@@ -151,12 +168,7 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
                     if calls.len() == 1
                         && let Some(next) = step.and_then(|s| s.checked_add(1))
                     {
-                        let file = matches!(
-                            name,
-                            "write_to_file" | "replace_file_content" | "multi_replace_file_content"
-                        )
-                        .then(|| target(call))
-                        .flatten();
+                        let file = is_editor(name).then(|| target(call)).flatten();
                         pending = Some((next, id, name.to_owned(), file));
                     }
                 }
@@ -178,17 +190,38 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
         }
         true
     })?;
-    if session.stats.records == 0 || conflict {
+    if !recognized || conflict {
         warnings.push("Journal Antigravity illisible ou conversation ambiguë.".into());
         return Ok(None);
     }
-    // Un transcript isolé peut avoir perdu son dossier de conversation.
-    session.id = identity.unwrap_or_else(|| format!("trace-{:016x}", fingerprint.finish()));
-    if let Some(root) = root.filter(|id| id != &session.id) {
+    if let Some(root) = root.filter(|id| identity.as_ref().is_some_and(|known| id != known)) {
         session.parent_id = Some(root);
         session.origin = Origin::Agent;
     }
+    session.id = identity.unwrap_or_default();
+    session.transcript_hash = Some(fingerprint.finish());
     Ok(Some(session))
+}
+
+// Une copie sortie de brain/ peut avoir perdu son seul identifiant. Comparer
+// les empreintes après restauration, uniquement dans le périmètre courant.
+pub(super) fn resolve_copies(sessions: &mut Vec<Session>) {
+    let identified: BTreeSet<_> = sessions
+        .iter()
+        .filter(|s| !s.id.is_empty())
+        .filter_map(|s| s.transcript_hash)
+        .collect();
+    sessions.retain_mut(|session| {
+        if session.id.is_empty()
+            && let Some(hash) = session.transcript_hash
+        {
+            if identified.contains(&hash) {
+                return false;
+            }
+            session.id = format!("trace-{hash:016x}");
+        }
+        true
+    });
 }
 
 pub(super) fn patch(event: &Value, label: &str) -> Option<String> {

@@ -69,6 +69,8 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 Les quatre onglets conservent leur nom accessible. Un logo grisé permet de consulter des journaux sans installation détectée. Les tests sur données fictives couvrent la navigation au clavier et à la souris à 820 × 480, l’ouverture des diffs, les copies, le périmètre d’import et la restauration sans relecture des journaux. Les [limites des formats](docs/usage.md#claude-code-et-antigravity) sont documentées.
 
+Après revue, le contrôle Windows avec `-Ui` sur la tâche isolée valide le formatage, la compilation, Clippy, 121 tests et deux essais WSLg. Sur ces quatre bibliothèques fictives, **Actualiser** a relu zéro octet. La revue a notamment couvert les compteurs de cache de Claude Code et la copie d’un transcript Antigravity hors de son dossier de conversation.
+
 ### 15 décembre 2026 — Tâche 12, actualisation des sessions
 
 **Objectif et plan.** Comparer chaque actualisation à un import complet sur des copies temporaires des mêmes journaux fictifs. Mesurer les lectures avant l’ouverture des diffs, puis vérifier leur contenu. Traiter les changements Codex, les copies et les rotations Copilot, puis la sélection et la comparaison dans GPUI. Terminer par les contrôles des tâches 10 à 12 sous WSLg, sans capture.

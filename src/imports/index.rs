@@ -288,6 +288,9 @@ pub(super) fn open(
         sessions.extend(part.sessions);
         warnings.extend(part.warnings);
     }
+    if harness == Harness::Antigravity {
+        super::antigravity::resolve_copies(&mut sessions);
+    }
     let mut library = Library::collect(sessions, warnings);
     if harness != Harness::Copilot {
         codex::group_agents(&mut library);

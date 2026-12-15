@@ -44,6 +44,10 @@ fn list(dir: &Path, depth: u8, files: &mut BTreeSet<PathBuf>) -> io::Result<()> 
     Ok(())
 }
 
+pub(super) fn is_editor(name: &str) -> bool {
+    matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit")
+}
+
 pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option<Session>> {
     let mut session = Session {
         origin: Origin::Claude,
@@ -98,6 +102,10 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
             if id.is_none_or(|id| messages.insert(id.to_owned())) {
                 session.stats.begin_turn(id, stamp);
                 let usage = &message["usage"];
+                session.stats.input.partial |=
+                    ["cache_read_input_tokens", "cache_creation_input_tokens"]
+                        .iter()
+                        .any(|field| usage[*field].as_u64().is_some_and(|tokens| tokens > 0));
                 session.stats.usage(
                     usage["input_tokens"].as_u64(),
                     usage["output_tokens"].as_u64(),
@@ -126,7 +134,7 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
                     session.skills.invoked.insert(skill.into());
                     session.stats.timeline.skill(skill);
                 }
-                if matches!(name, "Edit" | "Write" | "MultiEdit" | "NotebookEdit")
+                if is_editor(name)
                     && let Some(id) = id
                     && let Some(path) = block["input"]["file_path"]
                         .as_str()
@@ -138,7 +146,14 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
                 && block["type"] == "tool_result"
                 && let Some(id) = block["tool_use_id"].as_str()
             {
-                let failed = block["is_error"] == true;
+                let failed = match block.get("is_error") {
+                    Some(Value::Bool(value)) => *value,
+                    None if block["content"].is_string() || block["content"].is_array() => false,
+                    _ => {
+                        session.stats.incomplete = true;
+                        continue;
+                    }
+                };
                 session.stats.call(Some(id), Some(failed));
                 if let Some((name, path)) = edits.remove(id)
                     && !failed
