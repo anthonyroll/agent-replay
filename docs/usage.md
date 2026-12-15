@@ -99,6 +99,26 @@ Depuis la racine du dépôt, ouvre les [sessions fictives](../tests/fixtures/sta
 agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statistics --codex tests/fixtures/codex/exec.jsonl
 ```
 
+### Protocole A/B/C
+
+Dans **Statistiques → Comparer…**, ajoute deux autres fils et termine la sélection. Choisis **Protocole A/B/C**. Au clavier, après avoir coché les deux fils avec Espace, appuie sur Échap, Tab puis Entrée. Les touches de défilement par page parcourent les mesures et les contrôles. **Quitter** ou Échap ramène à la fiche de départ. Le retrait d’un fil lors d’une actualisation annule le triplet.
+
+Ouvre un [rapport de conditions JSONL](../tests/fixtures/triplet/conditions.jsonl) pour attribuer les rôles dans l’ordre de ton choix. Utilise une ligne par fil et des identifiants locaux, sans recopier la consigne ni le test. Le fichier reste en mémoire, hors de l’index. Il doit être en UTF-8 et ne pas dépasser 1 Mio.
+
+| Variante | `prompt` | Test fourni |
+| --- | --- | --- |
+| A | Identifiant de la consigne de référence | `"no_test":true` |
+| B | Même identifiant que A | `"test":"calcul"` |
+| C | Identifiant distinct pour la version courte | Même identifiant de test que B |
+
+Reprends `source`, `thread` et, le cas échéant, `parent` affichés en bas du protocole. Indique `variant`, la tâche `task`, la révision de départ `revision` et le `snapshot` examiné. Si le journal ne précise aucun modèle, tu peux déclarer `model`. Plusieurs modèles dans le même fil empêchent d’attribuer ses totaux à un seul modèle.
+
+Pour retrouver le résultat du test fourni, utilise dans `test` l’identifiant du contrôle de la [règle ouverte](#règles-et-contrôles). Précise l’édition dans `edit` ou laisse la revue la retrouver par une association unique au snapshot du même fil. Sans ce lien, les mesures du fil restent disponibles, mais aucun contrôle ne lui est attribué. Une association contradictoire suspend les écarts.
+
+Les identifiants du rapport sont déclaratifs. En choisissant C, tu attestes que la consigne est plus courte. Une condition inconnue ou incompatible suspend les écarts. Une mesure partielle ou de définition différente reste affichée sans écart pour la paire concernée. Les pourcentages utilisent A pour **B − A**, puis B pour **C − B**. Une base nulle laisse uniquement la différence absolue.
+
+Pour essayer, lance `agent-replay --codex tests/fixtures/triplet`. Depuis **Modifications → Règles**, ouvre [AGENTS.md](../tests/fixtures/review/AGENTS.md) et [checks.jsonl](../tests/fixtures/triplet/checks.jsonl). Compare les trois fils avec [conditions.jsonl](../tests/fixtures/triplet/conditions.jsonl). Les durées de 30, 36 et 27 secondes donnent **+6 s** et **−9 s**. B a reçu le test, mais seul l’ancien snapshot `b1` atteste une réussite. Aucun résultat n’est connu pour `b2`.
+
 ## Règles et contrôles
 
 Clique sur une session Codex ou Copilot CLI à l’accueil ou dans la liste. AgentReplay lit au plus **un fichier de consignes** dans le dossier où la session a démarré. Il privilégie `AGENTS.md`. Pour Copilot CLI, il essaie `CLAUDE.md` si `AGENTS.md` est absent. Le démarrage, l’actualisation, le survol et la navigation au clavier ne déclenchent aucune lecture automatique des consignes. Pour Claude Code et Antigravity, choisis le fichier manuellement.

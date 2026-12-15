@@ -732,6 +732,487 @@ async fn unreadable_report_keeps_the_last_review_outside_the_session_cache(
 }
 
 const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
+const CONDITIONS: &str = include_str!("../../../tests/fixtures/triplet/conditions.jsonl");
+
+async fn triplet_fixture(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    triplet_from(cx, "tests/fixtures/triplet").await
+}
+
+async fn triplet_from(
+    cx: &mut TestAppContext,
+    path: &str,
+) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.sources = Sources::parse(["--codex", path].into_iter().map(String::from)).unwrap();
+            for harness in Harness::ALL {
+                let library = view.sources.clone().load(harness);
+                view.browser(harness).replace_library(library);
+            }
+            view.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-codex", "Codex");
+    })
+    .unwrap();
+    (handle, view)
+}
+
+fn select_triplet(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        for key in ["space", "down", "space", "escape"] {
+            window.press(key, cx);
+        }
+        window.press("tab", cx);
+        assert_eq!(window.find("protocol-open").focused(), Some(true));
+        window.press("enter", cx);
+    })
+    .unwrap();
+}
+
+async fn open_triplet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    let (handle, view) = triplet_fixture(cx).await;
+    select_triplet(cx, handle);
+    (handle, view)
+}
+
+fn load_conditions(cx: &mut TestAppContext, handle: AnyWindowHandle, path: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.click("protocol-path", cx);
+        window.input(path, cx);
+        window.click("protocol-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut TestAppContext) {
+    let (handle, view) = open_triplet(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Durée observée").label(),
+            Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
+        );
+        assert!(window.find("Durée observée").visible());
+        window.press("escape", cx);
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+        let browser = &view.read(cx).codex;
+        assert_eq!(
+            browser.library.as_ref().unwrap().sessions[browser.session].id,
+            "demo-b"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_identifies_the_open_report_and_drops_deltas_on_read_error(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_triplet(cx).await;
+    let path = "tests/fixtures/triplet/conditions.jsonl";
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("une ligne par fil")
+        );
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("Fil 1 36 s")
+        );
+    })
+    .unwrap();
+    load_conditions(cx, handle, path);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("protocol-path", cx);
+        window.press("end", cx);
+        window.input(".missing", cx);
+        assert_eq!(window.find("protocol-source").label(), Some(path));
+        window.click("protocol-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("protocol-error").visible());
+        assert!(window.try_find("protocol-source").is_none());
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn refresh_invalidates_the_triplet_without_caching_its_report(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let cache = dir.0.join("cache");
+    let (handle, view) = open_triplet(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |view, _| view.sources.test_cache = Some(cache.clone()));
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A  +6 s")
+        );
+        view.update(cx, |view, _| {
+            let mut sources = Sources::parse(
+                [
+                    "--codex",
+                    "tests/fixtures/triplet/rollout-b.jsonl",
+                    "--codex",
+                    "tests/fixtures/triplet/rollout-a.jsonl",
+                ]
+                .into_iter()
+                .map(String::from),
+            )
+            .unwrap();
+            sources.test_cache = Some(cache.clone());
+            view.sources = sources;
+        });
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("protocol-status").is_none());
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+    })
+    .unwrap();
+    let index = std::fs::read_to_string(cache.join("codex-v1.json")).unwrap();
+    for private in ["conditions.jsonl", "initiale", "base-1", "calcul"] {
+        assert!(!index.contains(private));
+    }
+}
+
+async fn triplet_with_checks(cx: &mut TestAppContext) -> AnyWindowHandle {
+    let (handle, _) = triplet_fixture(cx).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.click("review", cx);
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("report-path", cx);
+        window.input("tests/fixtures/triplet/checks.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    select_triplet(cx, handle);
+    handle
+}
+
+#[gpui_kit::test]
+async fn protocol_rejects_snapshot_bound_to_a_different_edit(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conflict.jsonl");
+    std::fs::write(&path, CONDITIONS.replace("b2", "b1")).unwrap();
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("B · Snapshot incompatible")
+        );
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+        assert!(!window.find("B").label().unwrap().contains("Réussi"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_distinguishes_the_supplied_test_from_other_checks(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("other.jsonl");
+    let conditions = CONDITIONS
+        .replace("calcul", "total")
+        .replace(r#""edit":"e2","#, "");
+    std::fs::write(&path, conditions).unwrap();
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("B")
+                .label()
+                .unwrap()
+                .contains("Édition inconnue pour le snapshot b2")
+        );
+        let c = window.find("C");
+        let text = c.label().unwrap();
+        assert!(text.contains("Édition e2 (revue) · Snapshot c2"));
+        assert!(text.contains("Test fourni · total · Aucun résultat courant"));
+        assert!(text.contains("c2 · calcul · Échoué"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_keeps_prior_success_out_of_current_checks(cx: &mut TestAppContext) {
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let mut visited = Vec::new();
+        for _ in 0..10 {
+            for role in ["A", "B", "C"] {
+                if window.find(role).visible() && !visited.contains(&role) {
+                    visited.push(role);
+                }
+            }
+            window.press("pagedown", cx);
+        }
+        assert_eq!(visited, ["A", "B", "C"]);
+        assert!(
+            window
+                .find("A")
+                .label()
+                .unwrap()
+                .contains("a2 · lint · Sauté")
+        );
+        let b = window.find("B");
+        let details = b.label().unwrap();
+        assert!(details.contains("Modèle du journal · modele-1"));
+        assert!(details.contains("Test fourni · calcul"));
+        assert!(details.contains("b2 · Aucun résultat courant"));
+        assert!(details.contains("Historique\nb1 · calcul · Réussi"));
+        assert!(
+            window
+                .find("C")
+                .label()
+                .unwrap()
+                .contains("c2 · calcul · Échoué")
+        );
+        window.press("escape", cx);
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_compares_only_complete_measures_with_the_same_definition(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open_triplet(cx).await;
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| {
+            for session in &mut view.codex.library.as_mut().unwrap().sessions {
+                match session.id.as_str() {
+                    "demo-a" => session.stats.input.value = Some(0),
+                    "demo-b" => session.stats.output.partial = true,
+                    "demo-c" => session.native = false,
+                    _ => unreachable!(),
+                }
+            }
+        });
+    })
+    .unwrap();
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Tokens en entrée").label(),
+            Some("A 0    B 140    C 100\nB − A  +140    C − B  −40 · −28,6 %")
+        );
+        assert_eq!(
+            window.find("Tokens en sortie").label(),
+            Some("A 20    B 20 *    C 20")
+        );
+        assert_eq!(
+            window.find("Tours").label(),
+            Some("A 1    B 1    C 1\nB − A  Identique")
+        );
+        assert!(window.find("Erreurs").label().unwrap().contains("A 0"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_does_not_compare_an_agent_with_its_parent(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for file in ["rollout-a.jsonl", "rollout-b.jsonl"] {
+        std::fs::copy(format!("tests/fixtures/triplet/{file}"), dir.0.join(file)).unwrap();
+    }
+    let child = include_str!("../../../tests/fixtures/triplet/rollout-c.jsonl").replace(
+        r#""source":"cli""#,
+        r#""thread_source":"subagent","parent_thread_id":"demo-b""#,
+    );
+    std::fs::write(dir.0.join("rollout-c.jsonl"), child).unwrap();
+    let path = dir.0.join("conditions.jsonl");
+    let conditions = CONDITIONS.replacen(r#""codex_cli""#, r#""codex_agent","parent":"demo-b""#, 1);
+    std::fs::write(&path, conditions).unwrap();
+    let (handle, _) = triplet_from(cx, dir.0.to_str().unwrap()).await;
+    select_triplet(cx, handle);
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Durée observée").label(),
+            Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %")
+        );
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("C et B · Périmètres différents")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn declared_model_cannot_override_a_mixed_thread(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conditions.jsonl");
+    std::fs::write(
+        &path,
+        CONDITIONS.replacen(r#""variant":"C""#, r#""variant":"C","model":"modele-1""#, 1),
+    )
+    .unwrap();
+    let (handle, view) = open_triplet(cx).await;
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| {
+            let sessions = &mut view.codex.library.as_mut().unwrap().sessions;
+            let c = sessions.iter_mut().find(|s| s.id == "demo-c").unwrap();
+            c.models.insert("modele-2".into());
+        });
+    })
+    .unwrap();
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("C · Plusieurs modèles")
+        );
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn incompatible_or_unknown_conditions_keep_values_but_suspend_deltas(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conditions.jsonl");
+    let (handle, _) = open_triplet(cx).await;
+    for (i, (from, to, warning)) in [
+        (
+            r#""task":"prix""#,
+            r#""task":"autre""#,
+            "C · Tâche différente",
+        ),
+        (
+            r#""task":"prix""#,
+            r#""task":"prix","model":"autre""#,
+            "C · Modèle incompatible",
+        ),
+        ("base-1", "base-2", "C · Révision initiale différente"),
+        (
+            r#""initiale","test""#,
+            r#""autre","test""#,
+            "B · Consigne différente de A",
+        ),
+        ("calcul", "autre", "C · Test différent de B"),
+        (r#""no_test":true,"#, "", "A · Test fourni inconnu"),
+        (
+            r#""revision":"base-1","#,
+            "",
+            "C · Révision initiale inconnue",
+        ),
+        ("courte", "initiale", "C · Consigne identique à A"),
+        (
+            r#""variant":"C""#,
+            r#""variant":"B""#,
+            "Variante B en double",
+        ),
+        ("demo-c", "demo-b", "demo-b · Déclarations multiples"),
+        (r#""task":"prix""#, r#""task":" ""#, "Tâche inconnue"),
+        (
+            r#""edit":"e2""#,
+            r#""edit":"absent""#,
+            "C · Édition absente",
+        ),
+        (
+            r#""snapshot":"c2""#,
+            r#""snapshot":null"#,
+            "C · Snapshot inconnu",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&path, CONDITIONS.replacen(from, to, 1)).unwrap();
+        if i == 0 {
+            load_conditions(cx, handle, path.to_str().unwrap());
+        } else {
+            cx.update_window(handle, |_, window, cx| window.click("protocol-load", cx))
+                .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let status = window.find("protocol-status");
+            let text = status.label().unwrap();
+            assert!(text.contains(warning), "{warning} absent de {text}");
+            let duration = window.find("Durée observée");
+            let values = duration.label().unwrap();
+            assert!(!values.contains('−'));
+            assert!(values.contains("36 s"));
+        })
+        .unwrap();
+    }
+}
 
 fn unread(path: &std::path::Path, body: &str) {
     use std::{fs, time::SystemTime};

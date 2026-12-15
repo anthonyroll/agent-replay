@@ -1,5 +1,7 @@
 //! Documents de la revue locale. Aucun lien avec l’index.
 
+pub(crate) mod protocol;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -286,6 +288,12 @@ fn valid_id(s: &str) -> bool {
 }
 
 impl Observation {
+    fn applies_to(&self, harness: Harness, thread: &Session) -> bool {
+        self.source == source(harness, thread)
+            && self.thread == thread.id
+            && self.parent == thread.parent_id
+    }
+
     fn valid(&self) -> bool {
         [&self.source, &self.thread, &self.edit, &self.snapshot]
             .iter()
@@ -332,26 +340,59 @@ pub(crate) struct Review<'a> {
 }
 
 impl RuleBook {
+    pub fn snapshot_edit(
+        &self,
+        harness: Harness,
+        thread: &Session,
+        snapshot: &str,
+    ) -> Result<Option<&str>, &'static str> {
+        let mut edits = self
+            .observations
+            .iter()
+            .filter(|entry| entry.applies_to(harness, thread) && entry.snapshot == snapshot)
+            .map(|entry| entry.edit.as_str());
+        let first = edits.next();
+        if edits.any(|id| Some(id) != first) {
+            return Err("Snapshot lié à plusieurs éditions");
+        }
+        Ok(first)
+    }
+
     pub fn review<'a>(
         &'a self,
         rule: &'a Rule,
         harness: Harness,
-        thread: &Session,
+        thread: &'a Session,
         selected: usize,
+    ) -> Review<'a> {
+        self.review_snapshot(rule, harness, thread, selected, None)
+    }
+
+    pub fn review_snapshot<'a>(
+        &'a self,
+        rule: &'a Rule,
+        harness: Harness,
+        thread: &'a Session,
+        selected: usize,
+        declared: Option<&'a str>,
     ) -> Review<'a> {
         let mut by_edit = BTreeMap::new();
         let mut by_snapshot = BTreeMap::new();
         let mut ambiguous = BTreeSet::new();
+        // Une déclaration du protocole lie deux identifiants sans apporter de résultat.
+        if let Some(snapshot) = declared
+            && let Some(id) = thread.changes.get(selected).and_then(|edit| edit.call_id())
+        {
+            by_snapshot.insert(snapshot, id);
+            by_edit.insert(id, (snapshot, Vec::new()));
+        }
         // La correspondance édition ↔ snapshot vaut pour toutes les règles du fil.
         for entry in &self.observations {
-            if entry.source != source(harness, thread)
-                || entry.thread != thread.id
-                || entry.parent != thread.parent_id
-            {
+            if !entry.applies_to(harness, thread) {
                 continue;
             }
             let id = entry.edit.as_str();
-            if let Some(other) = by_snapshot.insert(&entry.snapshot, id)
+            if let Some(other) = by_snapshot.insert(entry.snapshot.as_str(), id)
                 && other != id
             {
                 ambiguous.extend([other, id]);

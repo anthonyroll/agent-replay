@@ -1,0 +1,3 @@
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_cli","thread":"demo-a","edit":"e2","snapshot":"a2","proof":{"kind":"check","id":"lint","status":"skipped"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_cli","thread":"demo-b","edit":"e1","snapshot":"b1","proof":{"kind":"check","id":"calcul","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_cli","thread":"demo-c","edit":"e2","snapshot":"c2","proof":{"kind":"check","id":"calcul","status":"failed"}}

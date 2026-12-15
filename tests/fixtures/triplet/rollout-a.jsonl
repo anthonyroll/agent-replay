@@ -1,0 +1,5 @@
+{"type":"session_meta","timestamp":"2026-12-10T10:00:00Z","payload":{"id":"demo-a","source":"cli","model":"modele-1"}}
+{"type":"event_msg","payload":{"type":"task_started","turn_id":"t1"}}
+{"type":"event_msg","payload":{"type":"patch_apply_end","call_id":"e1","status":"completed","success":true,"changes":{"src/prix.rs":{"type":"update","unified_diff":"@@ -1 +1 @@\n-1\n+2\n"}}}}
+{"type":"event_msg","payload":{"type":"patch_apply_end","call_id":"e2","status":"completed","success":true,"changes":{"src/prix.rs":{"type":"update","unified_diff":"@@ -1 +1 @@\n-2\n+3\n"}}}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:30Z","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":120,"output_tokens":20}}}}
