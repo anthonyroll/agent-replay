@@ -1,6 +1,7 @@
 [CmdletBinding(DefaultParameterSetName = 'Tests')]
 param(
     [Parameter(ParameterSetName = 'Tests')][switch]$Ui,
+    [Parameter(ParameterSetName = 'E2e')][switch]$E2e,
     [Parameter(ParameterSetName = 'Demo')][switch]$Demo
 )
 
@@ -11,12 +12,14 @@ try {
         'set -eu'
         'export CARGO_TARGET_DIR="$HOME/.cache/agent-replay/target" CARGO_PROFILE_DEV_DEBUG=0 CARGO_BUILD_JOBS=6'
     )
-    if (-not $Demo) {
+    if ($E2e) {
+        $commands += 'cargo test --locked --quiet ui::sessions::interaction::'
+    } elseif (-not $Demo) {
         & "$PSScriptRoot/check-docs.ps1"
         $commands += @(
             'cargo fmt --check'
             'cargo check --locked'
-            'cargo test --locked'
+            'cargo test --locked --quiet'
             'cargo clippy --locked --all-targets -- -D warnings'
         )
     }

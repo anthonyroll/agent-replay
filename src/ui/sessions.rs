@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod interaction;
 mod list;
 mod statistics;
 use list::Threads;
