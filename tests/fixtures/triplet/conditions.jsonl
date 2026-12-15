@@ -1,0 +1,3 @@
+{"source":"codex_cli","thread":"demo-c","variant":"C","task":"prix","revision":"base-1","prompt":"courte","test":"calcul","edit":"e2","snapshot":"c2"}
+{"source":"codex_cli","thread":"demo-a","variant":"A","task":"prix","revision":"base-1","prompt":"initiale","no_test":true,"edit":"e2","snapshot":"a2"}
+{"source":"codex_cli","thread":"demo-b","variant":"B","task":"prix","revision":"base-1","prompt":"initiale","test":"calcul","edit":"e2","snapshot":"b2"}

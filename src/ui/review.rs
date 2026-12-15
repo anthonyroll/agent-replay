@@ -17,7 +17,7 @@ use crate::{
     imports::{Harness, InstructionFile, InstructionRequest, Session, Sources, local_path},
     model::{
         Compliance,
-        local::{ReportBindings, ResultState, RuleBook, source},
+        local::{ReportBindings, ResultState, Rule, RuleBook, source},
     },
 };
 
@@ -37,7 +37,20 @@ pub(super) struct Panel {
     error: Option<&'static str>,
 }
 
+pub(super) fn status_label(status: &ResultState) -> &'static str {
+    match status {
+        ResultState::Observed(value) => check_label(*value),
+        ResultState::Conflict => "Contradictoire",
+        ResultState::Absent => "Absent",
+    }
+}
+
 impl Panel {
+    pub(super) fn selected_rule(&self) -> Option<(&RuleBook, &Rule)> {
+        let book = self.book.as_ref()?;
+        Some((book, &book.rules[self.selected]))
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<AgentReplay>) -> Self {
         Self {
             target: None,
@@ -304,11 +317,6 @@ impl Panel {
         if let Some(book) = &self.book {
             let rule = &book.rules[self.selected];
             let review = book.review(rule, harness, session, selected);
-            let status_label = |status: &ResultState| match status {
-                ResultState::Observed(value) => check_label(*value),
-                ResultState::Conflict => "Contradictoire",
-                ResultState::Absent => "Absent",
-            };
             let checks = review
                 .checks
                 .iter()

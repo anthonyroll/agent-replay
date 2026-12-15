@@ -1,5 +1,7 @@
 //! Documents de la revue locale. Aucun lien avec l’index.
 
+pub(crate) mod protocol;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
@@ -336,12 +338,30 @@ impl RuleBook {
         &'a self,
         rule: &'a Rule,
         harness: Harness,
-        thread: &Session,
+        thread: &'a Session,
         selected: usize,
+    ) -> Review<'a> {
+        self.review_snapshot(rule, harness, thread, selected, None)
+    }
+
+    pub fn review_snapshot<'a>(
+        &'a self,
+        rule: &'a Rule,
+        harness: Harness,
+        thread: &'a Session,
+        selected: usize,
+        declared: Option<&'a str>,
     ) -> Review<'a> {
         let mut by_edit = BTreeMap::new();
         let mut by_snapshot = BTreeMap::new();
         let mut ambiguous = BTreeSet::new();
+        // Une déclaration du protocole lie deux identifiants sans apporter de résultat.
+        if let Some(snapshot) = declared
+            && let Some(id) = thread.changes.get(selected).and_then(|edit| edit.call_id())
+        {
+            by_snapshot.insert(snapshot, id);
+            by_edit.insert(id, (snapshot, Vec::new()));
+        }
         // La correspondance édition ↔ snapshot vaut pour toutes les règles du fil.
         for entry in &self.observations {
             if entry.source != source(harness, thread)
@@ -351,7 +371,7 @@ impl RuleBook {
                 continue;
             }
             let id = entry.edit.as_str();
-            if let Some(other) = by_snapshot.insert(&entry.snapshot, id)
+            if let Some(other) = by_snapshot.insert(entry.snapshot.as_str(), id)
                 && other != id
             {
                 ambiguous.extend([other, id]);

@@ -12,13 +12,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI, de Codex, d
 
 **Détection des consignes.** Au clic sur une session Codex ou Copilot CLI, lire au plus un fichier de consignes dans son dossier de lancement. Dans [Modifications → Règles](docs/usage.md#règles-et-contrôles), les autres chemins attendent un choix explicite. La détection locale ne prouve pas la transmission. [Issue #13](https://github.com/anthonyroll/agent-replay/issues/13).
 
-**Prochaine étape.** [Tâche 14 — Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([issue #5](https://github.com/anthonyroll/agent-replay/issues/5)). Conserver la distinction entre résultats courants, historique et absence de preuve.
+**Tâche 14 — Comparaison de trois exécutions.** Dans **Statistiques**, ajoutez deux fils à la comparaison, puis ouvrez le [protocole A/B/C](docs/usage.md#protocole-abc). Le rapport local déclare les conditions. La règle ouverte fournit les contrôles par snapshot. [Issue #5](https://github.com/anthonyroll/agent-replay/issues/5).
 
-**Suite du plan.** Il reste huit tâches à réaliser, dont quatre dans l’ordre validé. Les tâches 18, 19, 21 et 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Prochaine étape.** [Tâche 15 — Respecter la préférence de réduction des animations](docs/specs/15-reduction-animations.spec.md) ([issue #6](https://github.com/anthonyroll/agent-replay/issues/6)).
+
+**Suite du plan.** Il reste sept tâches à réaliser, dont trois dans l’ordre validé. Les tâches 18, 19, 21 et 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 15 décembre 2026
 
-**10 lots livrés**
+**11 lots livrés**
 
 - [x] **V0** — Application native Rust et GPUI sous WSLg, deux démos et quatre snapshots avec contrôles simulés.
 - [x] **Copilot CLI** — Lecture locale des journaux `events.jsonl` et des exports OpenTelemetry, rapprochement des sources, contexte et modifications.
@@ -30,15 +32,15 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI, de Codex, d
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
 - [x] **Index local** — Réutilisation des journaux inchangés, actualisation des sessions, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
 - [x] **Règles et contrôles** — [Revue locale par édition](docs/usage.md#règles-et-contrôles), propositions, preuves de transmission, annotations du diff et historique par fil.
+- [x] **Protocole A/B/C** — [Comparaison de trois exécutions](docs/usage.md#protocole-abc), conditions de départ et contrôles du snapshot retenu.
 
 La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**8 [tâches à faire](#tâches-à-faire)**
+**7 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
 | [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
-| [Autres tâches](#autres-tâches-déjà-prévues) | 1 | Comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
 | [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
 | [Harness et configuration](#harness-et-configuration) | 2 | Configurer les favoris au premier lancement et regrouper les réglages. |
@@ -85,6 +87,12 @@ Les deux lectures déléguées ont identifié les points d’ouverture du détai
 **Vérifications.** Les trois nouveaux parcours GPUI sur profils fictifs couvrent le choix au clavier et à la souris, les références circulaires, la séparation des preuves, le cache, les chemins interdits et les résultats tardifs. Le formatage, la compilation, les tests, Clippy et les deux essais WSLg passent. Aucun journal personnel ni capture.
 
 **Revue du commit `843efa9`.** Après les deux revues, l’agent principal a corrigé la lecture des journaux dont l’en-tête suit un événement et empêché la réutilisation d’un même rapport de preuves pour deux documents pendant la revue d’un fil. Hors du [périmètre autorisé](docs/usage.md#règles-et-contrôles), conserver la sélection manuelle. Aucune publication demandée.
+
+### 15 décembre 2026 — Tâche 14, comparaison de trois exécutions
+
+**Objectif et décisions.** Après deux lectures déléguées sur la navigation et la revue, l’agent principal a intégré le protocole à la comparaison libre. Le [rapport fictif](tests/fixtures/triplet/conditions.jsonl) attribue les rôles par source, fil et parent. Les mesures couvrent le fil entier. Un modèle unique doit pouvoir lui être attribué. Les conditions et les contrôles restent hors de l’index.
+
+**Vérifications.** À 820 × 480, les parcours GPUI couvrent les bases A puis B, les écarts de +6 s et −9 s, les conditions absentes ou incompatibles, les mesures partielles, l’historique des contrôles et la disparition d’un fil. L’actualisation revient à la fiche de départ si le triplet perd un candidat.
 
 ### 15 décembre 2026 — Tâche 13, revue des règles
 
@@ -234,7 +242,7 @@ Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](doc
 
 - [x] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
   - [x] [13.1 Détecter les consignes à l’ouverture du détail d’une session](https://github.com/anthonyroll/agent-replay/issues/13)
-- [ ] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
+- [x] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
 
 ### Animations fluides dans toute l’application
 

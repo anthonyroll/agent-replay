@@ -1,4 +1,5 @@
 mod overview;
+mod protocol;
 
 use super::{
     AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, date_time, heading, row,
@@ -40,6 +41,7 @@ pub(super) struct Comparison {
     pub(super) scroll: gpui_kit::ScrollHandle,
     pub(super) choosing: bool,
     periods: bool,
+    protocol: Option<protocol::Panel>,
     selected: Vec<Key>,
     offset: usize,
 }
@@ -131,6 +133,11 @@ pub(super) fn refresh(mut browsers: [&mut Browser; 4], harness: Harness, library
         comparison
             .selected
             .retain(|key| key.harness != harness || columns(changed).any(|col| col.matches(key)));
+        if comparison.protocol.is_some() && comparison.selected.len() != 2 {
+            // Ne pas substituer silencieusement les écarts libres à ceux du triplet.
+            *comparison = Comparison::default();
+            continue;
+        }
         comparison.offset = comparison
             .offset
             .min(comparison.selected.len().saturating_sub(1));
@@ -212,6 +219,7 @@ impl Comparison {
     }
 
     pub(super) fn toggle(&mut self, key: Key) {
+        self.protocol = None;
         if let Some(i) = self.selected.iter().position(|k| k == &key) {
             self.selected.remove(i);
         } else {
@@ -242,6 +250,13 @@ impl Comparison {
             return overview::render(view, reference, self.periods, cx, p);
         }
         let count = self.selected.len();
+        if let Some(panel) = &self.protocol
+            && let [first, second] = self.selected.as_slice()
+            && let Some(one) = candidates().find(|col| col.matches(first))
+            && let Some(two) = candidates().find(|col| col.matches(second))
+        {
+            return panel.render([reference, one, two], view, cx, p);
+        }
         let per_page = if width_rem < 47. { 1 } else { 2 };
         let offset = self.offset.min(count.saturating_sub(per_page));
         let mut visible = vec![reference];
@@ -280,21 +295,12 @@ impl Comparison {
                     .disabled(offset + per_page >= count),
                 )
             })
-            .child(
-                Button::new("compare-clear")
-                    .outline()
-                    .small()
-                    .label("Quitter")
-                    .on_click(cx.listener(|view, _, window, cx| {
-                        view.current_browser().comparison = Self::default();
-                        window.focus(&view.comparison_focus, cx);
-                        cx.notify();
-                    })),
-            )
+            .child(quit_button(cx))
             .child(picker_button("Modifier…", view, cx));
         let mut content = div()
             .px_5()
             .child(bar)
+            .when(count == 2, |d| d.child(protocol::open_button(cx)))
             .child(table(&visible, offset, p))
             .child(p.note("— Indisponible     * Total partiel").mt_3())
             .child(
@@ -363,6 +369,18 @@ impl Comparison {
                 d.child(Threads::Candidates.render(view, count, cx))
             })
     }
+}
+
+fn quit_button(cx: &Context<AgentReplay>) -> Button {
+    Button::new("compare-clear")
+        .outline()
+        .small()
+        .label("Quitter")
+        .on_click(cx.listener(|view, _, window, cx| {
+            view.current_browser().comparison = Comparison::default();
+            window.focus(&view.comparison_focus, cx);
+            cx.notify();
+        }))
 }
 
 // La référence n'est pas proposée parmi les candidats. L'index aplati permet
