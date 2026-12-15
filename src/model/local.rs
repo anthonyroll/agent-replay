@@ -288,6 +288,12 @@ fn valid_id(s: &str) -> bool {
 }
 
 impl Observation {
+    fn applies_to(&self, harness: Harness, thread: &Session) -> bool {
+        self.source == source(harness, thread)
+            && self.thread == thread.id
+            && self.parent == thread.parent_id
+    }
+
     fn valid(&self) -> bool {
         [&self.source, &self.thread, &self.edit, &self.snapshot]
             .iter()
@@ -334,6 +340,24 @@ pub(crate) struct Review<'a> {
 }
 
 impl RuleBook {
+    pub fn snapshot_edit(
+        &self,
+        harness: Harness,
+        thread: &Session,
+        snapshot: &str,
+    ) -> Result<Option<&str>, &'static str> {
+        let mut edits = self
+            .observations
+            .iter()
+            .filter(|entry| entry.applies_to(harness, thread) && entry.snapshot == snapshot)
+            .map(|entry| entry.edit.as_str());
+        let first = edits.next();
+        if edits.any(|id| Some(id) != first) {
+            return Err("Snapshot lié à plusieurs éditions");
+        }
+        Ok(first)
+    }
+
     pub fn review<'a>(
         &'a self,
         rule: &'a Rule,
@@ -364,10 +388,7 @@ impl RuleBook {
         }
         // La correspondance édition ↔ snapshot vaut pour toutes les règles du fil.
         for entry in &self.observations {
-            if entry.source != source(harness, thread)
-                || entry.thread != thread.id
-                || entry.parent != thread.parent_id
-            {
+            if !entry.applies_to(harness, thread) {
                 continue;
             }
             let id = entry.edit.as_str();

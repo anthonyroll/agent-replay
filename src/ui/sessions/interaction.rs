@@ -813,6 +813,55 @@ async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut Tes
 }
 
 #[gpui_kit::test]
+async fn protocol_identifies_the_open_report_and_drops_deltas_on_read_error(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_triplet(cx).await;
+    let path = "tests/fixtures/triplet/conditions.jsonl";
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("une ligne par fil")
+        );
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("Fil 1 36 s")
+        );
+    })
+    .unwrap();
+    load_conditions(cx, handle, path);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("protocol-path", cx);
+        window.press("end", cx);
+        window.input(".missing", cx);
+        assert_eq!(window.find("protocol-source").label(), Some(path));
+        window.click("protocol-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("protocol-error").visible());
+        assert!(window.try_find("protocol-source").is_none());
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn refresh_invalidates_the_triplet_without_caching_its_report(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
     let cache = dir.0.join("cache");
@@ -905,6 +954,34 @@ async fn protocol_rejects_snapshot_bound_to_a_different_edit(cx: &mut TestAppCon
                 .contains("B − A")
         );
         assert!(!window.find("B").label().unwrap().contains("Réussi"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_distinguishes_the_supplied_test_from_other_checks(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("other.jsonl");
+    let conditions = CONDITIONS
+        .replace("calcul", "total")
+        .replace(r#""edit":"e2","#, "");
+    std::fs::write(&path, conditions).unwrap();
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("B")
+                .label()
+                .unwrap()
+                .contains("Édition inconnue pour le snapshot b2")
+        );
+        let c = window.find("C");
+        let text = c.label().unwrap();
+        assert!(text.contains("Édition e2 (revue) · Snapshot c2"));
+        assert!(text.contains("Test fourni · total · Aucun résultat courant"));
+        assert!(text.contains("c2 · calcul · Échoué"));
     })
     .unwrap();
 }

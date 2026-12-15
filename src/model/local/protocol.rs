@@ -4,26 +4,70 @@ use serde::Deserialize;
 
 use super::{Harness, Session, read, source, valid_id};
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+pub(crate) enum Variant {
+    A,
+    B,
+    C,
+    #[serde(other)]
+    Unknown,
+}
+
+impl Variant {
+    pub const ALL: [Self; 3] = [Self::A, Self::B, Self::C];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::A => "A",
+            Self::B => "B",
+            Self::C => "C",
+            Self::Unknown => "?",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum SuppliedTest<'a> {
+    None,
+    Provided(&'a str),
+    Unknown,
+    Conflict,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Conditions {
     source: String,
     thread: String,
     parent: Option<String>,
-    variant: Option<String>,
+    variant: Option<Variant>,
     pub task: Option<String>,
     pub model: Option<String>,
     pub revision: Option<String>,
     pub prompt: Option<String>,
-    pub test: Option<String>,
+    test: Option<String>,
     #[serde(default)]
-    pub no_test: bool,
+    no_test: bool,
     pub edit: Option<String>,
     pub snapshot: Option<String>,
 }
 
+impl Conditions {
+    pub fn supplied_test(&self) -> SuppliedTest<'_> {
+        match (self.no_test, self.test.as_deref()) {
+            (true, None) => SuppliedTest::None,
+            (false, Some(id)) if valid_id(id) => SuppliedTest::Provided(id),
+            (true, Some(_)) => SuppliedTest::Conflict,
+            _ => SuppliedTest::Unknown,
+        }
+    }
+}
+
 #[derive(Default)]
-pub(crate) struct Report(Vec<Conditions>);
+pub(crate) struct Report {
+    pub source: Option<String>,
+    rows: Vec<Conditions>,
+}
 
 impl Report {
     pub fn open(path: &Path) -> Result<Self, String> {
@@ -38,12 +82,10 @@ impl Report {
             let mut row: Conditions = serde_json::from_slice(line)
                 .map_err(|_| format!("Rapport JSONL invalide à la ligne {}.", ix + 1))?;
             for field in [
-                &mut row.variant,
                 &mut row.task,
                 &mut row.model,
                 &mut row.revision,
                 &mut row.prompt,
-                &mut row.test,
                 &mut row.edit,
                 &mut row.snapshot,
             ] {
@@ -53,7 +95,10 @@ impl Report {
             }
             rows.push(row);
         }
-        Ok(Self(rows))
+        Ok(Self {
+            source: Some(path.display().to_string()),
+            rows,
+        })
     }
 
     pub fn bind<'a>(
@@ -62,7 +107,7 @@ impl Report {
         session: &'a Session,
         issues: &mut Vec<String>,
     ) -> Assignment<'a> {
-        let mut matches = self.0.iter().filter(|row| {
+        let mut matches = self.rows.iter().filter(|row| {
             row.source == source(harness, session)
                 && row.thread == session.id
                 && row.parent == session.parent_id
@@ -74,8 +119,9 @@ impl Report {
             }
             (row, None) => row,
         };
-        let role = data.and_then(|d| d.variant.as_deref()).unwrap_or("?");
-        if !matches!(role, "A" | "B" | "C") {
+        let variant = data.and_then(|d| d.variant).unwrap_or(Variant::Unknown);
+        let role = variant.label();
+        if variant == Variant::Unknown {
             issues.push(format!("{} · Variante inconnue", session.id));
         }
         let declared = data.and_then(|d| d.model.as_deref());
@@ -93,32 +139,38 @@ impl Report {
                 None
             }
         };
-        Assignment { role, data, model }
+        Assignment {
+            variant,
+            data,
+            model,
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 pub(crate) struct Assignment<'a> {
-    pub role: &'a str,
+    pub variant: Variant,
     pub data: Option<&'a Conditions>,
     pub model: Option<&'a str>,
 }
 
 pub(crate) fn validate(runs: [Assignment<'_>; 3], issues: &mut Vec<String>) {
-    for role in ["A", "B", "C"] {
-        match runs.iter().filter(|run| run.role == role).count() {
+    for variant in Variant::ALL {
+        let role = variant.label();
+        match runs.iter().filter(|run| run.variant == variant).count() {
             0 => issues.push(format!("Variante {role} manquante")),
             1 => (),
             _ => issues.push(format!("Variante {role} en double")),
         }
     }
-    if runs.map(|run| run.role) != ["A", "B", "C"] {
+    if runs.map(|run| run.variant) != Variant::ALL {
         return;
     }
-    let [a, b, c] = runs.map(|run| run.data.expect("une variante identifiée a une déclaration"));
-    for run in runs {
-        let role = run.role;
-        let data = run.data.unwrap();
+    let [Some(a), Some(b), Some(c)] = runs.map(|run| run.data) else {
+        return;
+    };
+    for (run, data) in runs.into_iter().zip([a, b, c]) {
+        let role = run.variant.label();
         for (name, value, reference) in [
             ("Tâche", data.task.as_deref(), a.task.as_deref()),
             (
@@ -141,10 +193,14 @@ pub(crate) fn validate(runs: [Assignment<'_>; 3], issues: &mut Vec<String>) {
         if data.snapshot.is_none() {
             issues.push(format!("{role} · Snapshot inconnu"));
         }
-        match (role, data.no_test, data.test.is_some()) {
-            (_, false, false) => issues.push(format!("{role} · Test fourni inconnu")),
-            ("A", true, false) | ("B" | "C", false, true) => (),
-            ("A", _, _) => {
+        match (run.variant, data.supplied_test()) {
+            (_, SuppliedTest::Unknown) => issues.push(format!("{role} · Test fourni inconnu")),
+            (_, SuppliedTest::Conflict) => {
+                issues.push(format!("{role} · Déclarations de test contradictoires"))
+            }
+            (Variant::A, SuppliedTest::None)
+            | (Variant::B | Variant::C, SuppliedTest::Provided(_)) => (),
+            (Variant::A, _) => {
                 issues.push("A · Un test est déclaré pour la référence sans test".into())
             }
             _ => issues.push(format!("{role} · Test requis par le protocole")),
@@ -156,7 +212,10 @@ pub(crate) fn validate(runs: [Assignment<'_>; 3], issues: &mut Vec<String>) {
     if a.prompt.is_some() && c.prompt == a.prompt {
         issues.push("C · Consigne identique à A".into());
     }
-    if b.test.is_some() && c.test.is_some() && c.test != b.test {
+    if let (SuppliedTest::Provided(left), SuppliedTest::Provided(right)) =
+        (b.supplied_test(), c.supplied_test())
+        && left != right
+    {
         issues.push("C · Test différent de B".into());
     }
 }

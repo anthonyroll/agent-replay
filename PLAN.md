@@ -94,6 +94,8 @@ Les deux lectures déléguées ont identifié les points d’ouverture du détai
 
 **Vérifications.** À 820 × 480, les parcours GPUI couvrent les bases A puis B, les écarts de +6 s et −9 s, les conditions absentes ou incompatibles, les mesures partielles, l’historique des contrôles et la disparition d’un fil. L’actualisation revient à la fiche de départ si le triplet perd un candidat.
 
+**Revue de la tâche 14.** Les variantes et les états du test fourni ont une représentation commune au calcul et à l’affichage. Seul le contrôle de même identifiant sur le snapshot choisi renseigne le résultat du test. La revue peut retrouver une édition omise si une seule correspondance est attestée. Un rapport illisible retire les écarts précédents.
+
 ### 15 décembre 2026 — Tâche 13, revue des règles
 
 **Objectif et plan.** Pour l’édition sélectionnée, proposer un critère à partir d’un `AGENTS.md` choisi explicitement, puis séparer transmission, conformité et résultats par contrôle. Vérifier la revue rendue depuis des fichiers fictifs, la navigation dans les éditions et les quatre snapshots de démo. Terminer par les contrôles Rust et WSLg sans capture et la revue du diff.

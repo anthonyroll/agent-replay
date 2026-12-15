@@ -16,7 +16,7 @@ use super::{
 use crate::{
     imports::local_path,
     model::local::{
-        protocol::{Assignment, Report, validate},
+        protocol::{Assignment, Conditions, Report, SuppliedTest, Variant, validate},
         source,
     },
     ui::review::status_label,
@@ -92,11 +92,11 @@ impl Panel {
             col,
             assignment: self.report.bind(col.harness, col.session, &mut issues),
         });
-        runs.sort_by_key(|run| run.assignment.role);
+        runs.sort_by_key(|run| run.assignment.variant);
         validate(runs.map(|run| run.assignment), &mut issues);
         let details = runs.map(|run| run.details(view, &mut issues));
-        let labels = if runs.map(|r| r.assignment.role) == ["A", "B", "C"] {
-            ["A", "B", "C"]
+        let labels = if runs.map(|r| r.assignment.variant) == Variant::ALL {
+            Variant::ALL.map(Variant::label)
         } else {
             ["Fil 1", "Fil 2", "Fil 3"]
         };
@@ -132,7 +132,9 @@ impl Panel {
             .when_some(self.error.clone(), |d, error| {
                 d.child(p.status("protocol-error", error))
             });
-        let status = if issues.is_empty() {
+        let status = if self.report.source.is_none() {
+            "Écarts suspendus · Ouvrez un rapport local avec une ligne par fil pour identifier A, B et C.".into()
+        } else if issues.is_empty() {
             let mut status = vec![
                 "Conditions compatibles · Les écarts ne prouvent pas de causalité.".to_owned(),
             ];
@@ -184,7 +186,10 @@ impl Panel {
         }
         content = content
             .child(p.note("— Indisponible     * Total partiel").mt_2())
-            .child(heading("Conditions déclarées et contrôles").mt_5());
+            .child(heading("Conditions déclarées et contrôles").mt_5())
+            .when_some(self.report.source.clone(), |d, source| {
+                d.child(p.status("protocol-source", source))
+            });
         if let Some((book, rule)) = view.review.selected_rule() {
             content = content
                 .child(p.note(format!(
@@ -225,7 +230,7 @@ impl Run<'_> {
     fn details(self, view: &AgentReplay, issues: &mut Vec<String>) -> String {
         let col = self.col;
         let session = col.session;
-        let role = self.assignment.role;
+        let role = self.assignment.variant.label();
         let parent = session
             .parent_id
             .as_ref()
@@ -246,69 +251,100 @@ impl Run<'_> {
         if let Some(model) = &data.model {
             lines.push(format!("Modèle déclaré · {model}"));
         }
-        let test = match (data.no_test, data.test.as_deref()) {
-            (true, None) => "Aucun",
-            (false, None) => "Inconnu",
-            (false, Some(id)) => id,
-            (true, Some(_)) => "Déclarations contradictoires",
-        };
-        let snapshot = data.snapshot.as_deref().unwrap_or("Inconnu");
-        lines.extend([
-            format!(
-                "Variante {role} · Tâche {} · Révision initiale {}",
-                data.task.as_deref().unwrap_or("—"),
-                data.revision.as_deref().unwrap_or("—")
-            ),
-            format!(
-                "Consigne · {}    Test fourni · {test}",
-                data.prompt.as_deref().unwrap_or("—")
-            ),
-            format!(
-                "Édition {} · Snapshot {snapshot}",
-                data.edit.as_deref().unwrap_or("—")
-            ),
-        ]);
-        if let (Some(edit), Some(snapshot)) = (&data.edit, &data.snapshot) {
-            let mut edits = session
-                .changes
-                .iter()
-                .enumerate()
-                .filter(|(_, change)| change.call_id() == Some(edit.as_str()));
-            if let (Some((index, _)), None) = (edits.next(), edits.next()) {
-                if let Some((book, rule)) = view.review.selected_rule() {
-                    let review =
-                        book.review_snapshot(rule, col.harness, session, index, Some(snapshot));
-                    if review.snapshot.is_none() {
-                        issues.push(format!("{role} · Snapshot incompatible avec la revue"));
-                        lines.push("Contrôles écartés · Snapshot différent".into());
-                    } else {
-                        if review.ambiguous {
-                            lines.push("Preuves ambiguës écartées".into());
-                        }
-                        if review.checks.is_empty() {
-                            lines.push(format!("{snapshot} · Aucun résultat courant"));
-                        }
-                        for (id, status) in review.checks {
-                            lines.push(format!("{snapshot} · {id} · {}", status_label(&status)));
-                        }
-                        if !review.history.is_empty() {
-                            lines.push("Historique".into());
-                            for (previous, id, status) in review.history {
-                                lines
-                                    .push(format!("{previous} · {id} · {}", status_label(&status)));
-                            }
-                        }
-                    }
-                } else {
-                    lines.push("Aucun résultat courant chargé".into());
-                }
-            } else {
-                issues.push(format!("{role} · Édition absente ou ambiguë"));
-                lines.push("Contrôles sans attribution".into());
+        lines.push(format!(
+            "Variante {role} · Tâche {} · Révision initiale {}",
+            data.task.as_deref().unwrap_or("—"),
+            data.revision.as_deref().unwrap_or("—")
+        ));
+        let mut checks = Vec::new();
+        let supplied = data.supplied_test();
+        let status = match self.checks(view, data, &mut checks) {
+            Ok(status) => status.unwrap_or("Aucun résultat courant"),
+            Err(reason) => {
+                issues.push(format!("{role} · {reason}"));
+                checks.push(format!("Contrôles écartés · {reason}"));
+                "Sans attribution"
             }
-        } else {
-            lines.push("Contrôles sans attribution · Précisez l’édition et le snapshot.".into());
-        }
+        };
+        let test = match supplied {
+            SuppliedTest::None => "Aucun".into(),
+            SuppliedTest::Unknown => "Inconnu".into(),
+            SuppliedTest::Provided(id) => format!("{id} · {status}"),
+            SuppliedTest::Conflict => "Déclarations contradictoires".into(),
+        };
+        lines.push(format!(
+            "Consigne · {}    Test fourni · {test}",
+            data.prompt.as_deref().unwrap_or("—")
+        ));
+        lines.extend(checks);
         lines.join("\n")
+    }
+
+    fn checks(
+        self,
+        view: &AgentReplay,
+        data: &Conditions,
+        lines: &mut Vec<String>,
+    ) -> Result<Option<&'static str>, &'static str> {
+        let Some(snapshot) = data.snapshot.as_deref() else {
+            lines.push("Snapshot inconnu · Contrôles sans attribution".into());
+            return Ok(None);
+        };
+        let rule = view.review.selected_rule();
+        let col = self.col;
+        let (edit, origin) = match data.edit.as_deref() {
+            Some(id) => (id, ""),
+            None => {
+                let from_review = match rule {
+                    Some((book, _)) => book.snapshot_edit(col.harness, col.session, snapshot)?,
+                    None => None,
+                };
+                let Some(id) = from_review else {
+                    lines.push(format!(
+                        "Édition inconnue pour le snapshot {snapshot} · Contrôles sans attribution"
+                    ));
+                    return Ok(None);
+                };
+                (id, " (revue)")
+            }
+        };
+        lines.push(format!("Édition {edit}{origin} · Snapshot {snapshot}"));
+        let mut edits = col
+            .session
+            .changes
+            .iter()
+            .enumerate()
+            .filter(|(_, change)| change.call_id() == Some(edit));
+        let (Some((index, _)), None) = (edits.next(), edits.next()) else {
+            return Err("Édition absente ou ambiguë");
+        };
+        let Some((book, rule)) = rule else {
+            lines.push("Aucun résultat courant chargé".into());
+            return Ok(None);
+        };
+        let review = book.review_snapshot(rule, col.harness, col.session, index, Some(snapshot));
+        if review.snapshot.is_none() {
+            return Err("Snapshot incompatible avec la revue");
+        }
+        if review.ambiguous {
+            lines.push("Preuves ambiguës écartées".into());
+        }
+        let supplied = match data.supplied_test() {
+            SuppliedTest::Provided(id) => review.checks.get(id).map(status_label),
+            _ => None,
+        };
+        if review.checks.is_empty() {
+            lines.push(format!("{snapshot} · Aucun résultat courant"));
+        }
+        for (id, status) in review.checks {
+            lines.push(format!("{snapshot} · {id} · {}", status_label(&status)));
+        }
+        if !review.history.is_empty() {
+            lines.push("Historique".into());
+            for (previous, id, status) in review.history {
+                lines.push(format!("{previous} · {id} · {}", status_label(&status)));
+            }
+        }
+        Ok(supplied)
     }
 }

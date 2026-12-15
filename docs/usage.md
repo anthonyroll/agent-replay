@@ -111,7 +111,9 @@ Ouvre un [rapport de conditions JSONL](../tests/fixtures/triplet/conditions.json
 | B | Même identifiant que A | `"test":"calcul"` |
 | C | Identifiant distinct pour la version courte | Même identifiant de test que B |
 
-Reprends `source`, `thread` et, le cas échéant, `parent` affichés en bas du protocole. Indique `variant`, la tâche `task`, la révision de départ `revision` et le `snapshot` examiné. Pour rattacher les contrôles de la [règle ouverte](#règles-et-contrôles), ajoute l’identifiant d’édition `edit`. Si le journal ne précise aucun modèle, tu peux déclarer `model`. Plusieurs modèles dans le même fil empêchent d’attribuer ses totaux à un seul modèle.
+Reprends `source`, `thread` et, le cas échéant, `parent` affichés en bas du protocole. Indique `variant`, la tâche `task`, la révision de départ `revision` et le `snapshot` examiné. Si le journal ne précise aucun modèle, tu peux déclarer `model`. Plusieurs modèles dans le même fil empêchent d’attribuer ses totaux à un seul modèle.
+
+Pour retrouver le résultat du test fourni, utilise dans `test` l’identifiant du contrôle de la [règle ouverte](#règles-et-contrôles). Précise l’édition dans `edit` ou laisse la revue la retrouver par une association unique au snapshot du même fil. Sans ce lien, les mesures du fil restent disponibles, mais aucun contrôle ne lui est attribué. Une association contradictoire suspend les écarts.
 
 Les identifiants du rapport sont déclaratifs. En choisissant C, tu attestes que la consigne est plus courte. Une condition inconnue ou incompatible suspend les écarts. Une mesure partielle ou de définition différente reste affichée sans écart pour la paire concernée. Les pourcentages utilisent A pour **B − A**, puis B pour **C − B**. Une base nulle laisse uniquement la différence absolue.
 
