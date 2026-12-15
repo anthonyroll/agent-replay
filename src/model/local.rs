@@ -19,29 +19,37 @@ pub(crate) struct Rule {
 }
 
 impl Rule {
-    pub fn proposal(&self) -> String {
-        if !self.proposals.is_empty() {
-            return self
-                .proposals
-                .values()
-                .map(Proposal::description)
-                .collect::<Vec<_>>()
-                .join("\n\n");
+    pub fn proposals(&self) -> impl Iterator<Item = &Proposal> {
+        self.proposals.values()
+    }
+
+    pub fn propose(&mut self, proposal: Proposal) -> Result<(), &'static str> {
+        if !proposal.valid() {
+            return Err("Indiquez le contrôle, son outil, un critère et deux exemples distincts.");
         }
+        if self
+            .proposals
+            .get(&proposal.id)
+            .is_some_and(|p| p != &proposal)
+        {
+            return Err("Cet identifiant désigne déjà un autre contrôle.");
+        }
+        self.proposals.insert(proposal.id.clone(), proposal);
+        Ok(())
+    }
+
+    pub fn is_domain_boundary(&self) -> bool {
         let text = self
             .text
             .trim_end_matches('.')
             .to_lowercase()
             .replace('’', "'");
-        match text.as_str() {
+        matches!(
+            text.as_str(),
             "le cœur métier ne doit pas dépendre de l'infrastructure"
-            | "le domaine ne doit pas dépendre de l'infrastructure" => {
-                "Analyse statique · Interdire les imports de l’infrastructure depuis le domaine.\nExemple conforme · Injecter le protocole OrderRepository du domaine.\nViolation · Importer directement le stockage SQLite."
-            }
-            _ => {
-                "À apprécier · Précisez le critère observable, un exemple conforme et une violation."
-            }
-        }.into()
+                | "le domaine ne doit pas dépendre de l'infrastructure"
+                | "interdire au domaine de dépendre de l'infrastructure"
+        )
     }
 }
 
@@ -55,18 +63,18 @@ struct Declaration {
 
 #[derive(Deserialize, PartialEq)]
 #[serde(deny_unknown_fields)]
-struct Proposal {
-    id: String,
-    method: Method,
-    tool: String,
-    criterion: String,
-    example: String,
-    violation: String,
+pub(crate) struct Proposal {
+    pub id: String,
+    pub method: Method,
+    pub tool: String,
+    pub criterion: String,
+    pub example: String,
+    pub violation: String,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum Method {
+pub(crate) enum Method {
     Test,
     Lint,
     StaticAnalysis,
@@ -74,21 +82,9 @@ enum Method {
 }
 
 impl Proposal {
-    fn description(&self) -> String {
-        let method = match self.method {
-            Method::Test => "Test",
-            Method::Lint => "Règle de lint",
-            Method::StaticAnalysis => "Analyse statique",
-            Method::Ci => "Étape de CI",
-        };
-        format!(
-            "{method} · {} ({})\nCritère · {}\nExemple conforme · {}\nViolation · {}",
-            self.tool, self.id, self.criterion, self.example, self.violation
-        )
-    }
-
     fn valid(&self) -> bool {
         valid_id(&self.id)
+            && self.example.trim() != self.violation.trim()
             && [&self.tool, &self.criterion, &self.example, &self.violation]
                 .iter()
                 .all(|s| !s.trim().is_empty())
@@ -102,19 +98,19 @@ pub(crate) struct RuleBook {
     observations: Vec<Observation>,
 }
 
-fn read(path: &Path) -> Option<String> {
+fn read(path: &Path) -> Option<Vec<u8>> {
     const LIMIT: u64 = 1024 * 1024;
     let meta = fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() > LIMIT {
         return None;
     }
-    let mut text = String::new();
+    let mut bytes = Vec::new();
     fs::File::open(path)
         .ok()?
         .take(LIMIT + 1)
-        .read_to_string(&mut text)
+        .read_to_end(&mut bytes)
         .ok()?;
-    (text.len() as u64 <= LIMIT).then_some(text)
+    (bytes.len() as u64 <= LIMIT).then_some(bytes)
 }
 
 impl RuleBook {
@@ -123,8 +119,9 @@ impl RuleBook {
             return Err("Indiquez le chemin du fichier AGENTS.md.");
         }
         let document = read(path)
+            .and_then(|bytes| String::from_utf8(bytes).ok())
             .ok_or("AGENTS.md illisible. Vérifiez le chemin, l’UTF-8 et la limite de 1 Mio.")?;
-        let mut rules: Vec<_> = document
+        let rules: Vec<_> = document
             .trim_start_matches('\u{feff}')
             .lines()
             .enumerate()
@@ -148,54 +145,57 @@ impl RuleBook {
         if rules.is_empty() {
             return Err("Aucune règle dans ce document.");
         }
-        let mut warning = None;
-        let mut observations = Vec::new();
+        let mut book = Self {
+            source: path.display().to_string(),
+            rules,
+            warning: None,
+            observations: Vec::new(),
+        };
         if let Some(report) = report {
+            book.source.push_str(&format!(" · {}", report.display()));
             let data = read(report).unwrap_or_default();
-            for line in data
-                .trim_start_matches('\u{feff}')
-                .lines()
-                .filter(|line| !line.trim().is_empty())
-            {
-                if let Ok(entry) = serde_json::from_str::<Observation>(line)
-                    && let Ok(ix) = rules.binary_search_by_key(&entry.line, |rule| rule.line)
-                    && rules[ix].text == entry.rule
-                    && entry.valid()
-                {
-                    observations.push(entry);
-                } else if let Ok(entry) = serde_json::from_str::<Declaration>(line)
-                    && let Ok(ix) = rules.binary_search_by_key(&entry.line, |rule| rule.line)
-                    && rules[ix].text == entry.rule
-                    && entry.proposal.valid()
-                    && rules[ix]
-                        .proposals
-                        .get(&entry.proposal.id)
-                        .is_none_or(|p| p == &entry.proposal)
-                {
-                    rules[ix]
-                        .proposals
-                        .insert(entry.proposal.id.clone(), entry.proposal);
-                } else {
-                    warning = Some(
+            // Une ligne mal encodée ne doit pas invalider les autres observations.
+            let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data);
+            for line in data.split(|byte| *byte == b'\n') {
+                if !line.trim_ascii().is_empty() && !book.import_line(line) {
+                    book.warning = Some(
                         "Certaines lignes sont illisibles ou sans attribution. Elles ont été ignorées.",
                     );
                 }
             }
-            if observations.is_empty() && rules.iter().all(|rule| rule.proposals.is_empty()) {
-                warning = Some(
+            if book.observations.is_empty()
+                && book.rules.iter().all(|rule| rule.proposals.is_empty())
+            {
+                book.warning = Some(
                     "Rapport illisible ou sans entrée exploitable. Vérifiez le chemin et le format JSONL.",
                 );
             }
         }
-        Ok(Self {
-            source: match report {
-                Some(file) => format!("{} · {}", path.display(), file.display()),
-                None => path.display().to_string(),
-            },
-            rules,
-            warning,
-            observations,
-        })
+        Ok(book)
+    }
+
+    fn matching_rule(&mut self, line: usize, text: &str) -> Option<&mut Rule> {
+        let ix = self
+            .rules
+            .binary_search_by_key(&line, |rule| rule.line)
+            .ok()?;
+        self.rules.get_mut(ix).filter(|rule| rule.text == text)
+    }
+
+    fn import_line(&mut self, line: &[u8]) -> bool {
+        if let Ok(entry) = serde_json::from_slice::<Observation>(line)
+            && entry.valid()
+            && self.matching_rule(entry.line, &entry.rule).is_some()
+        {
+            self.observations.push(entry);
+            return true;
+        }
+        if let Ok(entry) = serde_json::from_slice::<Declaration>(line)
+            && let Some(rule) = self.matching_rule(entry.line, &entry.rule)
+        {
+            return rule.propose(entry.proposal).is_ok();
+        }
+        false
     }
 
     pub fn report_unavailable(&self) -> bool {

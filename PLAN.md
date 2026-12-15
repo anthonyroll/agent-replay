@@ -71,7 +71,9 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 **Responsabilités et décisions.** Les lectures déléguées ont vérifié les identifiants des imports et les parcours GPUI. Le principal a intégré le lecteur local, le rapprochement, la vue et les tests. Le rapport associe explicitement un snapshot à un identifiant d’édition unique dans un fil. Un appel réussi ne prouve ni l’envoi de la règle ni le respect de celle-ci. Les [exemples fictifs](tests/fixtures/review) couvrent les doublons, les conflits, les sous-agents et les propositions sans résultat.
 
-**Vérifications.** Sur une copie limitée à la tâche 13, le formatage, la compilation, les 117 tests dont 12 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi. Les avertissements Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture. La prochaine étape est la tâche 14.
+**Après revue.** Le formulaire **Proposer…** permet de choisir la méthode et de préciser le contrôle sans rédiger de rapport. La saisie et le JSONL partagent les mêmes validations. Le lecteur rapproche les règles au même endroit et décode chaque ligne du rapport séparément. Un octet invalide ne masque plus les autres résultats.
+
+**Vérifications.** Sur une copie limitée à la tâche 13, le formatage, la compilation, les 118 tests dont 13 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi. Les avertissements Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture. La prochaine étape est la tâche 14.
 
 ### 15 décembre 2026 — Tâche 12, actualisation des sessions
 

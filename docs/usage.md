@@ -96,6 +96,8 @@ Pour essayer, lance `agent-replay --copilot tests/fixtures/copilot` depuis la ra
 
 ### Décrire un contrôle
 
+Clique sur **Proposer…**. Choisis **Test** pour un comportement, **Lint** pour une convention, **Analyse statique** pour une dépendance interdite ou **CI** pour une étape du pipeline. Indique l’identifiant du contrôle, l’outil du projet, le critère observable, un exemple conforme et une violation. **Ajouter** conserve la proposition pour cette règle jusqu’à l’ouverture de nouveaux fichiers ou à la fermeture de la fenêtre. Si un résultat existe déjà dans le rapport ouvert, reprends son identifiant.
+
 Le rapport contient un objet JSON par ligne. Reprends le numéro de ligne dans `line` et le texte exact affiché dans `rule`. Une [proposition](../tests/fixtures/review/proposal.jsonl) précise le critère observable, un exemple conforme, une violation et l’outil du projet. Choisis `test`, `lint`, `static_analysis` ou `ci` pour `method`. Utilise le même `id` pour le résultat. Tu peux proposer plusieurs contrôles.
 
 ```json

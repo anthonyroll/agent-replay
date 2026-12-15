@@ -245,6 +245,54 @@ async fn local_rules_offer_a_criterion_without_claiming_execution(cx: &mut TestA
 }
 
 #[gpui_kit::test]
+async fn maintainer_can_define_a_lint_rule_without_running_it(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| open_review(window, cx, None))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("rule-next", cx);
+        window.click("propose", cx);
+        click_label(window, "Lint", cx);
+        window.click("proposal-add", cx);
+        assert!(window.find("proposal-error").visible());
+        for (field, text) in [
+            ("proposal-id", "longueur"),
+            ("proposal-tool", "Linter du projet"),
+            ("proposal-criterion", "Limiter les fonctions à 40 lignes"),
+            ("proposal-example", "Une fonction de 35 lignes"),
+            ("proposal-violation", "Une fonction de 55 lignes"),
+        ] {
+            window.click(field, cx);
+            window.input(text, cx);
+        }
+        window.click("proposal-add", cx);
+        let proposal = window.find("proposal");
+        let text = proposal.label().unwrap();
+        for expected in [
+            "Règle de lint",
+            "Linter du projet",
+            "40 lignes",
+            "35 lignes",
+            "55 lignes",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("longueur · Absent")
+        );
+        window.click("rule-prev", cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn checks_follow_the_edit_in_both_directions(cx: &mut TestAppContext) {
     let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
@@ -295,9 +343,14 @@ async fn checks_follow_the_edit_in_both_directions(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn review_keeps_independent_proofs_and_flags_conflicts(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let report = dir.0.join("mixed.jsonl");
+    let mut bytes = vec![0xff, b'\n'];
+    bytes.extend_from_slice(include_bytes!("../../../tests/fixtures/review/mixed.jsonl"));
+    std::fs::write(&report, bytes).unwrap();
     let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
-        open_review(window, cx, Some("tests/fixtures/review/mixed.jsonl"));
+        open_review(window, cx, report.to_str());
     })
     .unwrap();
     cx.run_until_parked();

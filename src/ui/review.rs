@@ -1,7 +1,10 @@
+mod proposal;
+
 use gpui_kit::{
     Context, Div, Entity, Window,
     component::{
         Disableable, Sizable,
+        button::Button,
         input::{Input, InputState},
     },
     div,
@@ -23,6 +26,7 @@ pub(super) struct Panel {
     report: Entity<InputState>,
     book: Option<RuleBook>,
     selected: usize,
+    draft: Option<proposal::Draft>,
     loading: bool,
     error: Option<&'static str>,
 }
@@ -34,6 +38,7 @@ impl Panel {
             report: cx.new(|cx| InputState::new(window, cx)),
             book: None,
             selected: 0,
+            draft: None,
             loading: false,
             error: None,
         }
@@ -84,25 +89,29 @@ impl Panel {
         cx: &Context<AgentReplay>,
     ) -> Div {
         let p = Palette::current(cx);
-        let field = |id: &'static str, label: &'static str, state: &Entity<InputState>| {
-            row().gap_3().child(p.note(label).w(rems(9.))).child(
-                div().min_w_0().flex_1().child(
-                    Input::new(state)
-                        .id(id)
-                        .small()
-                        .aria_label(label)
-                        .disabled(self.loading),
-                ),
-            )
-        };
+        if let (Some(draft), Some(book)) = (&self.draft, &self.book) {
+            return draft.render(&book.rules[self.selected], cx, p);
+        }
         let mut content = div()
             .px_6()
             .py_2()
             .flex()
             .flex_col()
             .gap_2()
-            .child(field("rules-path", "AGENTS.md", &self.instructions))
-            .child(field("report-path", "Rapport facultatif", &self.report))
+            .child(field(
+                "rules-path",
+                "AGENTS.md",
+                &self.instructions,
+                self.loading,
+                p,
+            ))
+            .child(field(
+                "report-path",
+                "Rapport facultatif",
+                &self.report,
+                self.loading,
+                p,
+            ))
             .child(
                 row()
                     .gap_3()
@@ -166,26 +175,74 @@ impl Panel {
                 Some((Compliance::Violation, why)) => format!("Violation · {why}"),
                 None => "Conformité non évaluée".into(),
             };
+            let nav = row()
+                .mt_2()
+                .gap_2()
+                .child(p.status("rule-source", format!("AGENTS.md:{}", rule.line)))
+                .child(div().flex_1())
+                .child(
+                    Button::new("propose")
+                        .small()
+                        .outline()
+                        .label("Proposer…")
+                        .disabled(self.loading)
+                        .on_click(cx.listener(|v, _, window, cx| {
+                            let panel = &mut v.review;
+                            if let Some(book) = &panel.book {
+                                panel.draft = Some(proposal::Draft::new(
+                                    &book.rules[panel.selected],
+                                    window,
+                                    cx,
+                                ));
+                            }
+                            cx.notify();
+                        })),
+                )
+                .child(
+                    p.button("rule-prev", "Règle précédente", cx, |v, _| {
+                        v.review.selected -= 1
+                    })
+                    .disabled(self.selected == 0),
+                )
+                .child(
+                    p.button("rule-next", "Règle suivante", cx, |v, _| {
+                        v.review.selected += 1
+                    })
+                    .disabled(self.selected + 1 == book.rules.len()),
+                );
+            let title = review
+                .snapshot
+                .map(|id| format!("Contrôles du snapshot {id}"))
+                .unwrap_or_else(|| "Contrôles de cette édition".into());
+            let checks = if checks.is_empty() {
+                "Aucun résultat".into()
+            } else {
+                checks
+            };
+            let history = if history.is_empty() {
+                "Aucun contrôle antérieur".into()
+            } else {
+                history
+            };
             content = content
-                .when_some(book.warning, |d, warning| d.child(p.status("report-warning", warning)))
-                .when(review.ambiguous, |d| d.child(p.status("binding-warning", "Attribution ambiguë ou identifiant absent. Les preuves concernées sont écartées.")))
-                .child(row().mt_2().gap_2()
-                    .child(p.status("rule-source", format!("AGENTS.md:{}", rule.line)))
-                    .child(div().flex_1())
-                    .child(p.button("rule-prev", "Règle précédente", cx, |v, _| v.review.selected -= 1)
-                        .disabled(self.selected == 0))
-                    .child(p.button("rule-next", "Règle suivante", cx, |v, _| v.review.selected += 1)
-                        .disabled(self.selected + 1 == book.rules.len())))
+                .when_some(book.warning, |d, warning| {
+                    d.child(p.status("report-warning", warning))
+                })
+                .when(review.ambiguous, |d| {
+                    let warning = "Attribution ambiguë ou identifiant absent. Les preuves concernées sont écartées.";
+                    d.child(p.status("binding-warning", warning))
+                })
+                .child(nav)
                 .child(p.note(book.source.clone()))
                 .child(heading(rule.text.clone()))
                 .child(p.status("transmission", transmission))
                 .child(p.status("compliance", compliance))
-                .child(heading(review.snapshot.map(|id| format!("Contrôles du snapshot {id}")).unwrap_or_else(|| "Contrôles de cette édition".into())).mt_2())
-                .child(p.status("current-checks", if checks.is_empty() { "Aucun résultat".into() } else { checks }))
+                .child(heading(title).mt_2())
+                .child(p.status("current-checks", checks))
                 .child(heading("Historique").mt_2())
-                .child(p.status("prior-checks", if history.is_empty() { "Aucun contrôle antérieur".into() } else { history }))
+                .child(p.status("prior-checks", history))
                 .child(heading("Proposition").mt_2())
-                .child(p.status("proposal", rule.proposal()));
+                .child(p.status("proposal", proposal::description(rule)));
         }
         div().flex_1().min_h_0().child(reader::document(
             "rule-review",
@@ -193,4 +250,22 @@ impl Panel {
             content.pb_6(),
         ))
     }
+}
+
+fn field(
+    id: &'static str,
+    label: &'static str,
+    state: &Entity<InputState>,
+    disabled: bool,
+    p: Palette,
+) -> Div {
+    row().gap_3().child(p.note(label).w(rems(9.))).child(
+        div().min_w_0().flex_1().child(
+            Input::new(state)
+                .id(id)
+                .small()
+                .aria_label(label)
+                .disabled(disabled),
+        ),
+    )
 }
