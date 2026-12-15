@@ -2,10 +2,22 @@ mod diff;
 mod home;
 #[cfg(test)]
 pub(crate) mod measurement;
+mod reader;
 mod sessions;
 mod theme;
 
-use gpui::{Context, Div, FontWeight, Role, SharedString, Window, div, prelude::*, px, rgb, svg};
+use gpui_kit::component::{
+    Selectable, Sizable,
+    button::Button,
+    h_flex,
+    radio::{Radio, RadioGroup},
+    tab::{Tab, TabBar},
+    window_paddings,
+};
+use gpui_kit::{
+    App, Context, Div, FocusHandle, FontWeight, Hsla, KeyBinding, Pixels, SharedString, Window,
+    div, prelude::*, rems, svg,
+};
 
 use crate::imports::{Harness, Sources};
 use crate::model::{CheckStatus, Compliance, Replay, Review, Transmission};
@@ -34,7 +46,25 @@ impl CacheAction {
     }
 }
 
-pub struct AgentReplay {
+gpui_kit::actions!(agent_replay, [Refresh, Dismiss]);
+
+pub(super) fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new("ctrl-r", Refresh, Some("AgentReplay")),
+        KeyBinding::new("escape", Dismiss, Some("AgentReplay")),
+    ]);
+}
+
+pub(super) struct AgentReplay {
+    workspace: FocusHandle,
+    _focus_lost: gpui_kit::Subscription,
+    appearance_focus: FocusHandle,
+    list_focus: FocusHandle,
+    detail_focus: FocusHandle,
+    comparison_focus: FocusHandle,
+    back_focus: FocusHandle,
+    saving: bool,
+    demo_patches: std::collections::BTreeMap<&'static str, diff::Patch>,
     replay: Replay,
     demo: usize,
     snapshot: usize,
@@ -49,10 +79,54 @@ pub struct AgentReplay {
 }
 
 impl AgentReplay {
-    pub fn new(sources: Sources, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(sources: Sources, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut view = Self::workspace(sources, Appearance::load(), window, cx);
+        #[cfg(test)]
+        if measurement::active() {
+            view.page = Page::Home;
+        }
+        view.reload(cx);
+        view
+    }
+
+    fn workspace(
+        sources: Sources,
+        appearance: Appearance,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        appearance.apply(cx);
+        let workspace = cx.focus_handle();
+        window.focus(&workspace, cx);
+        let replay = Replay::synthetic();
+        let demo_patches = replay
+            .demos()
+            .iter()
+            .flat_map(|demo| &demo.snapshots)
+            .map(|snapshot| {
+                (
+                    snapshot.id,
+                    diff::Patch::parse(replay.review(snapshot.id).diff),
+                )
+            })
+            .collect();
         let page = sources.initial().map_or(Page::Home, Page::Harness);
-        let mut view = Self {
-            replay: Replay::synthetic(),
+        Self {
+            _focus_lost: cx.on_focus_lost(window, |view, window, cx| {
+                let target = window
+                    .focus_lost_restore_target(cx)
+                    .unwrap_or_else(|| view.workspace.clone());
+                window.focus(&target, cx);
+            }),
+            workspace,
+            appearance_focus: cx.focus_handle().tab_stop(true),
+            list_focus: cx.focus_handle().tab_stop(true),
+            detail_focus: cx.focus_handle().tab_stop(true),
+            back_focus: cx.focus_handle().tab_stop(true),
+            comparison_focus: cx.focus_handle().tab_stop(true),
+            saving: false,
+            replay,
+            demo_patches,
             demo: 0,
             snapshot: 0,
             page,
@@ -60,16 +134,37 @@ impl AgentReplay {
             cache_action: CacheAction::Idle,
             copilot: Browser::new(Harness::Copilot),
             codex: Browser::new(Harness::Codex),
-            appearance: Appearance::load(),
+            appearance,
             settings: false,
             save_failed: false,
-        };
-        #[cfg(test)]
-        if measurement::active() {
-            view.page = Page::Home;
         }
-        view.reload(cx);
-        view
+    }
+
+    fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
+        if self.cache_action.busy() {
+            return;
+        }
+        match self.page {
+            Page::Home if !self.copilot.loading && !self.codex.loading => self.reload(cx),
+            Page::Harness(harness) if !self.browsers().0.loading => {
+                self.reload_library(harness, cx)
+            }
+            _ => return,
+        }
+        self.selection_changed(cx);
+    }
+
+    fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings {
+            self.close_settings(window, cx);
+        } else if matches!(self.page, Page::Harness(_))
+            && self.current_browser().statistics_key("escape")
+        {
+            window.focus(&self.comparison_focus, cx);
+            cx.notify();
+        } else {
+            cx.propagate();
+        }
     }
 
     fn reload(&mut self, cx: &mut Context<Self>) {
@@ -124,6 +219,14 @@ impl AgentReplay {
         }
     }
 
+    fn browsers(&self) -> (&Browser, &Browser) {
+        match self.page {
+            Page::Harness(Harness::Copilot) => (&self.copilot, &self.codex),
+            Page::Harness(Harness::Codex) => (&self.codex, &self.copilot),
+            _ => unreachable!("Bibliothèques hors session"),
+        }
+    }
+
     fn current_browser(&mut self) -> &mut Browser {
         let Page::Harness(harness) = self.page else {
             unreachable!("Sélection hors session")
@@ -132,95 +235,80 @@ impl AgentReplay {
     }
 
     fn header(&self, cx: &Context<Self>) -> Div {
-        let p = self.appearance.palette();
+        let p = Palette::current(cx);
         let pages = [
-            (Page::Home, "Accueil"),
-            (Page::Harness(Harness::Copilot), "Copilot CLI"),
-            (Page::Harness(Harness::Codex), "Codex"),
-            (Page::Demos, "Démos"),
+            ("home", Page::Home, "Accueil"),
+            (
+                "copilot",
+                Page::Harness(Harness::Copilot),
+                Harness::Copilot.label(),
+            ),
+            (
+                "codex",
+                Page::Harness(Harness::Codex),
+                Harness::Codex.label(),
+            ),
+            ("demos", Page::Demos, "Démos"),
         ];
+        let navigation = gpui_kit::base::Tabs::new("pages")
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_1()
+            .min_w_0()
+            .children(pages.map(|(id, page, label)| {
+                let active = self.page == page;
+                let fg = if active { p.text } else { p.muted };
+                let tab = gpui_kit::base::Tab::new(id)
+                    .accessibility_label(label)
+                    .selected(active)
+                    .gap_2()
+                    .px_3()
+                    .h_8()
+                    .rounded_md()
+                    .text_color(fg)
+                    .border_1()
+                    .border_color(gpui_kit::transparent_black())
+                    .when(active, |tab| {
+                        tab.bg(p.selected).font_weight(FontWeight::SEMIBOLD)
+                    })
+                    .when(!active, |tab| {
+                        tab.hover(|s| s.bg(p.hover).text_color(p.text))
+                    })
+                    .active(|s| s.bg(p.selected))
+                    .focus_visible(|s| s.border_color(p.focus))
+                    .on_click(cx.listener(move |view, _, _, cx| {
+                        view.page = page;
+                        view.settings = false;
+                        view.selection_changed(cx);
+                    }));
+                match page {
+                    Page::Harness(harness) => tab.child(brand(harness, 1.125, fg)).child(label),
+                    _ => tab.child(label),
+                }
+            }));
         row()
-            .h(px(62.))
+            .h(rems(3.5))
             .flex_shrink_0()
-            .px(px(20.))
-            .gap(px(18.))
-            .bg(rgb(p.panel))
+            .px_5()
+            .gap_4()
+            .bg(p.panel)
             .border_b_1()
-            .border_color(rgb(p.line))
+            .border_color(p.line)
             .child(
                 div()
-                    .text_size(px(17.))
+                    .text_lg()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child("AgentReplay"),
             )
-            .child(div().w(px(1.)).h(px(20.)).bg(rgb(p.line)))
+            .child(navigation)
             .child(
-                row()
-                    .gap(px(4.))
-                    .tab_group()
-                    .children(pages.into_iter().enumerate().map(|(i, (page, label))| {
-                        let active = self.page == page;
-                        let fg = if active { p.text } else { p.muted };
-                        let item = row()
-                            .id(("page", i))
-                            .role(Role::Tab)
-                            .aria_label(label)
-                            .aria_selected(active)
-                            .tab_index(i as isize)
-                            .gap(px(8.))
-                            .cursor_pointer()
-                            .px(px(12.))
-                            .h(px(38.))
-                            .text_color(rgb(fg))
-                            .rounded(px(6.))
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .when(active, |s| {
-                                s.bg(rgb(p.selected)).font_weight(FontWeight::SEMIBOLD)
-                            })
-                            .when(!active, |s| {
-                                s.hover(|s| s.bg(rgb(p.hover)).text_color(rgb(p.text)))
-                            })
-                            .active(|s| s.bg(rgb(p.selected)))
-                            .focus_visible(|s| s.border_color(rgb(p.focus)))
-                            .on_click(cx.listener(move |view, _, _, cx| {
-                                view.page = page;
-                                view.settings = false;
-                                cx.notify();
-                            }));
-                        let item = match page {
-                            Page::Harness(harness) => item.child(brand(harness, 19., fg)),
-                            _ => item,
-                        };
-                        item.child(label)
-                    })),
-            )
-            .child(div().flex_1())
-            .child(
-                row()
-                    .id("appearance")
-                    .role(Role::Button)
-                    .aria_label("Apparence")
+                Button::new("appearance")
+                    .outline()
+                    .track_focus(&self.appearance_focus)
+                    .selected(self.settings)
                     .aria_expanded(self.settings)
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .gap(px(8.))
-                    .px(px(10.))
-                    .h(px(38.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(rgb(p.line))
-                    .when(self.settings, |s| s.bg(rgb(p.selected)))
-                    .hover(|s| s.bg(rgb(p.hover)))
-                    .active(|s| s.bg(rgb(p.selected)))
-                    .focus_visible(|s| s.border_color(rgb(p.focus)))
-                    .child(
-                        svg()
-                            .data(include_bytes!("../../assets/icons/settings.svg"))
-                            .size(px(16.))
-                            .text_color(rgb(p.text)),
-                    )
-                    .child("Apparence")
+                    .label("Apparence")
                     .on_click(cx.listener(|view, _, _, cx| {
                         view.settings = !view.settings;
                         cx.notify();
@@ -228,58 +316,115 @@ impl AgentReplay {
             )
     }
 
-    fn options(&self, cx: &Context<Self>) -> Div {
-        let p = self.appearance.palette();
-        row()
-            .flex_shrink_0()
-            .px(px(24.))
-            .py(px(10.))
-            .gap(px(12.))
-            .border_b_1()
-            .border_color(rgb(p.line))
-            .child(p.note("Interface"))
-            .child(p.tabs(
-                "interface",
-                MODES.into_iter(),
-                self.appearance.interface,
-                cx,
-                |v, i, _| {
-                    v.appearance.interface = i;
-                    v.save_failed = v.appearance.save().is_err();
-                },
-            ))
-            .child(div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(rgb(p.line)))
-            .child(p.note("Code"))
-            .child(p.tabs(
-                "code",
-                SCHEMES.into_iter(),
-                self.appearance.code,
-                cx,
-                |v, i, _| {
-                    v.appearance.code = i;
-                    v.save_failed = v.appearance.save().is_err();
-                },
-            ))
-            .child(div().flex_1())
-            .child(p.button("close", "Fermer", cx, |v, _| v.settings = false))
+    fn close_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings = false;
+        window.focus(&self.appearance_focus, cx);
+        cx.notify();
     }
 
-    fn demos(&self, cx: &Context<Self>, width: gpui::Pixels) -> Div {
-        let panel = px(if width < px(980.) { 274. } else { 310. });
-        let p = self.appearance.palette();
+    fn options(&self, cx: &Context<Self>) -> Div {
+        let p = Palette::current(cx);
+        row()
+            .flex_shrink_0()
+            .px_5()
+            .py_3()
+            .gap_4()
+            .flex_wrap()
+            .border_b_1()
+            .border_color(p.line)
+            .child(p.note("Interface"))
+            .child(
+                RadioGroup::horizontal("interface")
+                    .children(
+                        [("interface-dark", MODES[0]), ("interface-light", MODES[1])]
+                            .map(|(id, label)| Radio::new(id).label(label)),
+                    )
+                    .selected_index(Some(self.appearance.interface))
+                    .on_change(cx.listener(|view, ix: &usize, _, cx| {
+                        if view.appearance.interface != *ix {
+                            view.appearance.interface = *ix;
+                            view.appearance.apply(cx);
+                            view.save_appearance(cx);
+                        }
+                    })),
+            )
+            .child(p.note("Code").ml_2())
+            .child(
+                RadioGroup::horizontal("code")
+                    .children(
+                        [
+                            ("code-dark", SCHEMES[0]),
+                            ("code-light", SCHEMES[1]),
+                            ("code-midnight", SCHEMES[2]),
+                        ]
+                        .map(|(id, label)| Radio::new(id).label(label)),
+                    )
+                    .selected_index(Some(self.appearance.code))
+                    .on_change(cx.listener(|view, ix: &usize, _, cx| {
+                        if view.appearance.code != *ix {
+                            view.appearance.code = *ix;
+                            view.save_appearance(cx);
+                        }
+                    })),
+            )
+            .child(
+                Button::new("close")
+                    .small()
+                    .label("Fermer")
+                    .ml_auto()
+                    .on_click(cx.listener(|view, _, window, cx| view.close_settings(window, cx))),
+            )
+    }
+
+    // Une seule écriture à la fois, y compris si plusieurs choix se succèdent rapidement.
+    fn save_appearance(&mut self, cx: &mut Context<Self>) {
+        self.save_failed = false;
+        cx.notify();
+        if self.saving {
+            return;
+        }
+        self.saving = true;
+        let appearance = self.appearance;
+        let save = cx.background_spawn(async move { appearance.save() });
+        cx.spawn(async move |view, cx| {
+            let failed = save.await.is_err();
+            let _ = view.update(cx, |view, cx| {
+                view.saving = false;
+                if view.appearance != appearance {
+                    view.save_appearance(cx);
+                } else if failed {
+                    view.save_failed = true;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn selection_changed(&mut self, cx: &mut Context<Self>) {
+        for harness in Harness::ALL {
+            let visible = self.page == Page::Harness(harness);
+            self.browser(harness).sync_diff(visible, cx);
+        }
+        cx.notify();
+    }
+
+    fn demos(&self, cx: &Context<Self>, width: Pixels, rem: Pixels) -> Div {
+        let panel = rem * if width < rem * 61. { 17. } else { 19.5 };
+        let p = Palette::current(cx);
         let demo = &self.replay.demos()[self.demo];
         let review = self.replay.review(demo.snapshots[self.snapshot].id);
         div()
             .flex_1()
-            .min_h(px(0.))
+            .min_h_0()
             .flex()
             .flex_col()
             .child(
                 row()
                     .flex_shrink_0()
-                    .px(px(20.))
-                    .h(px(58.))
-                    .gap(px(12.))
+                    .px_5()
+                    .h(rems(3.5))
+                    .gap_3()
                     .child(p.tabs(
                         "demo",
                         self.replay.demos().iter().map(|d| d.label),
@@ -306,35 +451,43 @@ impl AgentReplay {
             .child(
                 row()
                     .flex_shrink_0()
-                    .px(px(24.))
-                    .pb(px(18.))
-                    .pt(px(6.))
-                    .gap(px(18.))
+                    .px_6()
+                    .pb_4()
+                    .pt_1p5()
+                    .gap_4()
                     .child(p.note(review.rule_source))
-                    .child(div().flex_1().text_size(px(15.)).child(review.rule_text)),
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_size(rems(0.9375))
+                            .child(review.rule_text),
+                    ),
             )
             .child(
                 div()
                     .flex()
                     .flex_1()
-                    .min_h(px(0.))
+                    .min_h_0()
                     .border_t_1()
-                    .border_color(rgb(p.line))
+                    .border_color(p.line)
                     .child(diff::viewer(
                         review.snapshot_id,
-                        review.diff,
+                        &self.demo_patches[review.snapshot_id],
                         CODE[self.appearance.code],
                         width - panel,
+                        rem,
                     ))
                     .child(
                         div()
-                            .id("evaluation")
-                            .overflow_y_scroll()
                             .flex_shrink_0()
                             .w(panel)
                             .border_l_1()
-                            .border_color(rgb(p.line))
-                            .child(evaluation(&review, p)),
+                            .border_color(p.line)
+                            .child(reader::document(
+                                review.snapshot_id,
+                                "Évaluation",
+                                evaluation(&review, p),
+                            )),
                     ),
             )
     }
@@ -342,39 +495,33 @@ impl AgentReplay {
 
 impl Render for AgentReplay {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        for harness in Harness::ALL {
-            let visible = self.page == Page::Harness(harness);
-            self.browser(harness).sync_diff(visible, cx);
-        }
         #[cfg(test)]
         measurement::on_render(self, window, cx);
-        let p = self.appearance.palette();
-        let width = window.viewport_size().width;
+        let p = Palette::current(cx);
+        let frame = window_paddings(window);
+        let width = window.viewport_size().width - frame.left - frame.right;
         let root = div()
             .id("workspace")
             .size_full()
             .flex()
             .flex_col()
             .font_family("Inter")
-            .text_size(px(14.))
-            .line_height(px(21.))
-            .text_color(rgb(p.text))
-            .bg(rgb(p.bg))
-            .on_key_down(cx.listener(|view, event: &gpui::KeyDownEvent, window, cx| {
-                match event.keystroke.key.as_str() {
-                    "tab" if event.keystroke.modifiers.shift => window.focus_prev(cx),
-                    "tab" => window.focus_next(cx),
-                    "escape" if view.settings => {
-                        view.settings = false;
-                        cx.notify();
-                    }
-                    key if !view.settings
-                        && matches!(view.page, Page::Harness(_))
-                        && view.current_browser().statistics_key(key) =>
-                    {
-                        cx.notify()
-                    }
-                    _ => {}
+            .text_sm()
+            .line_height(rems(1.3125))
+            .text_color(p.text)
+            .bg(p.bg)
+            .track_focus(&self.workspace)
+            .key_context("AgentReplay")
+            .on_action(cx.listener(Self::refresh))
+            .on_action(cx.listener(Self::dismiss))
+            .on_key_down(cx.listener(|view, event: &gpui_kit::KeyDownEvent, _, cx| {
+                let key = event.keystroke.key.as_str();
+                if !view.settings
+                    && matches!(view.page, Page::Harness(_))
+                    && matches!(key, "pageup" | "pagedown")
+                    && view.current_browser().statistics_key(key)
+                {
+                    cx.notify();
                 }
             }))
             .child(self.header(cx))
@@ -384,52 +531,56 @@ impl Render for AgentReplay {
                     p.note(
                         "Échec de l’enregistrement. Les choix restent actifs dans cette fenêtre.",
                     )
-                    .px(px(24.)),
+                    .px_6(),
                 )
             });
-        let code = CODE[self.appearance.code];
+
         root.child(match self.page {
             Page::Home => self.home(cx),
-            Page::Demos => self.demos(cx, width),
-            Page::Harness(harness) => {
-                let (current, other) = match harness {
-                    Harness::Copilot => (&self.copilot, &self.codex),
-                    Harness::Codex => (&self.codex, &self.copilot),
-                };
-                current.render(other, cx, p, code, width, self.cache_action.busy())
-            }
+            Page::Demos => self.demos(cx, width, window.rem_size()),
+            Page::Harness(_) => self.browsers().0.render(self, cx, window, width),
         })
     }
 }
 
-fn brand(harness: Harness, size: f32, color: u32) -> impl IntoElement {
+fn brand(harness: Harness, size: f32, color: Hsla) -> impl IntoElement {
     let bytes: &[u8] = match harness {
         Harness::Copilot => include_bytes!("../../assets/icons/copilot.svg"),
         Harness::Codex => include_bytes!("../../assets/icons/codex.svg"),
     };
     svg()
         .data(bytes)
-        .size(px(size))
+        .size(rems(size))
         .flex_shrink_0()
-        .text_color(rgb(color))
+        .text_color(color)
 }
 
 fn row() -> Div {
-    div().flex().items_center()
+    h_flex()
 }
 fn heading(text: impl Into<SharedString>) -> Div {
     div()
-        .text_size(px(15.))
+        .text_size(rems(0.9375))
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into())
 }
 
 impl Palette {
+    fn status(self, id: &'static str, text: impl Into<SharedString>) -> impl IntoElement {
+        use gpui_kit::TestSupportExt;
+        let text = text.into();
+        self.note(text.clone())
+            .id(id)
+            .test_support()
+            .role(gpui_kit::Role::Status)
+            .aria_label(text)
+    }
+
     fn note(self, text: impl Into<SharedString>) -> Div {
         div()
-            .text_color(rgb(self.muted))
-            .text_size(px(13.))
-            .line_height(px(20.))
+            .text_color(self.muted)
+            .text_size(rems(0.8125))
+            .line_height(rems(1.25))
             .child(text.into())
     }
 
@@ -438,27 +589,15 @@ impl Palette {
         id: &'static str,
         text: &'static str,
         cx: &Context<AgentReplay>,
-        action: fn(&mut AgentReplay, &mut Context<AgentReplay>),
-    ) -> impl IntoElement + use<> {
-        div()
-            .id(id)
-            .role(Role::Button)
-            .aria_label(text)
-            .tab_index(0)
-            .cursor_pointer()
-            .border_1()
-            .border_color(rgb(self.line))
-            .rounded(px(6.))
-            .px(px(11.))
-            .py(px(6.))
-            .hover(|s| s.bg(rgb(self.hover)))
-            .active(|s| s.bg(rgb(self.selected)))
-            .focus_visible(|s| s.border_color(rgb(self.focus)))
-            .text_size(px(13.))
-            .child(text)
-            .on_click(cx.listener(move |v, _, _, cx| {
-                action(v, cx);
-                cx.notify();
+        action: impl Fn(&mut AgentReplay, &mut Context<AgentReplay>) + 'static,
+    ) -> Button {
+        Button::new(id)
+            .outline()
+            .small()
+            .label(text)
+            .on_click(cx.listener(move |view, _, _, cx| {
+                action(view, cx);
+                view.selection_changed(cx);
             }))
     }
 
@@ -469,41 +608,22 @@ impl Palette {
         selected: usize,
         cx: &Context<AgentReplay>,
         select: fn(&mut AgentReplay, usize, &mut Context<AgentReplay>),
-    ) -> Div {
-        row()
-            .tab_group()
-            .gap(px(4.))
-            .children(choices.enumerate().map(|(index, label)| {
-                let active = index == selected;
-                let label: SharedString = label.into();
-                div()
-                    .id((name, index))
-                    .role(Role::Tab)
-                    .aria_label(label.clone())
-                    .aria_selected(active)
-                    .tab_index(index as isize)
-                    .cursor_pointer()
-                    .rounded(px(6.))
-                    .px(px(11.))
-                    .py(px(6.))
-                    .border_1()
-                    .border_color(gpui::transparent_black())
-                    .text_color(rgb(if active { self.text } else { self.muted }))
-                    .when(active, |s| {
-                        s.bg(rgb(self.selected)).font_weight(FontWeight::SEMIBOLD)
-                    })
-                    .when(!active, |s| {
-                        s.hover(|s| s.bg(rgb(self.hover)).text_color(rgb(self.text)))
-                    })
-                    .active(|s| s.bg(rgb(self.selected)))
-                    .focus_visible(|s| s.border_color(rgb(self.focus)))
-                    .child(label)
-                    .on_click(cx.listener(move |view, _, _, cx| {
-                        if !active {
-                            select(view, index, cx);
-                            cx.notify();
-                        }
-                    }))
+    ) -> TabBar {
+        TabBar::new(name)
+            .segmented()
+            .small()
+            .children(choices.enumerate().map(|(ix, label)| {
+                Tab::new()
+                    .label(label)
+                    .when(name == "section", |tab| tab.flex_1())
+                    .when(selected == ix, |tab| tab.font_weight(FontWeight::SEMIBOLD))
+            }))
+            .selected_index(selected)
+            .on_click(cx.listener(move |view, ix: &usize, _, cx| {
+                if *ix != selected {
+                    select(view, *ix, cx);
+                    view.selection_changed(cx);
+                }
             }))
     }
 }
@@ -525,11 +645,11 @@ fn evaluation(review: &Review, p: Palette) -> Div {
     };
     let current = review.current.map(check_label).unwrap_or("Aucun");
     div()
-        .px(px(20.))
-        .pb(px(24.))
+        .px_5()
+        .pb_6()
         .child(
             row()
-                .h(px(60.))
+                .h(rems(3.75))
                 .child(heading(format!("Évaluation de {}", review.snapshot_id))),
         )
         .child(fact(p, "Transmission", transmission, evidence))
@@ -542,23 +662,23 @@ fn evaluation(review: &Review, p: Palette) -> Div {
         .child(
             row()
                 .justify_between()
-                .py(px(14.))
+                .py_4()
                 .child("Contrôle simulé")
                 .child(heading(current)),
         )
         .child(
             div()
                 .border_t_1()
-                .border_color(rgb(p.line))
-                .pt(px(14.))
+                .border_color(p.line)
+                .pt_4()
                 .child("Historique des contrôles")
                 .when(review.history.is_empty(), |history| {
-                    history.child(p.note("Aucun contrôle antérieur.").mt(px(8.)))
+                    history.child(p.note("Aucun contrôle antérieur.").mt_2())
                 })
                 .children(review.history.iter().map(|item| {
                     row()
                         .justify_between()
-                        .mt(px(8.))
+                        .mt_2()
                         .child(p.note(item.snapshot_id))
                         .child(p.note(check_label(item.status)))
                 })),
@@ -567,11 +687,11 @@ fn evaluation(review: &Review, p: Palette) -> Div {
 
 fn fact(p: Palette, label: &'static str, value: &'static str, detail: &'static str) -> Div {
     div()
-        .py(px(14.))
+        .py_4()
         .border_b_1()
-        .border_color(rgb(p.line))
+        .border_color(p.line)
         .child(row().justify_between().child(label).child(heading(value)))
-        .child(p.note(detail).mt(px(8.)))
+        .child(p.note(detail).mt_2())
 }
 
 fn check_label(status: CheckStatus) -> &'static str {

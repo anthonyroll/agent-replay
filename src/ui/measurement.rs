@@ -1,7 +1,7 @@
 //! Essai WSLg isolé, sans découverte automatique ni instrumentation du binaire livré.
 use super::{AgentReplay, Page, sessions::DiffState};
 use crate::imports::{Harness, Sources};
-use gpui::{Context, Window};
+use gpui_kit::{Context, Window};
 use std::{
     sync::atomic::{AtomicU64, Ordering},
     time::{Duration, Instant},
@@ -98,7 +98,7 @@ pub(super) fn on_render(view: &AgentReplay, window: &mut Window, cx: &Context<Ag
         );
         entity.update(cx, |view, cx| {
             advance(sample.name, view, cx);
-            cx.notify();
+            view.selection_changed(cx);
         });
     });
 }

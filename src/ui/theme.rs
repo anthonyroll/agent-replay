@@ -1,19 +1,24 @@
+use gpui_kit::{
+    App, Hsla,
+    component::{ActiveTheme, Theme, ThemeMode},
+    rgb,
+};
 use serde_json::{Value, json};
 use std::{env, fs, io, path::PathBuf};
 
 #[derive(Clone, Copy)]
-pub struct Palette {
-    pub bg: u32,
-    pub panel: u32,
-    pub text: u32,
-    pub muted: u32,
-    pub line: u32,
-    pub hover: u32,
-    pub selected: u32,
-    pub focus: u32,
+struct Colors {
+    bg: u32,
+    panel: u32,
+    text: u32,
+    muted: u32,
+    line: u32,
+    hover: u32,
+    selected: u32,
+    focus: u32,
 }
 
-pub const DARK: Palette = Palette {
+const DARK: Colors = Colors {
     bg: 0x191a1d,
     panel: 0x151619,
     text: 0xf2f2f3,
@@ -23,7 +28,7 @@ pub const DARK: Palette = Palette {
     selected: 0x303238,
     focus: 0xc3ceeb,
 };
-pub const LIGHT: Palette = Palette {
+const LIGHT: Colors = Colors {
     bg: 0xffffff,
     panel: 0xf7f8fa,
     text: 0x191b21,
@@ -34,19 +39,51 @@ pub const LIGHT: Palette = Palette {
     focus: 0x33476f,
 };
 
-#[derive(Clone, Copy)]
-pub struct Code {
-    pub bg: u32,
-    pub text: u32,
-    pub muted: u32,
-    pub header: u32,
-    pub add: u32,
-    pub add_bg: u32,
-    pub del: u32,
-    pub del_bg: u32,
+pub(super) fn color(value: u32) -> Hsla {
+    rgb(value).into()
 }
 
-pub const CODE: [Code; 3] = [
+#[derive(Clone, Copy)]
+pub(super) struct Palette {
+    pub(super) bg: Hsla,
+    pub(super) panel: Hsla,
+    pub(super) text: Hsla,
+    pub(super) muted: Hsla,
+    pub(super) line: Hsla,
+    pub(super) hover: Hsla,
+    pub(super) selected: Hsla,
+    pub(super) focus: Hsla,
+}
+
+impl Palette {
+    pub(super) fn current(cx: &App) -> Self {
+        let theme = cx.theme();
+        Self {
+            bg: theme.background,
+            panel: theme.sidebar,
+            text: theme.foreground,
+            muted: theme.muted_foreground,
+            line: theme.border,
+            hover: theme.accent,
+            selected: theme.list_active,
+            focus: theme.ring,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Code {
+    pub(super) bg: u32,
+    pub(super) text: u32,
+    pub(super) muted: u32,
+    pub(super) header: u32,
+    pub(super) add: u32,
+    pub(super) add_bg: u32,
+    pub(super) del: u32,
+    pub(super) del_bg: u32,
+}
+
+pub(super) const CODE: [Code; 3] = [
     Code {
         bg: 0x16171a,
         text: 0xe2e4e9,
@@ -79,13 +116,13 @@ pub const CODE: [Code; 3] = [
     },
 ];
 
-pub const MODES: [&str; 2] = ["Sombre", "Clair"];
-pub const SCHEMES: [&str; 3] = ["Sombre", "Clair", "Minuit"];
+pub(super) const MODES: [&str; 2] = ["Sombre", "Clair"];
+pub(super) const SCHEMES: [&str; 3] = ["Sombre", "Clair", "Minuit"];
 
-#[derive(Default, Debug, PartialEq, Eq)]
-pub struct Appearance {
-    pub interface: usize,
-    pub code: usize,
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub(super) struct Appearance {
+    pub(super) interface: usize,
+    pub(super) code: usize,
 }
 
 fn path() -> Option<PathBuf> {
@@ -102,11 +139,35 @@ fn path() -> Option<PathBuf> {
 }
 
 impl Appearance {
-    pub fn palette(&self) -> Palette {
-        [DARK, LIGHT][self.interface]
+    pub(super) fn apply(&self, cx: &mut App) {
+        let (mode, palette) = if self.interface == 0 {
+            (ThemeMode::Dark, DARK)
+        } else {
+            (ThemeMode::Light, LIGHT)
+        };
+        Theme::change(mode, None, cx);
+        Theme::update(cx, |theme| {
+            theme.font_family = "Inter".into();
+            theme.mono_font_family = "JetBrains Mono".into();
+            // Les listes défilantes doivent conserver le contour du focus à l’intérieur.
+            theme.focus_ring = false;
+            let colors = &mut theme.colors;
+            colors.background = color(palette.bg);
+            colors.foreground = color(palette.text);
+            colors.sidebar = color(palette.panel);
+            colors.border = color(palette.line);
+            colors.muted_foreground = color(palette.muted);
+            colors.accent = color(palette.hover);
+            colors.accent_foreground = colors.foreground;
+            colors.list_active = color(palette.selected);
+            colors.ring = color(palette.focus);
+            colors.tab_active = colors.list_active;
+            colors.tab_active_foreground = colors.foreground;
+            colors.tab_foreground = colors.muted_foreground;
+        });
     }
 
-    pub fn load() -> Self {
+    pub(super) fn load() -> Self {
         path()
             .and_then(|p| fs::read_to_string(p).ok())
             .map(|s| Self::parse(&s))
@@ -127,7 +188,7 @@ impl Appearance {
         }
     }
 
-    pub fn save(&self) -> io::Result<()> {
+    pub(super) fn save(&self) -> io::Result<()> {
         let path =
             path().ok_or_else(|| io::Error::other("Dossier de configuration introuvable"))?;
         fs::create_dir_all(path.parent().unwrap())?;

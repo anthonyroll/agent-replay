@@ -1,10 +1,17 @@
 mod overview;
 
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, agent_label, date_time, heading, row, short_id,
+    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, date_time, heading, row,
+    short_id,
 };
-use crate::imports::{Origin, stats::Metric};
-use gpui::{Context, Div, FontWeight, Pixels, Role, div, prelude::*, px, rgb};
+use crate::imports::{Library, Origin, stats::Metric};
+use gpui_kit::{
+    Context, Div, FontWeight, ScrollStrategy,
+    component::{Disableable, Sizable, button::Button},
+    div,
+    prelude::*,
+    rems,
+};
 
 const LABELS: [&str; 10] = [
     "Durée observée",
@@ -20,7 +27,7 @@ const LABELS: [&str; 10] = [
 ];
 
 #[derive(Clone, PartialEq, Eq)]
-struct Key {
+pub(super) struct Key {
     harness: Harness,
     origin: Origin,
     id: String,
@@ -29,21 +36,21 @@ struct Key {
 
 #[derive(Default)]
 pub(super) struct Comparison {
-    pub(super) scroll: gpui::ScrollHandle,
-    choosing: bool,
+    pub(super) scroll: gpui_kit::ScrollHandle,
+    pub(super) choosing: bool,
     periods: bool,
     selected: Vec<Key>,
     offset: usize,
 }
 
 #[derive(Clone, Copy)]
-struct Column<'a> {
+pub(super) struct Column<'a> {
     harness: Harness,
     session: &'a Session,
 }
 
 impl Column<'_> {
-    fn key(self) -> Key {
+    pub(super) fn key(self) -> Key {
         Key {
             harness: self.harness,
             origin: self.session.origin,
@@ -93,27 +100,74 @@ fn columns(browser: &Browser) -> impl Iterator<Item = Column<'_>> {
         })
 }
 
-pub(super) fn reconcile(first: &mut Browser, second: &mut Browser) {
-    let mut a = std::mem::take(&mut first.comparison);
-    let mut b = std::mem::take(&mut second.comparison);
-    for comparison in [&mut a, &mut b] {
-        comparison.selected.retain(|key| {
-            columns(first)
-                .chain(columns(second))
-                .any(|col| col.matches(key))
-        });
-        comparison.offset = comparison
-            .offset
-            .min(comparison.selected.len().saturating_sub(1));
+// Les deux sélecteurs peuvent pointer vers la bibliothèque qui vient de changer.
+pub(super) fn refresh(browser: &mut Browser, other: &mut Browser, library: Library) {
+    let highlighted = |a: &Browser, b: &Browser| {
+        if a.comparison.choosing {
+            candidate(a, b, a.cursor).map(Column::key)
+        } else {
+            None
+        }
+    };
+    let here = highlighted(browser, other);
+    let there = highlighted(other, browser);
+    browser.replace_library(library);
+    reconcile(browser, other, here);
+    reconcile(other, browser, there);
+}
+
+fn reconcile(browser: &mut Browser, other: &Browser, highlighted: Option<Key>) {
+    let mut comparison = std::mem::take(&mut browser.comparison);
+    let all = || columns(browser).chain(columns(other));
+    comparison
+        .selected
+        .retain(|key| all().any(|col| col.matches(key)));
+    comparison.offset = comparison
+        .offset
+        .min(comparison.selected.len().saturating_sub(1));
+    if comparison.choosing {
+        let count = (browser.threads.len() + other.threads.len()).saturating_sub(1);
+        browser.cursor = highlighted
+            .and_then(|key| {
+                (0..count)
+                    .find(|&ix| candidate(browser, other, ix).is_some_and(|col| col.matches(&key)))
+            })
+            .unwrap_or(0);
+        if count > 0 {
+            browser
+                .detail_scroll
+                .scroll_to_item(browser.cursor, ScrollStrategy::Nearest);
+        }
     }
-    first.comparison = a;
-    second.comparison = b;
+    browser.comparison = comparison;
+}
+
+fn picker_button(label: &'static str, view: &AgentReplay, cx: &Context<AgentReplay>) -> Button {
+    Button::new("compare-open")
+        .outline()
+        .small()
+        .label(label)
+        .track_focus(&view.comparison_focus)
+        .on_click(cx.listener(|view, _, window, cx| {
+            let (browser, other) = view.browsers();
+            let choosing = !browser.comparison.choosing;
+            let has_candidates = browser.threads.len() + other.threads.len() > 1;
+            let browser = view.current_browser();
+            browser.reset_cursor();
+            browser.comparison.show_picker(choosing);
+            if choosing && has_candidates {
+                window.focus(&view.detail_focus, cx);
+            } else {
+                window.focus(&view.comparison_focus, cx);
+            }
+            cx.notify();
+        }))
 }
 
 impl Comparison {
     pub(super) fn on_key(&mut self, key: &str) -> bool {
         let mut offset = self.scroll.offset();
-        let page = self.scroll.bounds().size.height - px(36.);
+        let page = self.scroll.bounds().size.height * 0.9;
         match key {
             "escape" if self.choosing => self.show_picker(false),
             "escape" if !self.selected.is_empty() => *self = Self::default(),
@@ -132,7 +186,7 @@ impl Comparison {
         self.scroll.set_offset(Default::default());
     }
 
-    fn toggle(&mut self, key: Key) {
+    pub(super) fn toggle(&mut self, key: Key) {
         if let Some(i) = self.selected.iter().position(|k| k == &key) {
             self.selected.remove(i);
         } else {
@@ -143,13 +197,13 @@ impl Comparison {
 
     pub(super) fn render(
         &self,
-        browser: &Browser,
-        other: &Browser,
+        view: &AgentReplay,
         session: &Session,
-        width: Pixels,
+        width_rem: f32,
         cx: &Context<AgentReplay>,
         p: Palette,
     ) -> Div {
+        let (browser, other) = view.browsers();
         let reference = Column {
             harness: browser.harness,
             session,
@@ -159,14 +213,11 @@ impl Comparison {
                 .chain(columns(other))
                 .filter(|col| !std::ptr::eq(col.session, session))
         };
-        if self.choosing {
-            return self.picker(reference, candidates(), cx, p);
-        }
         if self.selected.is_empty() {
-            return overview::render(reference, self.periods, cx, p);
+            return overview::render(view, reference, self.periods, cx, p);
         }
         let count = self.selected.len();
-        let per_page = if width < px(750.) { 1 } else { 2 };
+        let per_page = if width_rem < 47. { 1 } else { 2 };
         let offset = self.offset.min(count.saturating_sub(per_page));
         let mut visible = vec![reference];
         visible.extend(
@@ -187,119 +238,166 @@ impl Comparison {
             ),
         };
         let bar = row()
-            .gap(px(8.))
-            .mb(px(12.))
+            .gap_2()
+            .mb_3()
             .child(heading(heading_text).flex_1())
-            .when(offset > 0, |r| {
-                r.child(p.button("compare-prev", "Préc.", cx, |v, _| {
-                    let state = &mut v.current_browser().comparison;
-                    state.offset = state.offset.saturating_sub(1);
-                }))
+            .when(count > per_page, |bar| {
+                bar.child(
+                    p.button("compare-prev", "Préc.", cx, move |v, _| {
+                        v.current_browser().comparison.offset = offset.saturating_sub(1);
+                    })
+                    .disabled(offset == 0),
+                )
+                .child(
+                    p.button("compare-next", "Suiv.", cx, move |v, _| {
+                        v.current_browser().comparison.offset = offset + 1;
+                    })
+                    .disabled(offset + per_page >= count),
+                )
             })
-            .when(offset + per_page < count, |r| {
-                r.child(p.button("compare-next", "Suiv.", cx, |v, _| {
-                    v.current_browser().comparison.offset += 1;
-                }))
-            })
-            .child(p.button("compare-clear", "Quitter", cx, |v, _| {
-                v.current_browser().comparison = Self::default();
-            }))
-            .child(p.button("compare-open", "Modifier", cx, |v, _| {
-                v.current_browser().comparison.show_picker(true);
-            }));
+            .child(
+                Button::new("compare-clear")
+                    .outline()
+                    .small()
+                    .label("Quitter")
+                    .on_click(cx.listener(|view, _, window, cx| {
+                        view.current_browser().comparison = Self::default();
+                        window.focus(&view.comparison_focus, cx);
+                        cx.notify();
+                    })),
+            )
+            .child(picker_button("Modifier…", view, cx));
         let mut content = div()
-            .px(px(20.))
+            .px_5()
             .child(bar)
             .child(table(&visible, offset, p))
-            .child(p.note("— Indisponible     * Total partiel").mt(px(12.)))
+            .child(p.note("— Indisponible     * Total partiel").mt_3())
             .child(
                 p.note(
                     "Écarts par rapport à la référence, pour les mesures complètes et comparables.",
                 )
-                .mt(px(4.)),
+                .mt_1(),
             );
         for col in visible {
             if !col.session.stats.compactions.is_empty() {
                 content = content
-                    .child(heading(format!("Compactages · {}", short_id(col.session))).mt(px(20.)))
-                    .child(p.note(col.origin()).mt(px(4.)))
+                    .child(heading(format!("Compactages · {}", short_id(col.session))).mt_5())
+                    .child(p.note(col.origin()).mt_1())
                     .child(compactions(col, p, false));
             }
         }
         content
     }
 
-    fn picker<'a>(
+    pub(super) fn picker(
         &self,
-        reference: Column<'_>,
-        candidates: impl Iterator<Item = Column<'a>>,
+        view: &AgentReplay,
+        session: &Session,
         cx: &Context<AgentReplay>,
         p: Palette,
     ) -> Div {
-        let mut options = candidates.peekable();
+        let (browser, other) = view.browsers();
+        let count = (browser.threads.len() + other.threads.len()).saturating_sub(1);
+        let reference = Column {
+            harness: browser.harness,
+            session,
+        };
         div()
-            .px(px(20.))
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
             .child(
                 row()
+                    .px_5()
                     .justify_between()
                     .child(heading(format!(
                         "Sessions à comparer ({})",
                         self.selected.len()
                     )))
-                    // L’action conserve le focus en passant de Comparer à Terminer puis Modifier.
-                    .child(p.button("compare-open", "Terminer", cx, |v, _| {
-                        v.current_browser().comparison.show_picker(false)
-                    })),
+                    .child(picker_button("Terminer", view, cx)),
             )
             .child(
                 p.note(format!(
                     "Référence · {} · {}",
                     reference.origin(),
-                    reference.session.id
+                    session.id
                 ))
-                .mt(px(6.))
-                .mb(px(14.)),
+                .px_5()
+                .mt_1()
+                .mb_3()
+                .truncate(),
             )
-            .when(options.peek().is_none(), |d| {
-                d.child(p.note("Aucun autre fil disponible dans les bibliothèques chargées."))
+            .when(count == 0, |d| {
+                d.child(
+                    p.note("Aucun autre fil disponible dans les bibliothèques chargées.")
+                        .px_5(),
+                )
             })
-            .children(options.enumerate().map(|(index, col)| {
-                let selected = self.selected.iter().any(|key| col.matches(key));
-                let (date, time) = date_time(col.session);
-                let name = format!("{} · {}", col.origin(), col.session.id);
-                let detail = format!("{date} {time} · {} · {}", models(col.session), col.scope());
-                let key = col.key();
-                row()
-                    .id(("comparison-option", index))
-                    .role(Role::Button)
-                    .aria_selected(selected)
-                    .aria_label(name.clone())
-                    .tab_index(0)
-                    .cursor_pointer()
-                    .gap(px(10.))
-                    .px(px(12.))
-                    .py(px(9.))
-                    .mb(px(3.))
-                    .rounded(px(6.))
-                    .border_1()
-                    .border_color(gpui::transparent_black())
-                    .when(selected, |s| s.bg(rgb(p.selected)))
-                    .hover(|s| s.bg(rgb(p.hover)))
-                    .active(|s| s.bg(rgb(p.selected)))
-                    .focus_visible(|s| s.border_color(rgb(p.focus)))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(div().child(name).truncate())
-                            .child(p.note(detail).truncate()),
-                    )
-                    .child(p.note(if selected { "Retirer" } else { "Ajouter" }))
-                    .on_click(cx.listener(move |v, _, _, cx| {
-                        v.current_browser().comparison.toggle(key.clone());
-                        cx.notify();
-                    }))
-            }))
+            .when(count > 0, |d| {
+                d.child(Threads::Candidates.render(view, count, cx))
+            })
+    }
+}
+
+// La référence n'est pas proposée parmi les candidats. L'index aplati permet
+// de ne parcourir que les lignes demandées, même en fin de bibliothèque.
+pub(super) fn candidate<'a>(
+    browser: &'a Browser,
+    other: &'a Browser,
+    ix: usize,
+) -> Option<Column<'a>> {
+    let reference = browser
+        .threads
+        .binary_search(&(browser.session, browser.agent))
+        .ok()?;
+    let ix = ix + usize::from(ix >= reference);
+    let (owner, ix) = if ix < browser.threads.len() {
+        (browser, ix)
+    } else {
+        (other, ix - browser.threads.len())
+    };
+    let (session, agent) = *owner.threads.get(ix)?;
+    let root = owner.library.as_ref()?.sessions.get(session)?;
+    let session = match agent {
+        Some(i) => root.agents.get(i)?,
+        None => root,
+    };
+    Some(Column {
+        harness: owner.harness,
+        session,
+    })
+}
+
+impl<'a> Column<'a> {
+    pub(super) fn presentation(
+        self,
+        comparison: &Comparison,
+        p: Palette,
+    ) -> (Harness, &'a Session, String, Div, bool) {
+        let selected = comparison.selected.iter().any(|key| self.matches(key));
+        let (date, time) = date_time(self.session);
+        let name = format!("{} · {}", self.origin(), self.session.id);
+        let detail = format!(
+            "{date} {time} · {} · {}",
+            models(self.session),
+            self.scope()
+        );
+        let action = if selected { "Retirer" } else { "Ajouter" };
+        let label = format!("{action} · {name}");
+        let content = row()
+            .h(rems(3.5))
+            .gap_3()
+            .px_3()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().child(name).truncate())
+                    .child(p.note(detail).truncate()),
+            )
+            .child(p.note(action));
+        (self.harness, self.session, label, content, selected)
     }
 }
 
@@ -324,13 +422,13 @@ fn table(columns: &[Column<'_>], offset: usize, p: Palette) -> Div {
         .collect::<Vec<_>>();
     let line = |name| {
         row()
-            .py(px(7.))
-            .gap(px(10.))
+            .py_2()
+            .gap_2p5()
             .border_b_1()
-            .border_color(rgb(p.line))
-            .child(p.note(name).w(px(138.)).flex_shrink_0())
+            .border_color(p.line)
+            .child(p.note(name).w(rems(8.625)).flex_shrink_0())
     };
-    let cell = || div().flex_1().min_w(px(0.)).text_right();
+    let cell = || div().flex_1().min_w_0().text_right();
     let mut table = div()
         .child(
             line("Session").children(columns.iter().enumerate().map(|(i, col)| {
@@ -432,10 +530,10 @@ fn compactions(col: Column<'_>, p: Palette, periods: bool) -> Div {
                 let time = event
                     .timestamp
                     .as_deref()
-                    .map(|s| format!(" · {} {} UTC", &s[..10], &s[11..19]))
+                    .and_then(|s| Some(format!(" · {} {} UTC", s.get(..10)?, s.get(11..19)?)))
                     .unwrap_or_default();
                 div()
-                    .mt(px(10.))
+                    .mt_2p5()
                     .child(format!("{} · Événement {}{time}", i + 1, event.position))
                     .child(p.note(format!(
                         "{} · {}",
@@ -519,12 +617,13 @@ mod tests {
         let values = reference.session.stats.measures();
         let child_key = child.key();
         drop(candidates);
-        a.comparison.toggle(child_key);
+        a.comparison.show_picker(true);
+        a.comparison.toggle(child_key.clone());
         a.comparison.toggle(other.key());
         let mut fresh = sources.load(Harness::Codex);
         fresh.sessions.reverse();
-        a.replace_library(fresh);
-        reconcile(&mut a, &mut b);
+        refresh(&mut a, &mut b, fresh);
+        assert!(candidate(&a, &b, a.cursor).unwrap().matches(&child_key));
         assert_eq!(a.comparison.selected.len(), 2);
         assert_eq!(a.section, 2);
         assert_eq!(
@@ -533,8 +632,13 @@ mod tests {
                 .measures(),
             values
         );
-        b.replace_library(Default::default());
-        reconcile(&mut a, &mut b);
+        a.cursor = a.threads.len() - 1;
+        assert_eq!(
+            candidate(&a, &b, a.cursor).unwrap().harness,
+            Harness::Copilot
+        );
+        refresh(&mut b, &mut a, Library::default());
+        assert_eq!(a.cursor, 0);
         assert_eq!(a.comparison.selected.len(), 1);
         let remaining = a.comparison.selected[0].clone();
         a.comparison.toggle(remaining);

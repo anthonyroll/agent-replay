@@ -1,21 +1,29 @@
+mod list;
 mod statistics;
+use list::Threads;
 
 use std::collections::BTreeSet;
 
-use gpui::{Context, Div, FontWeight, Role, div, prelude::*, px, rgb};
+use gpui_kit::{
+    Context, Div, Pixels, ScrollStrategy, UniformListScrollHandle, Window,
+    component::{Disableable, scroll::ScrollableElement},
+    div,
+    prelude::*,
+    rems,
+};
 
 use super::{
     AgentReplay, diff, heading,
     home::{date_time, edits, short_id},
     row,
-    theme::{Code, Palette},
+    theme::{CODE, Palette},
 };
 use crate::imports::{DiffRequest, Harness, Inventory, Library, Session, Sources};
 
 pub(super) enum DiffState {
     Absent,
     Loading,
-    Ready(String),
+    Ready(diff::Patch),
     Unreadable,
 }
 
@@ -23,12 +31,17 @@ pub(super) struct Browser {
     harness: Harness,
     agent: Option<usize>,
     parent_change: usize,
-    pub library: Option<Library>,
+    pub(super) library: Option<Library>,
     pub(super) loading: bool,
     session: usize,
     section: usize,
     change: usize,
     comparison: statistics::Comparison,
+    scroll: UniformListScrollHandle,
+    detail_scroll: UniformListScrollHandle,
+    cursor: usize,
+    // L'ordre aplati est reconstruit uniquement quand la bibliothèque change.
+    threads: Vec<(usize, Option<usize>)>,
     pub(super) diff: DiffState,
     displayed: Option<(usize, Option<usize>, usize)>,
     request_id: u64,
@@ -39,7 +52,7 @@ impl Browser {
         self.section == 2 && self.comparison.on_key(key)
     }
 
-    pub fn new(harness: Harness) -> Self {
+    pub(super) fn new(harness: Harness) -> Self {
         Self {
             harness,
             agent: None,
@@ -50,6 +63,10 @@ impl Browser {
             section: 0,
             change: 0,
             comparison: statistics::Comparison::default(),
+            scroll: UniformListScrollHandle::new(),
+            detail_scroll: UniformListScrollHandle::new(),
+            cursor: 0,
+            threads: Vec::new(),
             diff: DiffState::Absent,
             displayed: None,
             request_id: 0,
@@ -57,11 +74,9 @@ impl Browser {
     }
 
     fn request_diff(&mut self, visible: bool) -> Option<(u64, DiffRequest)> {
-        let selection = (visible && self.section == 1 && !self.loading).then_some((
-            self.session,
-            self.agent,
-            self.change,
-        ));
+        let selection =
+            (visible && self.section == 1).then_some((self.session, self.agent, self.change));
+        // Pendant l’actualisation, laisser lisible le diff déjà affiché.
         if self.displayed == selection {
             return None;
         }
@@ -69,6 +84,9 @@ impl Browser {
         self.request_id += 1;
         self.diff = DiffState::Absent;
         let (session, agent, change) = selection?;
+        if self.loading {
+            return None;
+        }
         let library = self.library.as_ref()?;
         let root = library.sessions.get(session)?;
         let thread = match agent {
@@ -80,9 +98,12 @@ impl Browser {
         Some((self.request_id, request))
     }
 
-    fn receive_diff(&mut self, id: u64, diff: Option<String>) {
+    fn receive_diff(&mut self, id: u64, diff: Option<diff::Patch>) -> bool {
         if id == self.request_id && matches!(self.diff, DiffState::Loading) {
             self.diff = diff.map_or(DiffState::Unreadable, DiffState::Ready);
+            true
+        } else {
+            false
         }
     }
 
@@ -91,18 +112,20 @@ impl Browser {
             return;
         };
         let harness = self.harness;
-        let read = cx.background_spawn(async move { request.read() });
+        let read =
+            cx.background_spawn(async move { request.read().as_deref().map(diff::Patch::parse) });
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |view, cx| {
-                view.browser(harness).receive_diff(id, result);
-                cx.notify();
+                if view.browser(harness).receive_diff(id, result) {
+                    cx.notify();
+                }
             });
         })
         .detach();
     }
 
-    pub fn load(&mut self, sources: Sources, cx: &mut Context<AgentReplay>) {
+    pub(super) fn load(&mut self, sources: Sources, cx: &mut Context<AgentReplay>) {
         let harness = self.harness;
         if self.loading {
             return;
@@ -112,12 +135,15 @@ impl Browser {
         cx.spawn(async move |view, cx| {
             let library = import.await;
             let _ = view.update(cx, |view, cx| {
-                view.browser(harness).replace_library(library);
-                statistics::reconcile(&mut view.copilot, &mut view.codex);
+                let (browser, other) = match harness {
+                    Harness::Codex => (&mut view.codex, &mut view.copilot),
+                    Harness::Copilot => (&mut view.copilot, &mut view.codex),
+                };
+                statistics::refresh(browser, other, library);
                 view.clear_when_idle(cx);
                 #[cfg(test)]
                 super::measurement::loaded(view);
-                cx.notify();
+                view.selection_changed(cx);
             });
         })
         .detach();
@@ -162,6 +188,26 @@ impl Browser {
         }
         self.session = index.unwrap_or(0);
         self.agent = agent;
+        if self.section == 3 {
+            self.cursor = old
+                .and_then(|s| s.agents.get(self.cursor))
+                .and_then(|previous| root?.agents.iter().position(|a| a.id == previous.id))
+                .unwrap_or_default();
+            self.detail_scroll
+                .scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+        }
+        self.threads = library
+            .sessions
+            .iter()
+            .enumerate()
+            .flat_map(|(ix, s)| {
+                std::iter::once((ix, None)).chain((0..s.agents.len()).map(move |a| (ix, Some(a))))
+            })
+            .collect();
+        if !library.sessions.is_empty() {
+            self.scroll
+                .scroll_to_item(self.session, ScrollStrategy::Nearest);
+        }
         self.library = Some(library);
         self.loading = false;
     }
@@ -184,7 +230,10 @@ impl Browser {
         };
         if self.session != index || self.agent.is_some() {
             self.comparison = statistics::Comparison::default();
+        } else if !latest {
+            return;
         }
+        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
         self.session = index;
         self.agent = None;
         self.section = if latest && !session.changes.is_empty() {
@@ -200,23 +249,30 @@ impl Browser {
             0
         };
         self.parent_change = 0;
+        self.reset_cursor();
     }
 
-    pub fn render(
+    fn reset_cursor(&mut self) {
+        self.cursor = 0;
+        self.detail_scroll = UniformListScrollHandle::new();
+    }
+
+    pub(super) fn render(
         &self,
-        other: &Browser,
+        view: &AgentReplay,
         cx: &Context<AgentReplay>,
-        p: Palette,
-        code: Code,
-        width: gpui::Pixels,
-        clearing: bool,
+        window: &Window,
+        width: Pixels,
     ) -> Div {
-        let compact = width < px(980.);
-        let panel = px(if compact { 242. } else { 268. });
+        let p = Palette::current(cx);
+        let rem = window.rem_size();
+        let compact = width < rem * 61.;
+        let panel = (rem * if compact { 15. } else { 17. }).min(width * 0.32);
         let Some(library) = &self.library else {
-            return div()
-                .p(px(28.))
-                .child(p.note(format!("Lecture des sessions {}…", self.harness.label())));
+            return div().p_7().child(p.status(
+                "library-status",
+                format!("Lecture des sessions {}…", self.harness.label()),
+            ));
         };
         let sessions = &library.sessions;
         let sidebar = div()
@@ -224,101 +280,35 @@ impl Browser {
             .flex_shrink_0()
             .flex()
             .flex_col()
-            .bg(rgb(p.panel))
+            .bg(p.panel)
             .border_r_1()
-            .border_color(rgb(p.line))
+            .border_color(p.line)
             .child(
                 row()
-                    .h(px(60.))
+                    .h(rems(3.75))
                     .flex_shrink_0()
-                    .px(px(15.))
+                    .px_4()
                     .justify_between()
-                    .child(heading(format!("Sessions ({})", sessions.len())))
-                    .when(self.loading, |r| r.child(p.note("Lecture…")))
-                    .when(!self.loading && !clearing, |r| {
-                        r.child(p.button("reload", "Actualiser", cx, |v, cx| {
+                    .child(
+                        heading(format!("Sessions ({})", sessions.len()))
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .child(
+                        p.button("reload", "Actualiser", cx, |v, cx| {
                             let harness = v.current_browser().harness;
                             v.reload_library(harness, cx)
-                        }))
-                    }),
+                        })
+                        .tooltip("Actualiser la bibliothèque (Ctrl+R)")
+                        .loading(self.loading)
+                        .disabled(self.loading || view.cache_action.busy()),
+                    ),
             )
-            .child(
-                div()
-                    .id(("session-list", self.harness as usize))
-                    .flex_1()
-                    .min_h(px(0.))
-                    .overflow_y_scroll()
-                    .px(px(8.))
-                    .children(sessions.iter().enumerate().map(|(index, session)| {
-                        let active = index == self.session;
-                        let (date, time) = date_time(session);
-                        let source = if compact {
-                            session
-                                .source()
-                                .replace("Codex · origine inconnue", "Origine inconnue")
-                        } else {
-                            session.source().to_owned()
-                        };
-                        div()
-                            .id(("session", index))
-                            .role(Role::Button)
-                            .aria_selected(active)
-                            .aria_label(format!(
-                                "{source}, {date} {time} UTC, {}",
-                                edits(session.changes.len())
-                            ))
-                            .tab_index(0)
-                            .cursor_pointer()
-                            .rounded(px(6.))
-                            .mb(px(3.))
-                            .px(px(12.))
-                            .py(px(10.))
-                            .border_1()
-                            .border_color(gpui::transparent_black())
-                            .when(active, |s| s.bg(rgb(p.selected)))
-                            .when(!active, |s| s.hover(|style| style.bg(rgb(p.hover))))
-                            .active(|s| s.bg(rgb(p.selected)))
-                            .focus_visible(|s| s.border_color(rgb(p.focus)))
-                            .child(
-                                row()
-                                    .justify_between()
-                                    .child(div().font_weight(FontWeight::SEMIBOLD).child(date))
-                                    .child(p.note(time)),
-                            )
-                            .child(
-                                row()
-                                    .mt(px(3.))
-                                    .gap(px(8.))
-                                    .justify_between()
-                                    .child(p.note(source).flex_1().truncate())
-                                    .when(!session.changes.is_empty(), |r| {
-                                        r.child(p.note(edits(session.changes.len())))
-                                    }),
-                            )
-                            .child(
-                                p.note(
-                                    session
-                                        .changes
-                                        .last()
-                                        .map(|c| c.label.clone())
-                                        .unwrap_or_else(|| short_id(session)),
-                                )
-                                .truncate()
-                                .mt(px(2.)),
-                            )
-                            .on_click(cx.listener(move |v, _, _, cx| {
-                                v.current_browser().select(index, false);
-                                cx.notify();
-                            }))
-                    })),
-            )
-            .child(
-                p.note("Heures en UTC")
-                    .px(px(18.))
-                    .py(px(10.))
-                    .flex_shrink_0(),
-            );
-        let mut detail = div().flex_1().min_w(px(0.)).flex().flex_col();
+            .when(!sessions.is_empty(), |s| {
+                s.child(Threads::Sessions.render(view, sessions.len(), cx))
+            })
+            .child(p.note("Heures en UTC").px_4().py_2p5().flex_shrink_0());
+        let mut detail = div().flex_1().min_w_0().min_h_0().flex().flex_col();
         if let Some(warning) = library.warnings.first() {
             let count = library.warnings.len();
             let text = if count > 1 {
@@ -326,41 +316,50 @@ impl Browser {
             } else {
                 warning.clone()
             };
-            detail = detail.child(p.note(text).px(px(24.)).py(px(8.)));
+            detail = detail.child(p.note(text).px_6().py_2());
         }
         if let Some(root) = sessions.get(self.session) {
             let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
             if self.agent.is_some() {
                 detail = detail.child(
                     row()
-                        .gap(px(14.))
-                        .pt(px(12.))
-                        .px(px(20.))
+                        .gap_4()
+                        .pt_3()
+                        .px_5()
                         .flex_shrink_0()
-                        .child(p.button("agents-back", "← Sous-agents", cx, |view, _| {
-                            let b = view.current_browser();
-                            b.agent = None;
-                            b.section = 3;
-                            b.comparison = statistics::Comparison::default();
-                            b.change = b.parent_change;
-                        }))
+                        .child(
+                            gpui_kit::component::button::Button::new("agents-back")
+                                .label("← Sous-agents")
+                                .track_focus(&view.back_focus)
+                                .on_click(cx.listener(|view, _, window, cx| {
+                                    let b = view.current_browser();
+                                    b.cursor = b.agent.take().unwrap_or_default();
+                                    b.section = 3;
+                                    b.comparison = statistics::Comparison::default();
+                                    b.change = b.parent_change;
+                                    b.detail_scroll
+                                        .scroll_to_item(b.cursor, ScrollStrategy::Nearest);
+                                    window.focus(&view.detail_focus, cx);
+                                    view.selection_changed(cx);
+                                })),
+                        )
                         .child(heading(agent_label(session)).flex_1().truncate()),
                 );
             }
             detail = detail.child(
                 row()
                     .flex_shrink_0()
-                    .h(px(60.))
-                    .px(px(16.))
-                    .gap(px(14.))
+                    .h(rems(3.75))
+                    .px_4()
+                    .gap_4()
                     .child(
                         p.tabs(
                             "section",
                             ["Contexte", "Modifications", "Statistiques"]
                                 .into_iter()
-                                .map(gpui::SharedString::from)
+                                .map(gpui_kit::SharedString::from)
                                 .chain((!session.agents.is_empty()).then(|| {
-                                    gpui::SharedString::from(format!(
+                                    gpui_kit::SharedString::from(format!(
                                         "Sous-agents ({})",
                                         session.agents.len()
                                     ))
@@ -369,44 +368,54 @@ impl Browser {
                             cx,
                             |v, i, _| {
                                 let browser = v.current_browser();
+                                browser.reset_cursor();
                                 browser.section = i;
                                 browser.comparison = statistics::Comparison::default();
                             },
-                        ),
+                        )
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .when(!compact, |bar| {
-                        bar.child(p.note(short_id(session)).flex_1().text_right().truncate())
+                        bar.child(
+                            p.note(short_id(session))
+                                .max_w(rems(8.))
+                                .text_right()
+                                .truncate(),
+                        )
                     }),
             );
-            let key = format!(
-                "{}-{}-{}-{}",
-                self.harness.label(),
-                session.id,
-                self.section,
-                self.change,
-            );
-            detail = if self.section == 1 {
-                detail.child(self.changes(session, cx, p, code, key, width - panel))
-            } else {
-                detail.child(
-                    div()
-                        .id(gpui::SharedString::from(key))
-                        .flex_1()
-                        .min_h(px(0.))
-                        .overflow_y_scroll()
-                        .when(self.section == 2, |panel| {
-                            panel.track_scroll(&self.comparison.scroll)
-                        })
-                        .pb(px(24.))
-                        .child(if self.section == 3 {
-                            agents(session, cx, p)
-                        } else if self.section == 2 {
-                            self.comparison
-                                .render(self, other, session, width - panel, cx, p)
-                        } else {
-                            context(session, p)
-                        }),
-                )
+            let key = format!("{}:{}", list::identity(self.harness, session), self.section);
+            detail = match self.section {
+                1 => detail.child(self.changes(session, cx, view, width - panel, rem)),
+                3 => detail.child(agents(session, view, cx, p)),
+                2 if self.comparison.choosing => {
+                    detail.child(self.comparison.picker(view, session, cx, p))
+                }
+                2 => detail.child(
+                    super::reader::region(
+                        key.into(),
+                        "Statistiques du fil",
+                        &self.comparison.scroll,
+                        &view.detail_focus,
+                        p.focus,
+                    )
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.comparison.scroll)
+                    .child(
+                        self.comparison
+                            .render(view, session, (width - panel) / rem, cx, p)
+                            .pb_6(),
+                    )
+                    .vertical_scrollbar(&self.comparison.scroll),
+                ),
+                _ => detail.child(div().flex_1().min_h_0().child(super::reader::document(
+                    key,
+                    "Contexte du fil",
+                    context(session, p).pb_6(),
+                ))),
             };
         } else {
             let hint = match self.harness {
@@ -419,60 +428,57 @@ impl Browser {
             };
             detail = detail.child(
                 div()
-                    .p(px(28.))
+                    .p_7()
                     .child(heading(format!("Aucune session {}", self.harness.label())))
-                    .child(p.note(hint).mt(px(8.))),
+                    .child(div().mt_2().child(p.status("library-status", hint))),
             );
         }
-        div()
-            .flex()
-            .flex_1()
-            .min_h(px(0.))
-            .child(sidebar)
-            .child(detail)
+        div().flex().flex_1().min_h_0().child(sidebar).child(detail)
     }
 
     fn changes(
         &self,
         session: &Session,
         cx: &Context<AgentReplay>,
-        p: Palette,
-        code: Code,
-        key: String,
-        width: gpui::Pixels,
+        view: &AgentReplay,
+        width: Pixels,
+        rem: Pixels,
     ) -> Div {
+        let p = Palette::current(cx);
         let Some(change) = session.changes.get(self.change) else {
             return div()
-                .px(px(24.))
-                .py(px(16.))
+                .px_6()
+                .py_4()
                 .child(p.note("Aucune modification de fichier consignée pour cette session."));
         };
         let count = session.changes.len();
         let nav = row()
-            .px(px(24.))
-            .gap(px(10.))
-            .pb(px(12.))
+            .px_6()
+            .gap_2p5()
+            .pb_3()
             .flex_shrink_0()
             .child(heading(format!("Édition {} sur {count}", self.change + 1)).flex_1())
-            .when(self.change > 0, |r| {
-                r.child(p.button("prev", "← Précédente", cx, |v, _| {
+            .child(
+                p.button("prev", "← Précédente", cx, |v, _| {
                     let b = v.current_browser();
                     b.change = b.change.saturating_sub(1);
-                }))
-            })
-            .when(self.change + 1 < count, |r| {
-                r.child(p.button("next", "Suivante →", cx, |v, _| {
+                })
+                .disabled(self.change == 0),
+            )
+            .child(
+                p.button("next", "Suivante →", cx, |v, _| {
                     v.current_browser().change += 1
-                }))
-            });
+                })
+                .disabled(self.change + 1 >= count),
+            );
         let ctx = &change.context;
         let source = if ctx.at_call { "Appel" } else { "Confirmation" };
         let mut details = vec![format!("{source} · Événement {}", ctx.position)];
         if let Some(turn) = ctx.turn {
             details.push(format!("Tour {turn}"));
         }
-        if let Some(time) = &ctx.timestamp {
-            details.push(format!("{} UTC", &time[11..19]));
+        if let Some(time) = ctx.timestamp.as_deref().and_then(|time| time.get(11..19)) {
+            details.push(format!("{time} UTC"));
         }
         details.extend(ctx.model.iter().chain(&ctx.tool).cloned());
         let mut observations = Vec::new();
@@ -485,31 +491,37 @@ impl Browser {
         if !ctx.skills.is_empty() {
             observations.push(format!("Skills du tour · {}", ctx.skills.join(", ")));
         }
-        let mut body = div()
-            .flex_1()
-            .min_h(px(0.))
-            .flex()
-            .flex_col()
-            .child(nav)
-            .child(
-                div()
-                    .px(px(24.))
-                    .pb(px(8.))
-                    .flex_shrink_0()
-                    .child(p.note(details.join(" · ")).truncate())
-                    .when(!observations.is_empty(), |d| {
-                        d.child(p.note(observations.join(" · ")).truncate())
-                    }),
-            );
+        let mut body = div().flex_1().min_h_0().flex().flex_col().child(nav).child(
+            div()
+                .px_6()
+                .pb_2()
+                .flex_shrink_0()
+                .child(p.note(details.join(" · ")).truncate())
+                .when(!observations.is_empty(), |d| {
+                    d.child(p.note(observations.join(" · ")).truncate())
+                }),
+        );
         if change.partial && matches!(self.diff, DiffState::Ready(_)) {
             body = body.child(
                 p.note("Diff partiel · Certains fichiers n’ont pas de contenu lisible.")
-                    .px(px(24.))
-                    .pb(px(8.)),
+                    .px_6()
+                    .pb_2(),
             );
         }
         if let DiffState::Ready(raw) = &self.diff {
-            body = body.child(diff::viewer(key, raw, code, width));
+            let key = format!(
+                "diff:{}:{}:{:?}",
+                list::identity(self.harness, session),
+                ctx.position,
+                ctx.timestamp
+            );
+            body = body.child(diff::viewer(
+                key,
+                raw,
+                CODE[view.appearance.code],
+                width,
+                rem,
+            ));
         } else {
             let message = match self.diff {
                 _ if self.loading => "Actualisation de la session…",
@@ -522,20 +534,20 @@ impl Browser {
             body = body.child(
                 div()
                     .flex_1()
-                    .px(px(24.))
-                    .py(px(14.))
+                    .px_6()
+                    .py_4()
                     .border_t_1()
-                    .border_color(rgb(p.line))
+                    .border_color(p.line)
                     .child(heading(change.label.clone()).truncate())
-                    .child(p.note(message).mt(px(6.))),
+                    .child(div().mt_1p5().child(p.status("diff-status", message))),
             );
         }
         body.child(
             p.note("Transmission inconnue · Conformité non évaluée · Aucun contrôle lié au diff")
-                .px(px(18.))
-                .py(px(10.))
+                .px_4()
+                .py_2p5()
                 .border_t_1()
-                .border_color(rgb(p.line))
+                .border_color(p.line)
                 .flex_shrink_0(),
         )
     }
@@ -548,81 +560,75 @@ fn agent_label(agent: &Session) -> String {
         .unwrap_or_else(|| format!("Agent {}", agent.id.rsplit('-').next().unwrap_or_default()))
 }
 
-fn agents(session: &Session, cx: &Context<AgentReplay>, p: Palette) -> Div {
+fn agents(session: &Session, view: &AgentReplay, cx: &Context<AgentReplay>, p: Palette) -> Div {
     div()
-        .px(px(24.))
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h_0()
         .child(
             row()
-                .px(px(12.))
-                .py(px(8.))
-                .gap(px(12.))
+                .px_5()
+                .border_x_1()
+                .border_color(gpui_kit::transparent_black())
+                .py_2()
+                .gap_3()
                 .child(p.note("Sous-agent").flex_1())
                 .child(p.note("Modèle").flex_1())
-                .child(p.note("Éditions").w(px(90.))),
+                .child(p.note("Éditions").w(rems(5.5))),
         )
-        .children(session.agents.iter().enumerate().map(|(index, agent)| {
-            let files = agent
-                .changes
-                .iter()
-                .map(|change| change.label.as_str())
-                .collect::<BTreeSet<_>>()
-                .into_iter()
-                .take(4)
-                .collect::<Vec<_>>()
-                .join(", ");
-            let models = if agent.models.is_empty() {
-                "Non renseigné".to_owned()
-            } else {
-                agent.models.iter().cloned().collect::<Vec<_>>().join(", ")
-            };
+        .child(Threads::Agents.render(view, session.agents.len(), cx))
+}
+
+fn agent_row(agent: &Session, p: Palette) -> Div {
+    let files = agent
+        .changes
+        .iter()
+        .map(|change| change.label.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .take(4)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let models = if agent.models.is_empty() {
+        "Non renseigné".to_owned()
+    } else {
+        agent
+            .models
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    row()
+        .h(rems(3.5))
+        .px_3()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().child(agent_label(agent)))
+                .when(!files.is_empty(), |name| {
+                    name.child(p.note(files).truncate())
+                }),
+        )
+        .child(p.note(models).flex_1().min_w_0().truncate())
+        .child(
             row()
-                .id(("agent", index))
-                .role(Role::Button)
-                .tab_index(index as isize)
-                .px(px(12.))
-                .py(px(14.))
-                .gap(px(12.))
-                .cursor_pointer()
-                .border_t_1()
-                .border_color(rgb(p.line))
-                .hover(|s| s.bg(rgb(p.hover)))
-                .active(|s| s.bg(rgb(p.selected)))
-                .focus_visible(|s| s.bg(rgb(p.selected)).border_color(rgb(p.focus)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .child(div().truncate().child(agent_label(agent)))
-                        .when(!files.is_empty(), |name| {
-                            name.child(p.note(files).mt(px(3.)).truncate())
-                        }),
-                )
-                .child(p.note(models).flex_1().min_w(px(0.)).truncate())
-                .child(
-                    row()
-                        .w(px(90.))
-                        .justify_between()
-                        .child(agent.changes.len().to_string())
-                        .child(p.note("›")),
-                )
-                .on_click(cx.listener(move |view, _, _, cx| {
-                    let browser = view.current_browser();
-                    browser.parent_change = browser.change;
-                    browser.change = 0;
-                    browser.agent = Some(index);
-                    browser.comparison = statistics::Comparison::default();
-                    browser.section = 0;
-                    cx.notify();
-                }))
-        }))
+                .w(rems(5.5))
+                .justify_between()
+                .child(agent.changes.len().to_string())
+                .child(p.note("›")),
+        )
 }
 
 fn context(session: &Session, p: Palette) -> Div {
     div()
-        .px(px(24.))
+        .px_6()
         .child(
             p.note(format!("{}  ·  {}", session.source(), session.id))
-                .mb(px(12.)),
+                .mb_3(),
         )
         .child(entry(p, "Modèles", &session.models))
         .child(inventory(
@@ -645,7 +651,7 @@ fn context(session: &Session, p: Palette) -> Div {
         ))
         .child(
             p.note("La vue Modifications détaille le contexte observé pour chaque édition.")
-                .mt(px(20.)),
+                .mt_5(),
         )
 }
 
@@ -657,13 +663,13 @@ fn inventory(p: Palette, title: &'static str, data: &Inventory, labels: [&'stati
         .map(|(label, values)| entry(p, label, values))
         .collect::<Vec<_>>();
     div()
-        .mt(px(13.))
-        .pt(px(13.))
+        .mt_3()
+        .pt_3()
         .border_t_1()
-        .border_color(rgb(p.line))
+        .border_color(p.line)
         .child(heading(title))
         .when(rows.is_empty(), |section| {
-            section.child(p.note("Non renseigné").mt(px(6.)))
+            section.child(p.note("Non renseigné").mt_1p5())
         })
         .children(rows)
 }
@@ -680,15 +686,15 @@ fn entry(p: Palette, title: &'static str, values: &BTreeSet<String>) -> Div {
     };
     div()
         .flex()
-        .mt(px(6.))
-        .gap(px(12.))
-        .child(p.note(title).w(px(124.)).flex_shrink_0())
+        .mt_1p5()
+        .gap_3()
+        .child(p.note(title).w(rems(7.75)).flex_shrink_0())
         .child(
             div()
                 .flex_1()
-                .min_w(px(0.))
-                .line_height(px(20.))
-                .when(values.is_empty(), |s| s.text_color(rgb(p.muted)))
+                .min_w_0()
+                .line_height(rems(1.25))
+                .when(values.is_empty(), |s| s.text_color(p.muted))
                 .child(text),
         )
 }
@@ -714,12 +720,14 @@ mod tests {
         assert!(browser.request_diff(true).is_none());
         browser.select(1, false);
         let (active, current) = browser.request_diff(true).unwrap();
-        browser.receive_diff(active, current.read());
-        browser.receive_diff(old, pending.read());
-        assert!(matches!(&browser.diff, DiffState::Ready(text) if text.contains("+    stock > 0")));
+        let current = current.read().unwrap();
+        assert!(current.contains("+    stock > 0"));
+        assert!(browser.receive_diff(active, Some(diff::Patch::parse(&current))));
+        assert!(!browser.receive_diff(old, pending.read().as_deref().map(diff::Patch::parse)));
+        assert!(matches!(&browser.diff, DiffState::Ready(text) if !text.is_empty()));
         assert!(browser.request_diff(false).is_none());
         let (reopened, _) = browser.request_diff(true).unwrap();
-        browser.receive_diff(active, Some("ancienne édition".into()));
+        browser.receive_diff(active, Some(diff::Patch::parse("ancienne édition")));
         assert!(matches!(browser.diff, DiffState::Loading));
         browser.receive_diff(reopened, None);
         assert!(matches!(browser.diff, DiffState::Unreadable));
@@ -773,6 +781,13 @@ mod tests {
         let load = || sources.clone().load(Harness::Codex);
         let mut browser = Browser::new(Harness::Codex);
         browser.replace_library(load());
+        browser.section = 3;
+        let mut reordered = load();
+        reordered.sessions[0].agents.reverse();
+        browser.replace_library(reordered);
+        assert_eq!(browser.cursor, 1);
+        browser.replace_library(load());
+        assert_eq!(browser.cursor, 0);
         browser.agent = Some(1);
         browser.section = 1;
         browser.change = 1;

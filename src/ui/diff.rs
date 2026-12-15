@@ -1,14 +1,23 @@
-use gpui::{
-    Div, ListHorizontalSizingBehavior, SharedString, div, prelude::*, px, rgb, uniform_list,
+use gpui_kit::{
+    App, Div, Hsla, ListHorizontalSizingBehavior, Pixels, SharedString, UniformListScrollHandle,
+    Window, component::scroll::ScrollableElement, div, prelude::*, rems, uniform_list,
+};
+use std::{cell::RefCell, sync::Arc};
+
+use super::{
+    row,
+    theme::{Code, color},
 };
 
-use super::{row, theme::Code};
+type VisualRow = (usize, std::ops::Range<usize>);
+type VisualRows = Arc<Vec<VisualRow>>;
 
 const MAX_LINES: usize = 2000;
 const MAX_BYTES: usize = 4096;
 const FONT_SIZE: f32 = 14.;
 const SIGN_WIDTH: f32 = 32.;
 const PADDING_RIGHT: f32 = 18.;
+const MAX_WRAP_ROWS: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -28,12 +37,14 @@ struct Line {
 }
 
 #[derive(Default)]
-struct Patch {
-    lines: Vec<Line>,
+pub(super) struct Patch {
+    lines: Arc<Vec<Line>>,
     files: usize,
     added: usize,
     removed: usize,
     truncated: bool,
+    gutter: f32,
+    wraps: RefCell<Option<(usize, VisualRows, Option<usize>)>>,
 }
 
 #[derive(Default)]
@@ -83,13 +94,14 @@ fn display_text(s: &str) -> String {
 }
 
 impl Patch {
-    fn parse(raw: &str) -> Self {
+    pub(super) fn parse(raw: &str) -> Self {
         let mut patch = Self::default();
+        let mut lines = Vec::new();
         let mut input = raw.lines().peekable();
         let (mut old, mut new) = (Range::default(), Range::default());
         let mut first_hunk = true;
         while let Some(s) = input.next() {
-            if patch.lines.len() >= MAX_LINES {
+            if lines.len() >= MAX_LINES {
                 patch.truncated = true;
                 break;
             }
@@ -116,7 +128,7 @@ impl Patch {
                 if let Some(file) = file {
                     patch.files += 1;
                     first_hunk = true;
-                    patch.lines.push(Line::info(Kind::File, &file));
+                    lines.push(Line::info(Kind::File, &file));
                     continue;
                 }
                 if s.is_empty()
@@ -139,9 +151,7 @@ impl Patch {
                 (old, new) = ranges(s).unwrap_or_default();
                 let context = s.rsplit_once("@@").map_or("", |(_, x)| x.trim());
                 if !first_hunk || !context.is_empty() {
-                    patch
-                        .lines
-                        .push(Line::info(Kind::Separator, &format!("⋯  {context}")));
+                    lines.push(Line::info(Kind::Separator, &format!("⋯  {context}")));
                 }
                 first_hunk = false;
                 continue;
@@ -162,18 +172,62 @@ impl Patch {
                     } else {
                         s
                     };
-                    patch.lines.push(Line::info(Kind::Note, note));
+                    lines.push(Line::info(Kind::Note, note));
                     continue;
                 }
             };
-            patch.lines.push(Line {
+            lines.push(Line {
                 kind,
                 old: left,
                 new: right,
                 text: display_text(&s[1..]),
             });
         }
+        if patch.truncated {
+            lines.push(Line::info(Kind::Note, "Aperçu limité à 2 000 lignes."));
+        }
+        let digits = lines
+            .iter()
+            .flat_map(|line| [line.old, line.new])
+            .flatten()
+            .max()
+            .unwrap_or(1)
+            .to_string()
+            .len();
+        patch.gutter = (digits as f32 * 8. + 12.).max(32.);
+        patch.lines = Arc::new(lines);
         patch
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.lines.is_empty()
+            || matches!(
+                self.lines.as_slice(),
+                [Line {
+                    kind: Kind::File,
+                    ..
+                }]
+            )
+    }
+
+    fn rows(&self, columns: usize) -> (VisualRows, Option<usize>) {
+        let mut wraps = self.wraps.borrow_mut();
+        if let Some((cached_columns, rows, widest)) = &*wraps
+            && *cached_columns == columns
+        {
+            return (Arc::clone(rows), *widest);
+        }
+        let skip = usize::from(
+            self.files == 1 && self.lines.first().is_some_and(|l| l.kind == Kind::File),
+        );
+        let rows = Arc::new(visual_rows(&self.lines, columns, skip));
+        let widest = rows
+            .iter()
+            .enumerate()
+            .max_by_key(|(_, (_, part))| part.len())
+            .map(|(ix, _)| ix);
+        *wraps = Some((columns, Arc::clone(&rows), widest));
+        (rows, widest)
     }
 }
 
@@ -198,24 +252,24 @@ impl Line {
         };
         let base = row()
             .w_full()
-            .h(px(24.))
-            .bg(rgb(bg))
-            .text_color(rgb(fg))
+            .h(rems(1.5))
+            .bg(color(bg))
+            .text_color(color(fg))
             .whitespace_nowrap()
-            .font_features(gpui::FontFeatures::disable_ligatures())
+            .font_features(gpui_kit::FontFeatures::disable_ligatures())
             .font_family("JetBrains Mono")
-            .text_size(px(FONT_SIZE))
-            .line_height(px(24.))
-            .pr(px(PADDING_RIGHT));
+            .text_size(rems(FONT_SIZE / 16.))
+            .line_height(rems(1.5))
+            .pr(rems(PADDING_RIGHT / 16.));
         if matches!(self.kind, Kind::File | Kind::Separator | Kind::Note) {
-            return base.pl(px(16.)).text_size(px(13.)).child(text);
+            return base.pl(rems(1.)).text_size(rems(13. / 16.)).child(text);
         }
         if continued {
             return base
-                .pl(px(2. * gutter))
+                .pl(rems(2. * gutter / 16.))
                 .child(
                     div()
-                        .w(px(SIGN_WIDTH))
+                        .w(rems(SIGN_WIDTH / 16.))
                         .flex_shrink_0()
                         .text_center()
                         .child("↳"),
@@ -224,11 +278,11 @@ impl Line {
         }
         let number = |n: Option<usize>| {
             div()
-                .w(px(gutter))
+                .w(rems(gutter / 16.))
                 .flex_shrink_0()
                 .text_right()
-                .text_size(px(12.))
-                .text_color(rgb(if self.kind == Kind::Context {
+                .text_size(rems(12. / 16.))
+                .text_color(color(if self.kind == Kind::Context {
                     c.muted
                 } else {
                     fg
@@ -239,7 +293,7 @@ impl Line {
             .child(number(self.new))
             .child(
                 div()
-                    .w(px(SIGN_WIDTH))
+                    .w(rems(SIGN_WIDTH / 16.))
                     .flex_shrink_0()
                     .text_center()
                     .child(sign),
@@ -250,12 +304,15 @@ impl Line {
 
 // Les lignes visuelles référencent la ligne source, y compris si elle est vide.
 // Les compteurs et les positions dans le patch ne changent pas au redimensionnement.
-fn visual_rows(lines: &[Line], columns: usize) -> Vec<(usize, std::ops::Range<usize>)> {
+fn visual_rows(lines: &[Line], columns: usize, skip: usize) -> Vec<VisualRow> {
+    let columns = columns.max(1);
     let mut rows = Vec::with_capacity(lines.len());
-    for (index, line) in lines.iter().enumerate() {
+    for (index, line) in lines.iter().enumerate().skip(skip) {
         let mut start = 0;
         let mut rest = line.text.as_str();
+        let mut count = 1;
         while rest.len() > columns
+            && count < MAX_WRAP_ROWS
             && let Some((limit, _)) = rest.char_indices().nth(columns)
         {
             let end = rest[..limit]
@@ -266,97 +323,131 @@ fn visual_rows(lines: &[Line], columns: usize) -> Vec<(usize, std::ops::Range<us
             rows.push((index, start..start + end));
             start += end;
             rest = &rest[end..];
+            count += 1;
         }
+        // À la limite, conserver le reste sur une ligne plutôt que perdre du texte.
         rows.push((index, start..line.text.len()));
     }
     rows
 }
 
-pub(super) fn viewer(id: impl Into<SharedString>, raw: &str, c: Code, width: gpui::Pixels) -> Div {
-    let mut patch = Patch::parse(raw);
+pub(super) fn viewer(
+    id: impl Into<SharedString>,
+    patch: &Patch,
+    c: Code,
+    width: Pixels,
+    rem: Pixels,
+) -> Div {
     let title = if patch.files == 1 && patch.lines.first().is_some_and(|l| l.kind == Kind::File) {
-        patch.lines.remove(0).text
+        patch.lines[0].text.clone()
     } else if patch.files > 1 {
         format!("{} fichiers", patch.files)
     } else {
         "Diff".to_owned()
     };
-    let digits = patch
-        .lines
-        .iter()
-        .flat_map(|line| [line.old, line.new])
-        .flatten()
-        .max()
-        .unwrap_or(1)
-        .to_string()
-        .len();
-    let gutter = (digits as f32 * 8. + 12.).max(32.);
-    let mut body = div()
+    let gutter = patch.gutter;
+    let body = div()
         .flex_1()
-        .min_h(px(0.))
-        .min_w(px(0.))
+        .min_h_0()
+        .min_w_0()
         .flex()
         .flex_col()
-        .bg(rgb(c.bg))
+        .bg(color(c.bg))
         .child(
             row()
                 .flex_shrink_0()
-                .h(px(40.))
-                .bg(rgb(c.header))
-                .px(px(16.))
-                .gap(px(14.))
-                .text_color(rgb(c.text))
+                .h(rems(2.5))
+                .bg(color(c.header))
+                .px(rems(1.))
+                .gap(rems(14. / 16.))
+                .text_color(color(c.text))
                 .font_family("JetBrains Mono")
-                .text_size(px(13.))
-                .child(div().flex_1().min_w(px(0.)).truncate().child(title))
+                .text_size(rems(13. / 16.))
+                .child(div().flex_1().min_w_0().truncate().child(title))
                 .when(patch.truncated, |bar| {
                     bar.child(div().font_family("Inter").child("Aperçu limité"))
                 })
                 .child(
                     div()
-                        .text_color(rgb(c.add))
+                        .text_color(color(c.add))
                         .child(format!("+{}", patch.added)),
                 )
                 .child(
                     div()
-                        .text_color(rgb(c.del))
+                        .text_color(color(c.del))
                         .child(format!("−{}", patch.removed)),
                 ),
         );
-    if patch.lines.is_empty() {
+    if patch.is_empty() {
         return body.child(
             div()
-                .p(px(16.))
-                .text_color(rgb(c.muted))
+                .p(rems(1.))
+                .text_color(color(c.muted))
                 .child("Aucune ligne modifiée."),
         );
     }
-    if patch.truncated {
-        patch
-            .lines
-            .push(Line::info(Kind::Note, "Aperçu limité à 2 000 lignes."));
-    }
-    // JetBrains Mono occupe 0,6 em par caractère.
-    let room = f32::from(width) - gutter * 2. - SIGN_WIDTH - PADDING_RIGHT;
-    let rows = visual_rows(&patch.lines, ((room / (FONT_SIZE * 0.6)) as usize).max(1));
-    let widest = rows
-        .iter()
-        .enumerate()
-        .max_by_key(|(_, (_, part))| part.len())
-        .map(|(index, _)| index);
-    let list = uniform_list(id.into(), rows.len(), move |range, _, _| {
-        rows[range]
-            .iter()
-            .map(|(index, part)| patch.lines[*index].render(c, gutter, part.clone()))
-            .collect()
+    // JetBrains Mono occupe environ 0,6 em par caractère.
+    let scale = (f32::from(rem) / 16.).max(f32::EPSILON);
+    let room = f32::from(width) / scale - gutter * 2. - SIGN_WIDTH - PADDING_RIGHT;
+    let (rows, widest) = patch.rows(((room / (FONT_SIZE * 0.6)) as usize).max(1));
+    body.child(DiffLines {
+        id: id.into(),
+        lines: Arc::clone(&patch.lines),
+        rows,
+        widest,
+        gutter,
+        code: c,
+        focus: color(c.text),
     })
-    .with_width_from_item(widest)
-    .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-    .flex_1()
-    .min_h(px(0.))
-    .w_full();
-    body = body.child(list);
-    body
+}
+
+#[derive(gpui_kit::IntoElement)]
+struct DiffLines {
+    id: SharedString,
+    lines: Arc<Vec<Line>>,
+    rows: VisualRows,
+    widest: Option<usize>,
+    gutter: f32,
+    code: Code,
+    focus: Hsla,
+}
+
+impl RenderOnce for DiffLines {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let (scroll, handle) = window
+            .use_keyed_state(format!("diff-scroll-{}", self.id), cx, |_, cx| {
+                (
+                    UniformListScrollHandle::new(),
+                    cx.focus_handle().tab_stop(true),
+                )
+            })
+            .read(cx)
+            .clone();
+        let base = scroll.0.borrow().base_handle.clone();
+        let list = uniform_list("lines", self.rows.len(), move |range, _, _| {
+            self.rows[range]
+                .iter()
+                .map(|(ix, part)| self.lines[*ix].render(self.code, self.gutter, part.clone()))
+                .collect()
+        })
+        .with_width_from_item(self.widest)
+        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+        .track_scroll(&scroll)
+        .size_full();
+        super::reader::region(
+            format!("diff-lines-{}", self.id).into(),
+            "Lignes du diff",
+            &base,
+            &handle,
+            self.focus,
+        )
+        .relative()
+        .flex_1()
+        .min_h_0()
+        .w_full()
+        .child(list)
+        .vertical_scrollbar(&scroll)
+    }
 }
 
 #[cfg(test)]
@@ -365,7 +456,7 @@ mod tests {
     #[test]
     fn wrapping_keeps_indentation_utf8_empty_lines_and_counts() {
         let p = Patch::parse("@@ -0,0 +1,2 @@\n+  coût = 'été';\n+\n");
-        let rows = visual_rows(&p.lines, 6);
+        let rows = visual_rows(&p.lines, 6, 0);
         assert_eq!(rows.last(), Some(&(1, 0..0)));
         assert_eq!(
             rows.iter()
@@ -405,5 +496,28 @@ mod tests {
         assert!(!p.truncated);
         assert!(Patch::parse(&"+x\n".repeat(2001)).truncated);
         assert!(display_text(&"€".repeat(1500)).ends_with("[ligne tronquée]"));
+    }
+
+    #[test]
+    fn wrapping_is_reused_until_the_column_count_changes() {
+        assert!(Patch::parse("--- a/a\n+++ b/a\n").is_empty());
+        let patch = Patch::parse("*** Patch · a\n@@\n+hello world\n");
+        let first = patch.rows(6).0;
+        assert!(Arc::ptr_eq(&first, &patch.rows(6).0));
+        let resized = patch.rows(20).0;
+        assert!(!Arc::ptr_eq(&first, &resized));
+        assert_eq!(resized.as_slice(), &[(1, 0..11)]);
+    }
+
+    #[test]
+    fn extreme_wrapping_keeps_the_entire_line() {
+        let patch = Patch::parse(&format!("+{}", "é".repeat(1000)));
+        let rows = patch.rows(1).0;
+        assert_eq!(rows.len(), MAX_WRAP_ROWS);
+        let reconstructed = rows
+            .iter()
+            .map(|(index, part)| &patch.lines[*index].text[part.clone()])
+            .collect::<String>();
+        assert_eq!(reconstructed, "é".repeat(1000));
     }
 }

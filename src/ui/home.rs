@@ -1,4 +1,10 @@
-use gpui::{Context, Div, FontWeight, Role, div, prelude::*, px, rgb};
+use gpui_kit::{
+    Context, Div, FontWeight,
+    component::{Disableable, scroll::ScrollableElement},
+    div,
+    prelude::*,
+    rems,
+};
 
 use super::{
     AgentReplay, CacheAction, Page, brand, heading, row, sessions::Browser, theme::Palette,
@@ -34,29 +40,27 @@ impl AgentReplay {
     }
 
     pub(super) fn home(&self, cx: &Context<Self>) -> Div {
-        let p = self.appearance.palette();
+        let p = Palette::current(cx);
         let busy = self.codex.loading || self.copilot.loading;
-        let refresh = if busy {
-            p.note("Actualisation…")
-        } else if self.cache_action.busy() {
-            div()
-        } else {
-            div().child(p.button("reload-all", "Actualiser", cx, Self::reload))
-        };
+        let refresh = p
+            .button("reload-all", "Actualiser", cx, Self::reload)
+            .tooltip("Actualiser les deux bibliothèques (Ctrl+R)")
+            .loading(busy)
+            .disabled(busy || self.cache_action.busy());
         let content = div()
-            .max_w(px(980.))
+            .max_w(rems(61.25))
             .w_full()
             .mx_auto()
-            .px(px(40.))
-            .py(px(42.))
+            .px_10()
+            .py_10()
             .child(
                 row()
                     .justify_between()
-                    .mb(px(26.))
+                    .mb_6()
                     .child(
                         div()
-                            .text_size(px(24.))
-                            .line_height(px(34.))
+                            .text_2xl()
+                            .line_height(rems(2.125))
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Dernières sessions"),
                     )
@@ -64,12 +68,14 @@ impl AgentReplay {
             )
             .child(
                 row()
-                    .px(px(16.))
-                    .pb(px(10.))
-                    .gap(px(18.))
-                    .child(p.note("Source").w(px(182.)))
+                    .border_x_1()
+                    .border_color(gpui_kit::transparent_black())
+                    .px_4()
+                    .pb_2p5()
+                    .gap_4()
+                    .child(p.note("Source").w(rems(11.5)))
                     .child(p.note("Session").flex_1())
-                    .child(p.note("Dernière activité").w(px(190.))),
+                    .child(p.note("Dernière activité").w(rems(12.))),
             )
             .child(recent(Harness::Copilot, &self.copilot, p, cx))
             .child(recent(Harness::Codex, &self.codex, p, cx))
@@ -77,18 +83,19 @@ impl AgentReplay {
                 row()
                     .justify_between()
                     .border_t_1()
-                    .border_color(rgb(p.line))
-                    .pt(px(18.))
-                    .child(p.note(self.cache_notice()))
-                    .when(!self.cache_action.busy(), |r| {
-                        r.child(p.button("clear-cache", "Vider le cache", cx, Self::clear_cache))
-                    }),
+                    .border_color(p.line)
+                    .pt_4()
+                    .child(p.status("cache-status", self.cache_notice()))
+                    .child(
+                        p.button("clear-cache", "Vider le cache", cx, Self::clear_cache)
+                            .disabled(self.cache_action.busy()),
+                    ),
             );
-        div().flex_1().min_h(px(0.)).child(
+        div().flex_1().min_h_0().child(
             div()
-                .id("home")
                 .size_full()
-                .overflow_y_scroll()
+                .overflow_y_scrollbar()
+                .id("home")
                 .child(content),
         )
     }
@@ -100,16 +107,16 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
     let warning = library.and_then(|lib| lib.warnings.first());
     let source = latest.map_or("Lecture locale", Session::source);
     let brand = row()
-        .gap(px(14.))
-        .w(px(182.))
+        .gap_4()
+        .w(rems(11.5))
         .flex_shrink_0()
-        .child(brand(harness, 28., p.text))
+        .child(brand(harness, 1.75, p.text))
         .child(
             div()
                 .child(heading(harness.label()))
-                .child(p.note(source).mt(px(3.))),
+                .child(p.note(source).mt_1()),
         );
-    let mut line = row().gap(px(18.)).px(px(15.)).h(px(100.)).child(brand);
+    let mut line = row().gap_4().px_4().min_h(rems(6.25)).child(brand);
     if let Some(session) = latest {
         let summary = if let Some(change) = session.changes.last() {
             change.label.clone()
@@ -138,19 +145,19 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
             .child(
                 div()
                     .flex_1()
-                    .min_w(px(0.))
+                    .min_w_0()
                     .child(
                         row()
-                            .gap(px(10.))
-                            .child(heading(summary).min_w(px(0.)).truncate())
+                            .gap_2p5()
+                            .child(heading(summary).min_w_0().truncate())
                             .when(!session.changes.is_empty(), |r| {
                                 r.child(p.note(short_id(session)).flex_shrink_0())
                             }),
                     )
-                    .child(p.note(details).mt(px(3.)).truncate()),
+                    .child(p.note(details).mt_1().truncate()),
             )
-            .child(div().w(px(154.)).child(date).child(p.note(time).mt(px(3.))))
-            .child(p.note("›").w(px(18.)).text_size(px(22.)));
+            .child(div().w(rems(10.)).child(date).child(p.note(time).mt_1()))
+            .child(p.note("›").w(rems(1.)).text_xl());
     } else {
         let state = if browser.loading {
             "Lecture des journaux…"
@@ -163,35 +170,45 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
         };
         line = line
             .child(p.note(state).flex_1())
-            .child(p.note("›").w(px(18.)).text_size(px(22.)));
+            .child(p.note("›").w(rems(1.)).text_xl());
     }
-    let interactive = line
-        .id(("recent", harness as usize))
-        .role(Role::Button)
-        .aria_label(format!(
-            "Ouvrir {} · {}",
-            harness.label(),
-            latest.map_or_else(|| "Sessions".into(), short_id)
-        ))
-        .tab_index(0)
-        .cursor_pointer()
-        .border_1()
-        .border_color(gpui::transparent_black())
-        .hover(|s| s.bg(rgb(p.hover)))
-        .active(|s| s.bg(rgb(p.selected)))
-        .focus_visible(|s| s.border_color(rgb(p.focus)))
-        .on_click(cx.listener(move |v, _, _, cx| {
-            v.page = Page::Harness(harness);
-            v.settings = false;
-            v.browser(harness).open_latest();
-            cx.notify();
-        }));
+    let interactive = gpui_kit::base::Button::new(match harness {
+        Harness::Copilot => "recent-copilot",
+        Harness::Codex => "recent-codex",
+    })
+    .w_full()
+    .accessibility_label(format!(
+        "Ouvrir {} · {}",
+        harness.label(),
+        latest.map_or_else(|| "Sessions".into(), short_id)
+    ))
+    .child(line.w_full().line_height(rems(1.375)))
+    .border_1()
+    .border_color(gpui_kit::transparent_black())
+    .hover(|s| s.bg(p.hover))
+    .active(|s| s.bg(p.selected))
+    .focus_visible(|s| s.border_color(p.focus))
+    .on_click(cx.listener(move |v, _, window, cx| {
+        v.page = Page::Harness(harness);
+        v.settings = false;
+        v.browser(harness).open_latest();
+        if v.browser(harness)
+            .library
+            .as_ref()
+            .is_some_and(|lib| !lib.sessions.is_empty())
+        {
+            window.focus(&v.list_focus, cx);
+        } else {
+            window.focus(&v.workspace, cx);
+        }
+        v.selection_changed(cx);
+    }));
     div()
         .border_t_1()
-        .border_color(rgb(p.line))
+        .border_color(p.line)
         .child(interactive)
         .when_some(warning, |row, message| {
-            row.child(p.note(message.clone()).px(px(16.)).pb(px(12.)))
+            row.child(p.note(message.clone()).px_4().pb_3())
         })
 }
 
