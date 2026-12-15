@@ -119,7 +119,80 @@ fn restart_restores_both_libraries_without_reading_journals() {
 }
 
 #[test]
-fn clearing_twice_only_removes_both_indexes_and_interrupted_writes() {
+fn new_harnesses_keep_their_own_threads_and_restore_only_metadata() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let sources = Sources::parse(
+        [
+            "--claude",
+            "tests/fixtures/claude",
+            "--claude",
+            "tests/fixtures/claude/projet/shared.jsonl",
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
+            "--codex",
+            "tests/fixtures/codex",
+            "--copilot",
+            "tests/fixtures/copilot",
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    for harness in Harness::ALL {
+        let opened = sources.clone().open_in(harness, Some(&cache));
+        assert_eq!(opened.cache, CacheStatus::Created, "{harness:?}");
+        let before = measurement::thread_bytes();
+        let warm = sources.clone().open_in(harness, Some(&cache));
+        assert_eq!(warm.cache, CacheStatus::Restored);
+        assert_eq!(measurement::thread_bytes(), before);
+        let reference = sources.clone().load(harness);
+        compare_threads(&warm, &warm.sessions, &reference.sessions);
+        let root = &warm.sessions[warm.latest_index().unwrap()];
+        match harness {
+            Harness::Claude => {
+                assert_eq!(root.id, "shared");
+                assert_eq!(root.agents.len(), 1);
+                assert_eq!(root.agents[0].stats.input.value, Some(8));
+                assert_eq!(root.agents[0].changes.len(), 1);
+                assert!(root.activity_at().starts_with("2026-12-10T12:05:01"));
+                assert_eq!(root.stats.duration.value, Some(4000));
+                assert_eq!(root.stats.input.value, Some(54));
+                assert_eq!(root.stats.calls.value, Some(3));
+                assert_eq!(root.stats.errors.value, Some(1));
+                assert_eq!(root.changes.len(), 1);
+                assert!(
+                    warm.diff_request(&root.changes[0])
+                        .unwrap()
+                        .read()
+                        .unwrap()
+                        .contains("+DIFF_PRIVE")
+                );
+            }
+            Harness::Antigravity => {
+                assert_eq!(root.id, "shared");
+                assert_eq!(root.source(), "Antigravity CLI");
+                assert_eq!(root.stats.input.value, None);
+                assert_eq!(root.stats.calls.value, Some(3));
+                assert_eq!(root.stats.errors.value, Some(1));
+                assert_eq!(root.changes.len(), 1);
+                assert_eq!(root.changes[0].label, "stock.rs");
+                assert!(warm.diff_request(&root.changes[0]).is_none());
+            }
+            _ => {}
+        }
+    }
+    for file in fs::read_dir(cache).unwrap() {
+        assert!(
+            !fs::read_to_string(file.unwrap().path())
+                .unwrap()
+                .contains("_PRIVE")
+        );
+    }
+}
+
+#[test]
+fn clearing_twice_only_removes_all_indexes_and_interrupted_writes() {
     let dir = Fixtures::new();
     let cache = dir.0.join("agent-replay");
     let journal = dir.0.join("events.jsonl");
@@ -131,6 +204,10 @@ fn clearing_twice_only_removes_both_indexes_and_interrupted_writes() {
             journal.to_str().unwrap().into(),
             "--codex".into(),
             "tests/fixtures/codex".into(),
+            "--claude".into(),
+            "tests/fixtures/claude".into(),
+            "--antigravity".into(),
+            "tests/fixtures/antigravity-cli".into(),
         ]
         .into_iter(),
     )
@@ -159,6 +236,8 @@ fn clearing_twice_only_removes_both_indexes_and_interrupted_writes() {
         sources.clear_in(&cache).unwrap();
         assert!(!cache.join("codex-v1.json").exists());
         assert!(!cache.join("copilot-v1.json").exists());
+        assert!(!cache.join("claude-v1.json").exists());
+        assert!(!cache.join("antigravity-v1.json").exists());
         assert!(!temp.exists());
         assert!(fs::read(&journal).unwrap() == fixture);
         for name in unrelated {
@@ -518,7 +597,7 @@ fn reverse_order_keeps_the_partial_diff_and_context_of_each_edit() {
 }
 
 #[test]
-fn explicit_file_after_discovery_restricts_both_libraries() {
+fn explicit_file_after_discovery_restricts_all_libraries_even_after_refresh() {
     if let Some(mode) = env::var_os("AGENT_REPLAY_TEST_SCOPE") {
         let broad = mode == "discovery";
         let sources = if broad {
@@ -528,6 +607,13 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
                 .join("archived_sessions/rollout-cli.jsonl");
             Sources::parse(["--codex".into(), file.to_str().unwrap().into()].into_iter()).unwrap()
         };
+        for harness in [Harness::Claude, Harness::Antigravity] {
+            for _ in 0..2 {
+                let library = sources.clone().open(harness);
+                assert_eq!(library.sessions.len(), usize::from(broad));
+                assert!(library.warnings.is_empty());
+            }
+        }
         let copilot = sources.clone().open(Harness::Copilot);
         let codex = sources.open(Harness::Codex);
         if broad {
@@ -543,6 +629,22 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
     }
     // Isoler aussi le répertoire courant pour désactiver la découverte du profil Windows.
     let dir = Fixtures::new();
+    let claude = dir.0.join(".claude/projects/projet");
+    let agy = dir
+        .0
+        .join(".gemini/antigravity-ide/brain/shared/.system_generated/logs");
+    fs::create_dir_all(&claude).unwrap();
+    fs::create_dir_all(&agy).unwrap();
+    fs::copy(
+        "tests/fixtures/claude/projet/shared.jsonl",
+        claude.join("shared.jsonl"),
+    )
+    .unwrap();
+    fs::copy(
+        "tests/fixtures/antigravity-cli/brain/shared/.system_generated/logs/transcript.jsonl",
+        agy.join("transcript.jsonl"),
+    )
+    .unwrap();
     fs::create_dir(dir.0.join("session-state")).unwrap();
     fs::copy(
         "tests/fixtures/copilot/events.jsonl",
@@ -553,6 +655,7 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
         let status = Command::new(env::current_exe().unwrap())
             .args(["--exact", std::thread::current().name().unwrap()])
             .current_dir(&dir.0)
+            .env("HOME", &dir.0)
             .env("XDG_CACHE_HOME", &dir.0)
             .env(
                 "CODEX_HOME",
@@ -564,6 +667,105 @@ fn explicit_file_after_discovery_restricts_both_libraries() {
             .status()
             .unwrap();
         assert!(status.success(), "{mode}");
+    }
+}
+
+#[test]
+fn antigravity_keeps_agent_diffs_separate_and_rejects_ambiguous_results() {
+    let dir = Fixtures::new();
+    let root = dir.0.join("root.jsonl");
+    let child = dir.0.join("child.jsonl");
+    fs::write(&root, r#"{"type":"PLANNER_RESPONSE","conversationId":"main","step_index":1,"created_at":"2026-12-10T12:00:00Z","tool_calls":[{"name":"write_to_file","args":{"TargetFile":"a.rs"}},{"name":"write_to_file","args":{"TargetFile":"b.rs"}}]}
+{"type":"CODE_ACTION","step_index":2,"source":"MODEL","status":"DONE"}
+"#).unwrap();
+    fs::write(&child, r#"{"type":"PLANNER_RESPONSE","conversationId":"aux","rootConversationId":"main","step_index":5,"tool_calls":[{"name":"replace_file_content","args":{"TargetFile":"test.rs"}}]}
+{"type":"CODE_ACTION","step_index":6,"source":"MODEL","status":"DONE","created_at":"2026-12-10T12:01:00Z","diff":"@@ -1 +1 @@\n-avant\n+DIFF_PRIVE\n"}
+"#).unwrap();
+    let sources = Sources::parse(
+        [
+            "--antigravity",
+            root.to_str().unwrap(),
+            "--antigravity",
+            child.to_str().unwrap(),
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    let cache = dir.0.join("cache");
+    sources.clone().open_in(Harness::Antigravity, Some(&cache));
+    let warm = compare_refresh(&sources, Harness::Antigravity, &cache, 0);
+    let main = &warm.sessions[0];
+    assert!(main.changes.is_empty());
+    assert!(main.activity_at().starts_with("2026-12-10T12:01:00"));
+    let change = &main.agents[0].changes[0];
+    assert!(
+        warm.diff_request(change)
+            .unwrap()
+            .read()
+            .unwrap()
+            .contains("+DIFF_PRIVE")
+    );
+    assert!(
+        !fs::read_to_string(cache.join("antigravity-v1.json"))
+            .unwrap()
+            .contains("DIFF_PRIVE")
+    );
+    fs::write(child, "{}\n").unwrap();
+    assert!(warm.diff_request(change).unwrap().read().is_none());
+}
+
+#[test]
+fn copied_transcripts_and_damaged_lines_do_not_add_edits_or_expose_content() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    for (flag, harness, original) in [
+        (
+            "--claude",
+            Harness::Claude,
+            "tests/fixtures/claude/projet/shared.jsonl",
+        ),
+        (
+            "--antigravity",
+            Harness::Antigravity,
+            "tests/fixtures/antigravity-cli/brain/shared/.system_generated/logs/transcript.jsonl",
+        ),
+    ] {
+        let path = dir
+            .0
+            .join("copie/brain/shared/.system_generated/logs/transcript.jsonl");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut bytes = fs::read(original).unwrap();
+        bytes.extend_from_slice(b"\nINCONNU_PRIVE\n");
+        fs::write(&path, &bytes).unwrap();
+        let sources = Sources::parse(
+            [flag, original, flag, path.to_str().unwrap()]
+                .into_iter()
+                .map(String::from),
+        )
+        .unwrap();
+        assert_eq!(sources.initial(), Some(harness));
+        let opened = sources.clone().open_in(harness, Some(&cache));
+        assert_eq!(opened.sessions.len(), 1);
+        assert_eq!(opened.sessions[0].changes.len(), 1);
+        assert_eq!(opened.sessions[0].stats.calls.value, Some(3));
+        assert_eq!(opened.warnings.len(), 1);
+        assert!(!opened.warnings[0].contains("_PRIVE"));
+        compare_refresh(&sources, harness, &cache, 0);
+        fs::write(&path, b"INCONNU_PRIVE\n").unwrap();
+        let refreshed = compare_refresh(&sources, harness, &cache, 15);
+        assert_eq!(refreshed.sessions.len(), 1);
+        assert!(refreshed.warnings.iter().all(|w| !w.contains("_PRIVE")));
+        for file in fs::read_dir(&cache).unwrap() {
+            assert!(
+                !fs::read_to_string(file.unwrap().path())
+                    .unwrap()
+                    .contains("_PRIVE")
+            );
+        }
+        sources.clear_in(&cache).unwrap();
+        assert!(fs::read_dir(&cache).unwrap().next().is_none());
+        assert_eq!(fs::read(&path).unwrap(), b"INCONNU_PRIVE\n");
     }
 }
 

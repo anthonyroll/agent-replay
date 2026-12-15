@@ -191,7 +191,21 @@ impl Statistics {
         if new {
             let edit = matches!(
                 name,
-                Some("apply_patch" | "edit" | "create" | "write_file" | "edit_file" | "multi_edit")
+                Some(
+                    "apply_patch"
+                        | "edit"
+                        | "create"
+                        | "write_file"
+                        | "edit_file"
+                        | "multi_edit"
+                        | "Edit"
+                        | "Write"
+                        | "MultiEdit"
+                        | "NotebookEdit"
+                        | "write_to_file"
+                        | "replace_file_content"
+                        | "multi_replace_file_content"
+                )
             );
             let index = self.timeline.current.as_mut().and_then(|active| {
                 active.turn.tools.push(name.map(str::to_owned));
