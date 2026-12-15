@@ -6,7 +6,7 @@
 
 **15 décembre 2026. Étape suivante après intégration · [25. Explorer le contexte à un instant donné](docs/specs/25-contexte.spec.md) ([#18](https://github.com/anthonyroll/agent-replay/issues/18)).** Reprendre la position et l’horodatage du curseur de la [timeline](docs/usage.md#timeline-en-temps-actif). Distinguer les relevés d’occupation du cumul des tokens.
 
-**Point de départ.** La tâche 24 ([#17](https://github.com/anthonyroll/agent-replay/issues/17)) est implémentée localement sur `codex-feat/17-timeline` depuis `e7f1a96`, qui inclut les PR #14 à #16. Les modifications préexistantes du worktree initial restent séparées. Le tableau conserve l’ordre et les statuts des issues avant publication.
+**Point de départ.** La [PR #30](https://github.com/anthonyroll/agent-replay/pull/30) a intégré la timeline dans `main`. Le correctif des menus [#31](https://github.com/anthonyroll/agent-replay/issues/31) part de `b809aa2` sur `codex-feat/31-contraste-menus`. La prochaine tâche reste l’exploration du contexte.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,10 @@ La tâche 22 regroupe le fuseau système, le choix manuel et le retour à **Syst
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Contraste des menus (#31)
+
+Les onglets principaux et secondaires partagent une couleur de libellé plus claire en thème sombre. Dans Apparence, le survol des choix laisse la coche visible et le bouton ouvert conserve son contour au clavier. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la navigation à la souris et au clavier à 820 × 480 dans les deux thèmes. Les [tests du thème](src/ui/theme.rs) contrôlent le contraste des couleurs appliquées.
 
 ### 15 décembre 2026 — Tâche 24, timeline en temps actif
 

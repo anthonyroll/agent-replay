@@ -2120,6 +2120,83 @@ async fn check_refresh(cx: &mut TestAppContext, original: &str) {
 }
 
 #[gpui_kit::test]
+async fn menu_hover_focus_and_selection_in_both_themes(cx: &mut TestAppContext) {
+    for (interface, checked, other) in [
+        (0, "interface-dark", "interface-light"),
+        (1, "interface-light", "interface-dark"),
+    ] {
+        let appearance = Appearance { interface, code: 0 };
+        let (handle, _) = open_fixture(cx, 820., 480., appearance, 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let p = crate::ui::Palette::current(cx);
+            let center = |window: &Window, id: &'static str| {
+                window
+                    .find(id)
+                    .bounds()
+                    .center()
+                    .scale(window.scale_factor())
+            };
+            let filled = |window: &Window, id: &'static str, color| {
+                let center = center(window, id);
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|q| q.bounds.contains(&center) && q.background.as_solid() == Some(color))
+            };
+            let outlined = |window: &Window, id: &'static str| {
+                let center = center(window, id);
+                window.painted_quads().iter().any(|q| {
+                    q.bounds.contains(&center)
+                        && q.border_color == p.focus
+                        && q.border_widths.top.0 > 0.
+                })
+            };
+            window.click("home", cx);
+            window.hover("demos", cx);
+            assert!(filled(window, "demos", p.hover));
+            assert_eq!(window.find("home").selected(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find("copilot").focused(), Some(true));
+            assert!(filled(window, "home", p.selected));
+            assert!(outlined(window, "copilot"));
+            assert!(!outlined(window, "home"));
+            window.press("enter", cx);
+            assert_eq!(window.find("copilot").selected(), Some(true));
+
+            click_label(window, "Modifications", cx);
+            let stats = window.find_by_label("Statistiques").bounds().center();
+            window.pointer_move(stats, None, cx);
+            assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find_by_label("Statistiques").focused(), Some(true));
+            assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
+            window.press("enter", cx);
+            assert_eq!(window.find_by_label("Statistiques").selected(), Some(true));
+
+            window.click("appearance", cx);
+            assert!(filled(window, "appearance", p.selected));
+            window.hover(other, cx);
+            assert!(filled(window, other, p.hover));
+            assert_eq!(window.find(checked).checked(), Some(true));
+            window.press("escape", cx);
+            assert_eq!(window.find("appearance").focused(), Some(true));
+            window.press("enter", cx);
+            assert_eq!(window.find("appearance").expanded(), Some(true));
+            assert!(outlined(window, "appearance"));
+            window.press("tab", cx);
+            assert_eq!(window.find(checked).focused(), Some(true));
+            assert!(outlined(window, checked));
+            window.press("tab", cx);
+            assert_eq!(window.find("code-dark").focused(), Some(true));
+            assert!(outlined(window, "code-dark"));
+            window.click("close", cx);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn compact_window_shows_theme_choices_and_switches_demo_snapshots(cx: &mut TestAppContext) {
     let appearance = Appearance {
         interface: 1,
