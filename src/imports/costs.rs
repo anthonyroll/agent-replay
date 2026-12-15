@@ -40,7 +40,7 @@ impl Cost {
     }
 }
 
-#[derive(Default, Debug)]
+#[derive(Default, Debug, serde::Serialize, serde::Deserialize)]
 struct Output {
     tokens: Option<u64>,
     bytes: Option<u64>,
@@ -54,7 +54,6 @@ pub(crate) struct Costs {
     pub outputs: Cost,
     pub billed: Metric,
     pub rtk: Metric,
-    #[serde(skip)]
     pending: BTreeMap<String, Output>,
 }
 

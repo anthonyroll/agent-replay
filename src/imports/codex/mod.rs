@@ -11,7 +11,6 @@ use std::{
 
 use super::{
     Library, Origin, Session,
-    index::Source,
     sources::{import_while, local_path, windows_profile},
 };
 use reader::Reader;
@@ -69,33 +68,22 @@ pub(super) fn files(paths: Vec<PathBuf>, warnings: &mut Vec<String>) -> BTreeSet
     files
 }
 
-pub(super) fn load(files: &[Source], mut warnings: Vec<String>) -> Library {
-    let mut sessions = Vec::new();
-    for (index, file) in files.iter().enumerate() {
-        let mut reader = Reader::default();
-        let before = warnings.len();
-        if import_while(&file.path, index, &mut warnings, |record, at| {
-            reader.push(record, at)
-        }) && !reader.ignored
-        {
-            if let Some(mut session) = reader.finish() {
-                if warnings.len() != before {
-                    session.mark_incomplete();
-                }
-                sessions.push(session);
-            } else {
-                warnings.push("Journal Codex sans identifiant de fil unique.".into());
-            }
-        }
+pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option<Session>> {
+    let mut reader = Reader::default();
+    import_while(path, 0, warnings, |record, at| reader.push(record, at))?;
+    if reader.ignored {
+        return Ok(None);
     }
-    let mut library = Library::collect(sessions, warnings);
-    group_agents(&mut library);
-    library
+    let session = reader.finish();
+    if session.is_none() {
+        warnings.push("Journal Codex sans identifiant de fil unique.".into());
+    }
+    Ok(session)
 }
 
 // Un sous-agent garde son contexte et ses propres modifications. Ne jamais agréger
 // les outils ou les diffs des enfants dans les observations de la conversation.
-fn group_agents(library: &mut Library) {
+pub(super) fn group_agents(library: &mut Library) {
     let (agents, mut roots): (Vec<_>, Vec<_>) = library
         .sessions
         .drain(..)

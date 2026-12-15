@@ -6,9 +6,9 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 **15 décembre 2026.** La migration vers GPUI Kit 1.0.0 est validée sous WSLg. La revue a couvert l’accueil, les bibliothèques, le lecteur de diff, les statistiques, les démos et l’apparence. Lancer `.\scripts\check.ps1 -E2e` pour vérifier rapidement les [parcours au clavier et à la souris](src/ui/sessions/interaction.rs) sur données fictives, sans capture. Les [contrôles Windows](scripts/check.ps1) les incluent et ajoutent les essais WSLg avec `-Ui`. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
 
-**Prochaine étape.** [Tâche 12 — Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([issue #3](https://github.com/anthonyroll/agent-replay/issues/3)). Son prérequis est satisfait. Commencer par comparer l’actualisation avec cache à un import complet après modification d’une copie des journaux fictifs. Vérifier ensemble les tâches 10 à 12 sur les mêmes données.
+**Prochaine étape.** [Tâche 13 — Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([issue #4](https://github.com/anthonyroll/agent-replay/issues/4)). La [tâche 12](docs/specs/12-changements-sources.spec.md) termine le chantier du cache local. Le premier lancement reconstruit les index des versions précédentes.
 
-**Suite du plan.** Il reste onze tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
+**Suite du plan.** Il reste dix tâches à réaliser, dont cinq dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
 ## État au 15 décembre 2026
 
@@ -21,15 +21,14 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
 - [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
-- [x] **Index local** — Restauration des bibliothèques inchangées, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
+- [x] **Index local** — Réutilisation des journaux inchangés, actualisation des sessions, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
 
 La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
-**11 [tâches à faire](#tâches-à-faire)**
+**10 [tâches à faire](#tâches-à-faire)**
 
 | Chantier | Tâches | Travail restant |
 | --- | ---: | --- |
-| [Cache local](#cache-local-des-sessions) | 1 | Détecter les changements de sources et recalculer les sessions concernées. |
 | [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
 | [Autres tâches](#autres-tâches-déjà-prévues) | 2 | Relier les règles à des contrôles et comparer trois exécutions. |
 | [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
@@ -62,6 +61,16 @@ La vérification couvre le formatage, la compilation, les tests Rust, les parcou
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Tâche 12, actualisation des sessions
+
+**Objectif et plan.** Comparer chaque actualisation à un import complet sur des copies temporaires des mêmes journaux fictifs. Mesurer les lectures avant l’ouverture des diffs, puis vérifier leur contenu. Traiter les changements Codex, les copies et les rotations Copilot, puis la sélection et la comparaison dans GPUI. Terminer par les contrôles des tâches 10 à 12 sous WSLg, sans capture.
+
+**Responsabilités.** L’agent principal tient ce journal et prend en charge les tests, les modifications et l’intégration. Les deux lectures déléguées portent sur les fusions et la navigation. La fiche locale et l’issue #3 concordent.
+
+**Décisions.** L’index de format 2 conserve les contributions avant fusion. Une taille croissante ne garantit pas la continuité du journal, donc toute modification déclenche sa relecture complète. Les exports OpenTelemetry forment un groupe car ils partagent les rattachements et les avertissements. La sélection suit l’identifiant d’appel dans le fil. Une édition disparue ramène le lecteur au contexte.
+
+**Vérifications.** Les tests ont reproduit une relecture du journal indépendant, y compris en présence d’une source illisible, et la perte de sélection après insertion d’une édition du même fichier. Les comparaisons couvrent aussi la reconstruction, la ligne en deux écritures, les copies, les sous-agents, les rotations et le périmètre explicite. Les 110 tests, dont cinq parcours GPUI, le formatage, la compilation, Clippy et les liens passent. Les deux essais WSLg ont réussi malgré les avertissements Mesa/EGL. Le démarrage a lu 5 654 octets, l’actualisation sans changement zéro et l’ouverture du diff Codex 299.
 
 ### 15 décembre 2026 — Vérification sans captures
 
@@ -175,9 +184,9 @@ Les [fiches](docs/specs/README.md) portent les critères d’acceptation. La col
 
 ### Cache local des sessions
 
-- [ ] [12. Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([#3](https://github.com/anthonyroll/agent-replay/issues/3))
+- [x] [12. Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([#3](https://github.com/anthonyroll/agent-replay/issues/3))
 
-Comparer sur les mêmes données l’[index initial](docs/specs/10-index-local.spec.md), la [reconstruction](docs/specs/11-reconstruction-cache.spec.md) et l’actualisation à un import complet.
+Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](docs/specs/10-index-local.spec.md), la [reconstruction](docs/specs/11-reconstruction-cache.spec.md) et l’actualisation sur les mêmes journaux fictifs.
 
 ### Autres tâches déjà prévues
 

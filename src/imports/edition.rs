@@ -16,6 +16,14 @@ pub(super) struct Record {
 }
 
 impl Change {
+    pub(crate) fn same_edit(&self, other: &Self) -> bool {
+        match (&self.context.call_id, &other.context.call_id) {
+            (Some(a), Some(b)) => a == b,
+            (None, None) => self.label == other.label && self.context == other.context,
+            _ => false,
+        }
+    }
+
     pub(super) fn at(mut self, record: Record) -> Self {
         self.record = self.diff.is_some().then_some(record);
         self
@@ -23,6 +31,18 @@ impl Change {
 }
 
 impl Session {
+    // L'ordre de découverte peut changer sans que l'édition ait changé.
+    pub(super) fn locate_in(&mut self, file: usize) {
+        for change in &mut self.changes {
+            if let Some(record) = &mut change.record {
+                record.file = file;
+            }
+        }
+        for agent in &mut self.agents {
+            agent.locate_in(file);
+        }
+    }
+
     pub(super) fn release_diffs(&mut self) {
         for change in &mut self.changes {
             change.diff = None;

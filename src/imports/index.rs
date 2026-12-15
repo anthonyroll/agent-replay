@@ -1,8 +1,8 @@
-//! Une bibliothèque est réutilisable uniquement pour les mêmes sources, dans le
-//! même ordre. La fusion des copies et le rapprochement OTel en dépendent.
-use super::{CacheStatus, Harness, Library};
+//! Indexer avant la fusion pour pouvoir retirer chaque ancienne contribution.
+use super::{CacheStatus, Harness, Library, codex, sources::Contribution};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     env, fs,
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
@@ -11,40 +11,40 @@ use std::{
 
 // À changer dès que l’interprétation des journaux ou les calculs évoluent,
 // même si les anciennes données restent désérialisables.
-const FORMAT: u32 = 1;
+const FORMAT: u32 = 2;
 
 #[derive(Serialize, Deserialize)]
 struct Index<T> {
     format: u32,
     checksum: u64,
-    library: T,
+    contributions: T,
 }
 
 // FNV-1a sur les métadonnées sérialisées. Détecte aussi un JSON encore lisible
 // auquel il manque par exemple une session ou une édition.
-fn checksum(library: &Library) -> serde_json::Result<u64> {
-    Ok(serde_json::to_vec(library)?
+fn checksum(parts: &[impl Serialize]) -> serde_json::Result<u64> {
+    Ok(serde_json::to_vec(parts)?
         .into_iter()
         .fold(0xcbf29ce484222325, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
         }))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) enum Kind {
     Copilot,
     Export,
     Codex,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub(super) struct Source {
     pub path: PathBuf,
     pub kind: Kind,
     stamp: Option<Stamp>,
 }
 
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 struct Stamp {
     device: u64,
     inode: u64,
@@ -220,48 +220,99 @@ pub(super) fn clear<'a>(
 
 pub(super) fn open(
     entry: Option<Entry>,
+    harness: Harness,
     files: Vec<Source>,
-    warnings: Vec<String>,
-    import: impl FnOnce(&[Source], Vec<String>) -> Library,
+    mut warnings: Vec<String>,
 ) -> Library {
-    let status = if !warnings.is_empty()
-        || files.is_empty()
-        || files
-            .iter()
-            .any(|f| f.stamp.is_none() || !f.path.is_absolute())
-    {
-        CacheStatus::Skipped
-    } else if let Some(entry) = &entry {
-        match restore(&entry.path, &files) {
-            Ok(library) => return library,
-            Err(reason) => reason,
-        }
-    } else {
-        CacheStatus::Unavailable
+    let (mut status, previous) = match &entry {
+        Some(entry) if !files.is_empty() => match restore(&entry.path) {
+            Ok(parts) if parts.iter().flat_map(|p| &p.files).eq(&files) => {
+                (CacheStatus::Restored, parts)
+            }
+            Ok(parts) => (CacheStatus::Updated, parts),
+            Err(status) => (status, Vec::new()),
+        },
+        Some(_) => (CacheStatus::Skipped, Vec::new()),
+        None => (CacheStatus::Unavailable, Vec::new()),
     };
-    let mut library = import(&files, warnings);
-    library.files = files;
-    library.cache = status;
-    if let Some(entry) = entry
-        && !matches!(status, CacheStatus::Skipped | CacheStatus::Unavailable)
+    let parts = if status == CacheStatus::Restored {
+        previous
+    } else {
+        refresh(&files, previous)
+    };
+    if !warnings.is_empty() {
+        status = CacheStatus::Skipped;
+    } else if let Some(entry) = entry
+        && !matches!(
+            status,
+            CacheStatus::Restored | CacheStatus::Skipped | CacheStatus::Unavailable
+        )
     {
-        if !library.files.iter().all(Source::unchanged) {
-            library.cache = CacheStatus::Skipped;
-        } else if save(&entry, &library).is_err() {
-            library.cache = CacheStatus::Unavailable;
+        // Réessayer les sources illisibles au prochain passage. Une erreur
+        // d'ouverture ne décrit pas durablement le contenu du fichier.
+        let valid: Vec<_> = parts.iter().filter(|p| !p.failed).collect();
+        if valid.is_empty()
+            || !valid
+                .iter()
+                .flat_map(|p| &p.files)
+                .all(|f| f.path.is_absolute() && f.unchanged())
+        {
+            status = CacheStatus::Skipped;
+        } else if save(&entry, &valid).is_err() {
+            status = CacheStatus::Unavailable;
         }
     }
+
+    let mut sessions = Vec::new();
+    for (index, mut part) in parts.into_iter().enumerate() {
+        for session in &mut part.sessions {
+            session.locate_in(index);
+        }
+        sessions.extend(part.sessions);
+        warnings.extend(part.warnings);
+    }
+    let mut library = Library::collect(sessions, warnings);
+    if harness == Harness::Codex {
+        codex::group_agents(&mut library);
+    }
+    library.files = files;
+    library.cache = status;
     library
 }
 
-fn restore(path: &Path, files: &[Source]) -> Result<Library, CacheStatus> {
+fn refresh(files: &[Source], previous: Vec<Contribution>) -> Vec<Contribution> {
+    let mut known = HashMap::<_, Vec<_>>::new();
+    for part in previous {
+        known.entry(part.files.clone()).or_default().push(part);
+    }
+    // Une taille croissante ne prouve pas la continuité du préfixe. Relire le
+    // journal changé en entier, y compris une éventuelle dernière ligne coupée.
+    let (journals, exports) = files.split_at(files.partition_point(|f| f.kind != Kind::Export));
+    journals
+        .chunks(1)
+        .chain((!exports.is_empty()).then_some(exports))
+        .map(|group| {
+            known
+                .get_mut(group)
+                .and_then(Vec::pop)
+                .unwrap_or_else(|| Contribution::read(group))
+        })
+        .collect()
+}
+
+fn restore(path: &Path) -> Result<Vec<Contribution>, CacheStatus> {
     let data = fs::read(path).map_err(|error| match error.kind() {
         io::ErrorKind::NotFound => CacheStatus::Created,
         _ => CacheStatus::Unavailable,
     })?;
-    let index = serde_json::from_slice::<Index<Library>>(&data).map_err(|_| {
-        // L’ancien index était une bibliothèque sans numéro de format.
-        if serde_json::from_slice::<Library>(&data).is_ok() {
+    let index = serde_json::from_slice::<Index<Vec<Contribution>>>(&data).map_err(|_| {
+        // Les anciens formats contenaient la bibliothèque déjà fusionnée.
+        if serde_json::from_slice::<serde_json::Value>(&data).is_ok_and(|value| {
+            value["format"]
+                .as_u64()
+                .is_some_and(|v| v != u64::from(FORMAT))
+                || (value["files"].is_array() && value["sessions"].is_array())
+        }) {
             CacheStatus::RebuiltIncompatible
         } else {
             CacheStatus::RebuiltDamaged
@@ -270,22 +321,17 @@ fn restore(path: &Path, files: &[Source]) -> Result<Library, CacheStatus> {
     if index.format != FORMAT {
         return Err(CacheStatus::RebuiltIncompatible);
     }
-    let mut library = index.library;
-    if library.files != files {
-        return Err(CacheStatus::Updated);
-    }
-    if checksum(&library).ok() != Some(index.checksum) {
+    if checksum(&index.contributions).ok() != Some(index.checksum) {
         return Err(CacheStatus::RebuiltDamaged);
     }
-    library.cache = CacheStatus::Restored;
-    Ok(library)
+    Ok(index.contributions)
 }
 
-fn save(entry: &Entry, library: &Library) -> io::Result<()> {
+fn save(entry: &Entry, contributions: &[&Contribution]) -> io::Result<()> {
     let metadata = serde_json::to_vec(&Index {
         format: FORMAT,
-        checksum: checksum(library)?,
-        library,
+        checksum: checksum(contributions)?,
+        contributions,
     })?;
     let mut file = fs::OpenOptions::new()
         .write(true)

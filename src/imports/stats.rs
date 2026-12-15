@@ -52,16 +52,13 @@ pub(crate) struct Statistics {
     compactions_partial: bool,
     pub files: [Metric; 3],
     pub incomplete: bool,
-    #[serde(skip)]
     pub(super) records: usize,
-    #[serde(skip)]
     first: Option<String>,
     #[serde(skip)]
     pub(super) model: Option<String>,
-    // Identifiants temporaires, libérés dès la fin du rapprochement des sources.
     #[serde(skip)]
     turn_ids: BTreeSet<String>,
-    #[serde(skip)]
+    // Les appels Copilot peuvent également figurer dans un export.
     pub(super) outcomes: BTreeMap<String, Option<bool>>,
     #[serde(skip)]
     agent_totals: [Metric; 2],
@@ -235,26 +232,34 @@ impl Statistics {
         }
     }
 
-    pub(super) fn finish(&mut self, last: &str, changes: &mut [Change]) {
+    // Les diffs et les tours détaillés ne sont disponibles qu'à la lecture du journal.
+    pub(super) fn prepare(&mut self, changes: &mut [Change]) {
         if !self.incomplete {
             self.timeline.compare(&mut self.compactions);
         }
         self.timeline = Timeline::default();
+        self.files = diff_stats::totals(changes);
+        for change in changes {
+            change.paths = Vec::new();
+        }
+        self.turn_ids.clear();
+        self.model = None;
+    }
+
+    pub(super) fn finish_calls(&mut self) {
         self.costs.finish(self.incomplete);
+        self.errors.partial |= self.outcomes.values().any(Option::is_none);
+        self.outcomes.clear();
+    }
+
+    pub(super) fn finish(&mut self, last: &str) {
+        self.finish_calls();
         if let Some(first) = &self.first
             && first != last
             && let Some(ms) = time::elapsed_ms(first, last)
         {
             self.duration = Metric::new(ms, false);
         }
-        self.files = diff_stats::totals(changes);
-        for change in changes {
-            change.paths = Vec::new();
-        }
-        self.errors.partial |= self.outcomes.values().any(Option::is_none);
-        self.outcomes.clear();
-        self.turn_ids.clear();
-        self.model = None;
     }
 
     pub(crate) fn measures(&self) -> [Metric; 10] {

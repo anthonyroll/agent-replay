@@ -1,5 +1,5 @@
 use super::{
-    Harness, Library, codex, copilot,
+    Harness, Library, Session, codex, copilot,
     edition::Record,
     index::{self, Kind, Source},
     otel,
@@ -19,6 +19,8 @@ pub struct Sources {
     journals: Vec<PathBuf>,
     exports: Vec<PathBuf>,
     codex: Vec<PathBuf>,
+    #[cfg(test)]
+    pub(crate) test_cache: Option<PathBuf>,
 }
 
 impl Sources {
@@ -68,7 +70,16 @@ impl Sources {
     }
 
     pub fn open(self, harness: Harness) -> Library {
-        self.open_in(harness, index::directory().as_deref())
+        let directory = self.cache_directory();
+        self.open_in(harness, directory.as_deref())
+    }
+
+    fn cache_directory(&self) -> Option<PathBuf> {
+        #[cfg(test)]
+        if self.test_cache.is_some() {
+            return self.test_cache.clone();
+        }
+        index::directory()
     }
 
     fn inputs(&self) -> impl Iterator<Item = &PathBuf> + Clone {
@@ -76,7 +87,9 @@ impl Sources {
     }
 
     pub(crate) fn clear_cache(&self) -> io::Result<()> {
-        let directory = index::directory().ok_or_else(|| io::Error::other("Cache introuvable"))?;
+        let directory = self
+            .cache_directory()
+            .ok_or_else(|| io::Error::other("Cache introuvable"))?;
         self.clear_in(&directory)
     }
 
@@ -116,7 +129,7 @@ impl Sources {
                 .into_iter()
                 .map(|path| Source::new(path, Kind::Codex))
                 .collect();
-            return index::open(cache, files, warnings, codex::load);
+            return index::open(cache, harness, files, warnings);
         }
         let mut files = Vec::new();
         for path in self.journals {
@@ -130,7 +143,7 @@ impl Sources {
                 .into_iter()
                 .map(|p| Source::new(p, Kind::Export)),
         );
-        index::open(cache, files, warnings, load_copilot)
+        index::open(cache, harness, files, warnings)
     }
 }
 
@@ -141,60 +154,96 @@ fn discovered_export() -> Option<PathBuf> {
         .map(|path| local_path(&path))
 }
 
-fn load_copilot(files: &[Source], mut warnings: Vec<String>) -> Library {
-    let mut sessions = Vec::new();
-    for (index, file) in files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.kind == Kind::Copilot)
-    {
-        let mut reader = copilot::Reader::default();
-        let before = warnings.len();
-        if import_while(&file.path, index, &mut warnings, |event, at| {
-            reader.push(event, at);
-            true
-        }) {
-            if let Some(mut session) = reader.finish() {
-                if warnings.len() != before {
+// Un journal est autonome. Les exports se partagent les identités de trace,
+// les liens de parenté et l'état de couverture des compteurs.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+pub(super) struct Contribution {
+    pub files: Vec<Source>,
+    pub sessions: Vec<Session>,
+    pub warnings: Vec<String>,
+    #[serde(skip)]
+    pub failed: bool,
+}
+
+impl Contribution {
+    pub(super) fn read(files: &[Source]) -> Self {
+        let mut part = Self {
+            files: files.to_vec(),
+            ..Self::default()
+        };
+        let first = &files[0];
+        let warnings = &mut part.warnings;
+        let journal = match first.kind {
+            Kind::Codex => codex::read(&first.path, warnings),
+            Kind::Copilot => read_copilot(&first.path, warnings),
+            Kind::Export => {
+                part.read_exports();
+                return part;
+            }
+        };
+        match journal {
+            Ok(Some(mut session)) => {
+                if !warnings.is_empty() {
                     session.mark_incomplete();
                 }
-                sessions.push(session);
+                session.prepare();
+                if first.kind == Kind::Codex {
+                    // Aucun export à rapprocher. Ne pas indexer les appels individuels.
+                    session.stats.finish_calls();
+                }
+                part.sessions.push(session);
+            }
+            Ok(None) => {}
+            Err(_) => part.failed = true,
+        }
+        part
+    }
+
+    fn read_exports(&mut self) {
+        let mut traces = otel::Reader::default();
+        let mut read_export = false;
+        for file in &self.files {
+            if import_while(&file.path, 0, &mut self.warnings, |span, _| {
+                traces.push(span);
+                true
+            })
+            .is_ok()
+            {
+                read_export = true;
             } else {
-                warnings.push("Journal Copilot sans identifiant de session unique.".into());
+                self.failed = true;
             }
         }
-    }
-    // Une rotation de l’export peut séparer un appel de la racine de sa trace.
-    let mut traces = otel::Reader::default();
-    let mut read_export = false;
-    let before = warnings.len();
-    for (index, file) in files
-        .iter()
-        .enumerate()
-        .filter(|(_, f)| f.kind == Kind::Export)
-    {
-        read_export |= import_while(&file.path, index, &mut warnings, |span, _| {
-            traces.push(span);
-            true
-        });
-    }
-    let incomplete = traces.has_unassigned_spans();
-    let mut imported = traces.finish();
-    if warnings.len() != before || incomplete {
-        for session in &mut imported {
-            session.mark_incomplete();
+        let incomplete = traces.has_unassigned_spans();
+        self.sessions = traces.finish();
+        if !self.warnings.is_empty() || incomplete {
+            for session in &mut self.sessions {
+                session.mark_incomplete();
+            }
+        }
+        if read_export && self.sessions.is_empty() {
+            self.warnings
+                .push("Aucune session identifiable dans les exports OpenTelemetry.".into());
+        } else if incomplete {
+            self.warnings.push(
+                "Certaines opérations OpenTelemetry n’ont pas pu être rattachées à une session unique."
+                    .into(),
+            );
         }
     }
-    if read_export && imported.is_empty() {
-        warnings.push("Aucune session identifiable dans les exports OpenTelemetry.".into());
-    } else if incomplete {
-        warnings.push(
-            "Certaines opérations OpenTelemetry n’ont pas pu être rattachées à une session unique."
-                .into(),
-        );
+}
+
+fn read_copilot(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option<Session>> {
+    let mut reader = copilot::Reader::default();
+    import_while(path, 0, warnings, |event, at| {
+        reader.push(event, at);
+        true
+    })?;
+    let session = reader.finish();
+    if session.is_none() {
+        warnings.push("Journal Copilot sans identifiant de session unique.".into());
     }
-    sessions.extend(imported);
-    Library::collect(sessions, warnings)
+    Ok(session)
 }
 
 pub(super) fn windows_profile(cwd: &Path) -> Option<&Path> {
@@ -242,18 +291,16 @@ pub(super) fn import_while(
     file: usize,
     warnings: &mut Vec<String>,
     push: impl FnMut(&Value, Record) -> bool,
-) -> bool {
+) -> io::Result<()> {
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    match read_file(path, file, push) {
-        Err(error) => {
-            warnings.push(format!("{name} illisible ({error})."));
-            return false;
-        }
-        Ok(0) => {}
-        Ok(1) => warnings.push(format!("Une ligne ignorée dans {name}.")),
-        Ok(n) => warnings.push(format!("{n} lignes ignorées dans {name}.")),
+    match read_file(path, file, push).inspect_err(|error| {
+        warnings.push(format!("{name} illisible ({error})."));
+    })? {
+        0 => {}
+        1 => warnings.push(format!("Une ligne ignorée dans {name}.")),
+        n => warnings.push(format!("{n} lignes ignorées dans {name}.")),
     }
-    true
+    Ok(())
 }
 
 fn read_file(

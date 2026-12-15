@@ -172,13 +172,17 @@ impl Browser {
         let restore = |from: Option<&Session>, to: Option<&Session>, index: usize| {
             let previous = from?.changes.get(index)?;
             let next = &to?.changes;
-            if next.get(index) == Some(previous) {
-                Some(index)
-            } else {
-                next.iter().position(|change| change == previous)
-            }
+            next.iter().position(|change| change.same_edit(previous))
         };
-        self.change = restore(old_agent.or(old), selected, self.change).unwrap_or(0);
+        let previous = old_agent.or(old);
+        let restored = restore(previous, selected, self.change);
+        if self.section == 1
+            && restored.is_none()
+            && previous.is_some_and(|s| !s.changes.is_empty())
+        {
+            self.section = 0;
+        }
+        self.change = restored.unwrap_or(0);
         self.parent_change = restore(old, root, self.parent_change).unwrap_or(0);
         if root.is_none()
             || (self.agent.is_some() && agent.is_none())

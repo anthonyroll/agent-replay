@@ -2,7 +2,7 @@
 
 Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** (Ctrl+R) vérifie les deux bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil si sa position change.
+L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** (Ctrl+R) vérifie les deux bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
@@ -10,7 +10,11 @@ Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones 
 
 Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Ils excluent les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
 
-Au lancement suivant et lors d’une actualisation, AgentReplay vérifie le format et l’intégrité de l’index, le périmètre d’import et les métadonnées des sources. Si rien n’a changé, il affiche les sessions sans relire le contenu des journaux. Si une source a changé ou si l’index est absent, endommagé ou incompatible, il reconstruit la bibliothèque concernée à partir des seules sources autorisées. Si le cache est inaccessible, la lecture directe et l’ouverture des diffs restent possibles. L’accueil signale les problèmes de cache séparément des avertissements d’import.
+Au lancement et avec **Actualiser**, AgentReplay recherche les sources du périmètre courant et vérifie leurs métadonnées. Il relit en entier chaque journal ajouté ou modifié et réutilise les données des journaux inchangés. Si une écriture s’arrête au milieu d’une ligne, la prochaine actualisation prend en compte la ligne terminée. Les sources disparues, illisibles ou exclues ne contribuent plus aux sessions.
+
+Les exports OpenTelemetry sont traités ensemble. Si l’un d’eux change, AgentReplay relit ce groupe pour rapprocher les opérations réparties entre fichiers et éliminer les doublons. Une opération sans rattachement certain reste sans attribution.
+
+Si l’index est absent, endommagé ou incompatible, AgentReplay le reconstruit à partir des seules sources autorisées. Si le cache est inaccessible, la lecture directe et l’ouverture des diffs restent possibles. L’accueil signale les problèmes de cache séparément des avertissements d’import.
 
 Dans **Accueil**, **Vider le cache** retire les index des deux bibliothèques et leurs fichiers temporaires. Le vidage attend la fin des actualisations en cours dans cette fenêtre. Les sessions restent consultables. Les journaux, les préférences et les fichiers de compilation sont conservés. Si le vidage échoue, des données peuvent subsister. Vérifie les droits du dossier ou attends la fin d’un import dans une autre instance avant de réessayer. **Actualiser** ou un nouveau lancement peut recréer les index.
 

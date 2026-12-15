@@ -9,8 +9,18 @@ use std::{
 
 static BYTES: AtomicU64 = AtomicU64::new(0);
 
+// Les comparaisons d’import synchrones s’exécutent en parallèle avec d’autres tests.
+thread_local! {
+    static THREAD_BYTES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 pub(crate) fn record_bytes(count: u64) {
     BYTES.fetch_add(count, Ordering::Relaxed);
+    THREAD_BYTES.set(THREAD_BYTES.get() + count);
+}
+
+pub(crate) fn thread_bytes() -> u64 {
+    THREAD_BYTES.get()
 }
 
 pub(crate) fn bytes() -> u64 {

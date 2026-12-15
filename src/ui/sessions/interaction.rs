@@ -193,6 +193,99 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
 }
 
 #[gpui_kit::test]
+async fn refresh_follows_the_edit_and_drops_removed_comparisons(cx: &mut TestAppContext) {
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let journal = dir.0.join("rollout-cli.jsonl");
+    let other = dir.0.join("rollout-catalogue.jsonl");
+    let original =
+        include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
+    fs::write(&journal, original).unwrap();
+    let mut sources =
+        Sources::parse(["--codex".into(), dir.0.to_str().unwrap().into()].into_iter()).unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.sources = sources;
+            for harness in Harness::ALL {
+                let library = view.sources.clone().open(harness);
+                view.browser(harness).replace_library(library);
+            }
+            view.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-codex", "Codex");
+    })
+    .unwrap();
+    cx.run_until_parked();
+
+    // Même nom de fichier et même taille de ligne, mais un autre appel avant p1.
+    let edit = original.lines().last().unwrap();
+    let earlier = edit.replace("p1", "p0").replace("stock > 0", "stock > 2");
+    fs::write(
+        &journal,
+        original.replace(edit, &format!("{earlier}\n{edit}")),
+    )
+    .unwrap();
+    fs::copy("tests/fixtures/statistics/rollout-catalogue.jsonl", &other).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find_by_label("Lignes du diff").visible());
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).codex.session, 1);
+        assert_eq!(view.read(cx).codex.change, 1);
+        assert_ne!(window.find("prev").disabled(), Some(true));
+        assert_eq!(window.find("next").disabled(), Some(true));
+        assert!(window.find_by_label("Lignes du diff").visible());
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.press("space", cx);
+        window.press("escape", cx);
+        assert!(window.find("compare-clear").visible());
+        // Réduire le périmètre tout en laissant l'autre source sur le disque.
+        view.update(cx, |view, _| {
+            let mut limited =
+                Sources::parse(["--codex".into(), journal.to_str().unwrap().into()].into_iter())
+                    .unwrap();
+            limited.test_cache = Some(dir.0.join("cache"));
+            view.sources = limited;
+        });
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("compare-clear").is_none());
+        click_label(window, "Accueil", cx);
+        assert_eq!(
+            window.find("recent-codex").label(),
+            Some("Ouvrir Codex · demo-terminal")
+        );
+        click_label(window, "Codex", cx);
+        click_label(window, "Modifications", cx);
+        assert_eq!(view.read(cx).codex.change, 1);
+        fs::write(&journal, original.replace(edit, &earlier)).unwrap();
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find_by_label("Lignes du diff").is_none());
+        assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn compact_window_shows_theme_choices_and_switches_demo_snapshots(cx: &mut TestAppContext) {
     let appearance = Appearance {
         interface: 1,

@@ -1,11 +1,16 @@
 use super::{CacheStatus, Harness, Library, Session, Sources};
 use crate::ui::measurement;
-use std::{env, fs, path::PathBuf, process::Command};
+use std::{
+    env, fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
-struct Fixtures(PathBuf);
+pub(crate) struct Fixtures(pub PathBuf);
 
 impl Fixtures {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let name = std::thread::current().name().unwrap().to_owned();
         let dir = env::temp_dir().join(format!("agent-replay-{}-{name}", std::process::id()));
         fs::create_dir(&dir).unwrap();
@@ -93,7 +98,7 @@ fn restart_restores_both_libraries_without_reading_journals() {
                 if phase == "incompatible" {
                     index["format"] = 0.into();
                 } else {
-                    index["library"]["sessions"].as_array_mut().unwrap().pop();
+                    index["contributions"].as_array_mut().unwrap().pop();
                 }
                 fs::write(&path, index.to_string()).unwrap();
             }
@@ -224,6 +229,255 @@ fn compare_threads(library: &Library, actual: &[Session], expected: &[Session]) 
         }
         compare_threads(library, &a.agents, &b.agents);
     }
+}
+
+fn compare_refresh(sources: &Sources, harness: Harness, cache: &Path, max_bytes: u64) -> Library {
+    let before = measurement::thread_bytes();
+    let opened = sources.clone().open_in(harness, Some(cache));
+    let read = measurement::thread_bytes() - before;
+    let direct = sources.clone().load(harness);
+    assert_eq!(opened.latest_index(), direct.latest_index());
+    assert_eq!(opened.warnings, direct.warnings);
+    assert_eq!(
+        serde_json::to_value(&opened.sessions).unwrap(),
+        serde_json::to_value(&direct.sessions).unwrap()
+    );
+    compare_threads(&opened, &opened.sessions, &direct.sessions);
+    assert!(
+        read <= max_bytes,
+        "{read} octets lus pour {max_bytes} modifiés"
+    );
+    opened
+}
+
+#[test]
+fn refresh_reads_only_changed_journals_and_completes_a_split_edit_once() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let journal = dir.0.join("rollout-cli.jsonl");
+    let stable = dir.0.join("rollout-catalogue.jsonl");
+    let initial = fs::copy(
+        "tests/fixtures/codex/archived_sessions/rollout-cli.jsonl",
+        &journal,
+    )
+    .unwrap();
+    let other = fs::copy("tests/fixtures/statistics/rollout-catalogue.jsonl", &stable).unwrap();
+    let copilot = fs::copy(
+        "tests/fixtures/copilot/events.jsonl",
+        dir.0.join("events.jsonl"),
+    )
+    .unwrap();
+    let path = dir.0.to_str().unwrap();
+    let sources = Sources::parse(
+        ["--codex", path, "--copilot", path]
+            .into_iter()
+            .map(String::from),
+    )
+    .unwrap();
+    compare_refresh(&sources, Harness::Copilot, &cache, copilot);
+    let refresh = |limit| {
+        let updated = compare_refresh(&sources, Harness::Codex, &cache, limit);
+        compare_refresh(&sources, Harness::Copilot, &cache, 0);
+        updated
+    };
+    assert_eq!(refresh(initial + other).cache, CacheStatus::Created);
+    assert_eq!(refresh(0).cache, CacheStatus::Restored);
+    let mut out = fs::OpenOptions::new().append(true).open(&journal).unwrap();
+    let edit = concat!(
+        "\n",
+        r#"{"type":"item.completed","timestamp":"2026-12-11T09:00:00Z","#,
+        r#""item":{"type":"file_change","id":"p2","status":"completed","#,
+        r#""changes":[{"path":"new.rs","type":"add","content":"new"}]}}"#,
+        "\n",
+    );
+    let (start, end) = edit.as_bytes().split_at(edit.len() / 2);
+    out.write_all(start).unwrap();
+    let partial = refresh(out.metadata().unwrap().len());
+    assert_eq!(partial.warnings.len(), 1);
+    assert_eq!(partial.sessions[0].id, "demo-catalogue");
+    out.write_all(end).unwrap();
+    for limit in [out.metadata().unwrap().len(), 0, 0] {
+        let updated = refresh(limit);
+        assert!(updated.warnings.is_empty());
+        assert_eq!(updated.sessions[0].id, "demo-terminal");
+        assert_eq!(updated.sessions[0].changes.len(), 2);
+    }
+    out.set_len(initial).unwrap();
+    assert_eq!(refresh(initial).sessions[0].id, "demo-catalogue");
+    let replacement = dir.0.join("replacement");
+    let original = fs::read_to_string(&journal).unwrap();
+    fs::write(&replacement, original.replace("stock > 0", "stock > 2")).unwrap();
+    fs::rename(replacement, &journal).unwrap();
+    let updated = refresh(initial);
+    let edit = &updated.sessions[1].changes[0];
+    assert!(
+        updated
+            .diff_request(edit)
+            .unwrap()
+            .read()
+            .unwrap()
+            .contains("stock > 2")
+    );
+    fs::remove_file(journal).unwrap();
+    assert_eq!(refresh(0).sessions.len(), 1);
+}
+
+#[test]
+fn refresh_regroups_copies_children_and_orphans_after_rebuilding_the_index() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let parent = dir.0.join("rollout-parent.jsonl");
+    let copy = dir.0.join("rollout-copy.jsonl");
+    let agent = dir.0.join("rollout-agent.jsonl");
+    let root_size = fs::copy(
+        "tests/fixtures/codex/sessions/2026/12/10/rollout-panier.jsonl",
+        &parent,
+    )
+    .unwrap();
+    let sources =
+        Sources::parse(["--codex".into(), dir.0.to_str().unwrap().into()].into_iter()).unwrap();
+    let refresh = |limit| compare_refresh(&sources, Harness::Codex, &cache, limit);
+    let cold = refresh(root_size);
+    let original = &cold.sessions[0];
+    fs::write(cache.join("codex-v1.json"), b"{").unwrap();
+    assert_eq!(refresh(root_size).cache, CacheStatus::RebuiltDamaged);
+    assert_eq!(refresh(0).cache, CacheStatus::Restored);
+    let child_size = fs::copy(
+        "tests/fixtures/codex/sessions/2026/12/10/rollout-taxes.jsonl",
+        &agent,
+    )
+    .unwrap();
+    let family = refresh(child_size);
+    let root = &family.sessions[0];
+    assert!(root.activity_at() > original.activity_at());
+    assert_eq!(root.stats.measures(), original.stats.measures());
+    assert_eq!((root.changes.len(), root.agents[0].changes.len()), (1, 2));
+    fs::copy(&parent, &copy).unwrap();
+    let duplicated = refresh(root_size);
+    assert_eq!(duplicated.sessions.len(), 1);
+    assert_eq!(duplicated.sessions[0].changes.len(), 1);
+    fs::remove_file(&copy).unwrap();
+    assert_eq!(refresh(0).sessions[0].agents.len(), 1);
+    fs::remove_file(&agent).unwrap();
+    assert_eq!(refresh(0).sessions[0].activity_at(), original.activity_at());
+    fs::copy(
+        "tests/fixtures/codex/sessions/2026/12/10/rollout-taxes.jsonl",
+        &agent,
+    )
+    .unwrap();
+    refresh(child_size);
+    fs::remove_file(parent).unwrap();
+    let orphan = refresh(0);
+    assert_eq!(orphan.latest_index(), None);
+    assert_eq!(orphan.sessions[0].id, "demo-calcul");
+}
+
+#[test]
+fn an_unreadable_source_does_not_hide_changes_or_prevent_reuse_of_healthy_journals() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let a = dir.0.join("a.jsonl");
+    let b = dir.0.join("b.jsonl");
+    let size_a = fs::copy("tests/fixtures/statistics/rollout-catalogue.jsonl", &a).unwrap();
+    let size_b = fs::copy(
+        "tests/fixtures/codex/archived_sessions/rollout-cli.jsonl",
+        &b,
+    )
+    .unwrap();
+    let sources = Sources::parse(
+        [
+            "--codex",
+            a.to_str().unwrap(),
+            "--codex",
+            b.to_str().unwrap(),
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    let refresh = |limit| compare_refresh(&sources, Harness::Codex, &cache, limit);
+    assert_eq!(refresh(size_a + size_b).sessions.len(), 2);
+    fs::remove_file(&b).unwrap();
+    assert_eq!(refresh(0).sessions.len(), 1);
+    std::os::unix::fs::symlink(&a, &b).unwrap();
+    assert_eq!(refresh(0).warnings.len(), 1);
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&a)
+        .unwrap()
+        .write_all(b"\n?")
+        .unwrap();
+    assert_eq!(refresh(size_a + 2).warnings.len(), 2);
+    assert_eq!(refresh(0).warnings.len(), 2);
+    fs::remove_file(&b).unwrap();
+    fs::copy(
+        "tests/fixtures/codex/archived_sessions/rollout-cli.jsonl",
+        &b,
+    )
+    .unwrap();
+    assert_eq!(refresh(size_b).sessions.len(), 2);
+    assert_eq!(refresh(0).warnings.len(), 1);
+}
+
+#[test]
+fn refresh_reconciles_rotated_exports_and_removes_uncertain_attributions() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    let journal = dir.0.join("events.jsonl");
+    let child = dir.0.join("child.jsonl");
+    let roots = dir.0.join("roots.jsonl");
+    let extra = dir.0.join("extra.jsonl");
+    let native = fs::copy("tests/fixtures/copilot/events.jsonl", &journal).unwrap();
+    let tool = fs::copy("tests/fixtures/copilot/otel-child.jsonl", &child).unwrap();
+    let refresh = |exports: &[&PathBuf], limit| {
+        let mut args = vec!["--copilot".into(), journal.to_str().unwrap().into()];
+        for path in exports {
+            args.extend(["--otel".into(), path.to_str().unwrap().into()]);
+        }
+        let sources = Sources::parse(args.into_iter()).unwrap();
+        compare_refresh(&sources, Harness::Copilot, &cache, limit)
+    };
+    let unassigned = refresh(&[&child], native + tool);
+    assert_eq!(unassigned.warnings.len(), 1);
+    let root_size = fs::copy("tests/fixtures/copilot/otel.jsonl", &roots).unwrap();
+    let exports = [&child, &roots];
+    let assigned = refresh(&exports, tool + root_size);
+    let relecture = |lib: &Library| {
+        lib.sessions
+            .iter()
+            .find(|s| s.id == "exemple-relecture")
+            .unwrap()
+            .tools
+            .invoked
+            .contains("grep")
+    };
+    assert!(relecture(&assigned));
+    assert!(assigned.warnings.is_empty());
+    let both = [&child, &roots, &extra];
+    fs::copy(&child, &extra).unwrap();
+    let rotated = refresh(&both, 2 * tool + root_size);
+    assert_eq!(rotated.sessions[1].stats.calls.value, Some(1));
+    fs::write(&child, "").unwrap();
+    assert!(relecture(&refresh(&both, tool + root_size)));
+    let conflict = r#"{"type":"span","traceId":"trace-b","spanId":"another","name":"chat","attributes":{"gen_ai.conversation.id":"other"}}"#;
+    fs::write(&child, conflict).unwrap();
+    let ambiguous = refresh(&both, tool + root_size + conflict.len() as u64);
+    assert!(!relecture(&ambiguous));
+    assert_eq!(ambiguous.warnings.len(), 1);
+    let reduced = [&roots, &extra];
+    assert!(relecture(&refresh(&reduced, tool + root_size)));
+    fs::write(&journal, "invalid\n").unwrap();
+    let exported = refresh(&reduced, 8);
+    assert!(exported.sessions.iter().all(|s| !s.native && s.otel));
+    assert_eq!(exported.warnings.len(), 2);
+    assert!(relecture(&refresh(&reduced, 0)));
+    fs::remove_file(&roots).unwrap();
+    let missing = refresh(&reduced, tool);
+    assert!(missing.sessions.is_empty());
+    assert_eq!(missing.warnings.len(), 4);
+    let limited = refresh(&[], 0);
+    assert!(limited.sessions.is_empty());
+    assert_eq!(limited.warnings.len(), 2);
 }
 
 #[test]

@@ -8,6 +8,8 @@ mod index;
 mod otel;
 #[cfg(test)]
 mod restart;
+#[cfg(test)]
+pub(crate) use restart::Fixtures;
 mod sources;
 pub(crate) mod stats;
 mod time;
@@ -112,6 +114,7 @@ impl Session {
         stamp: Option<&str>,
     ) {
         change.context = self.stats.edit_context(id, tool, stamp);
+        change.context.call_id = id.map(str::to_owned);
         self.changes.push(change);
     }
 
@@ -147,6 +150,15 @@ impl Session {
     }
 
     fn merge(&mut self, mut other: Self) {
+        // Le journal le plus fourni en événements n'est pas forcément celui
+        // qui atteste le plus d'éditions. Garder les mesures avec ces dernières.
+        let take_changes =
+            other.native && (!self.native || other.changes.len() > self.changes.len());
+        let files = if take_changes {
+            other.stats.files
+        } else {
+            self.stats.files
+        };
         match (self.native, other.native) {
             // Le lecteur OTel rattache les mesures directement au fil. Il reste à
             // fusionner les inventaires et la plage de temps de chaque span.
@@ -184,14 +196,22 @@ impl Session {
         self.mcp.merge(other.mcp);
         // Une session peut être copiée entre les profils Windows et Ubuntu.
         // Garder un seul journal de modifications, sans compter les spans comme des éditions.
-        if other.native && (!self.native || other.changes.len() > self.changes.len()) {
+        if take_changes {
             self.changes = other.changes;
         }
+        self.stats.files = files;
         self.native |= other.native;
     }
 
+    fn prepare(&mut self) {
+        self.stats.prepare(&mut self.changes);
+        for agent in &mut self.agents {
+            agent.prepare();
+        }
+    }
+
     fn finish_statistics(&mut self) {
-        self.stats.finish(&self.last_event_at, &mut self.changes);
+        self.stats.finish(&self.last_event_at);
         for agent in &mut self.agents {
             agent.finish_statistics();
             if agent.last_event_at > self.last_event_at {

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct EditContext {
+    pub(super) call_id: Option<String>,
     pub at_call: bool,
     pub position: usize,
     pub timestamp: Option<String>,
@@ -142,6 +143,7 @@ impl Statistics {
     fn snapshot(&self, tool: Option<&str>, stamp: Option<&str>, at_call: bool) -> EditContext {
         let active = self.timeline.current.as_ref();
         EditContext {
+            call_id: None,
             at_call,
             position: self.records,
             timestamp: stamp.and_then(time::iso_utc),
@@ -403,7 +405,8 @@ mod tests {
         s.begin_turn(None, None);
         s.usage(Some(1), Some(2));
         s.end_turn(None, None);
-        s.finish("", &mut []);
+        s.prepare(&mut []);
+        s.finish("");
         assert!(s.compactions.iter().all(|m| m.periods.is_none()));
     }
 
@@ -465,7 +468,8 @@ mod tests {
                 s.timeline.cumulative(Some(100 * turn), Some(20));
                 s.end_turn(None, Some("2026-12-10T09:00:01Z"));
             }
-            s.finish("", &mut []);
+            s.prepare(&mut []);
+            s.finish("");
             let periods = &s.compactions[0].periods;
             if incomplete {
                 assert!(periods.is_none());
