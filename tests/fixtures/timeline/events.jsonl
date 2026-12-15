@@ -1,0 +1,16 @@
+{"type":"session.start","timestamp":"2026-12-10T14:00:00Z","data":{"sessionId":"timeline"}}
+{"type":"assistant.turn_start","timestamp":"2026-12-10T14:00:00Z","data":{"turnId":"t1"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T14:00:00Z","data":{"toolCallId":"a","toolName":"test"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T14:00:05Z","data":{"toolCallId":"b","toolName":"view"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T14:00:10Z","data":{"toolCallId":"a","success":true}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T14:00:15Z","data":{"toolCallId":"b","success":true}}
+{"type":"permission.requested","timestamp":"2026-12-10T14:00:30Z","data":{"requestId":"ok"}}
+{"type":"permission.completed","timestamp":"2026-12-10T14:12:30Z","data":{"requestId":"ok"}}
+{"type":"session.usage_info","timestamp":"2026-12-10T14:13:00Z","data":{"currentTokens":9100}}
+{"type":"session.compaction_complete","timestamp":"2026-12-10T14:13:15Z","data":{"success":true}}
+{"type":"session.usage_info","timestamp":"2026-12-10T14:13:30Z","data":{"currentTokens":800}}
+{"type":"assistant.turn_end","timestamp":"2026-12-10T14:14:00Z","data":{"turnId":"t1"}}
+{"type":"assistant.turn_start","timestamp":"2026-12-10T14:59:00Z","data":{"turnId":"t2"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T14:59:30Z","data":{"toolCallId":"c","toolName":"edit"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T14:59:40Z","data":{"toolCallId":"c","success":true,"fileEdits":[{"path":"src/catalogue.rs"}],"result":{"detailedContent":"--- a/src/catalogue.rs\n+++ b/src/catalogue.rs\n@@ -1 +1 @@\n-let stock = 0;\n+let stock = inventaire();\n"}}}
+{"type":"assistant.turn_end","timestamp":"2026-12-10T15:00:45Z","data":{"turnId":"t2"}}

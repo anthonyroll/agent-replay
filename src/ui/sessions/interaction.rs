@@ -7,6 +7,337 @@ use gpui_kit::{
 };
 
 #[gpui_kit::test]
+async fn large_session_remains_interactive(cx: &mut TestAppContext) {
+    use std::{fmt::Write, time::Instant};
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let mut log = String::from("{\"type\":\"session.start\",\"data\":{\"sessionId\":\"grand\"}}\n");
+    for turn in 0..10_000 {
+        for (second, kind, id) in [
+            (0, "assistant.turn_start", "a"),
+            (1, "tool.execution_start", "a"),
+            (2, "tool.execution_start", "b"),
+            (3, "tool.execution_complete", "a"),
+            (4, "tool.execution_complete", "b"),
+            (5, "assistant.turn_end", "a"),
+        ] {
+            writeln!(log, r#"{{"type":"{kind}","timestamp":"2026-12-10T{:02}:{:02}:{:02}Z","data":{{"turnId":"t{turn}","toolCallId":"{turn}{id}","toolName":"test","success":true}}}}"#, turn/480, (turn/8)%60, (turn%8)*7+second).unwrap();
+        }
+    }
+    std::fs::write(&path, log).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), path.to_string_lossy().into_owned()].into_iter())
+            .unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    let library = sources.load(Harness::Copilot);
+    let start = Instant::now();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| view.copilot.replace_library(library));
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        window.render_frame(cx);
+        eprintln!("Première trame {:?}", start.elapsed());
+        window.click("timeline-plus", cx);
+        window.click("timeline-all", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        eprintln!("Session chargée {:?}", start.elapsed());
+        assert!(window.find("timeline").visible());
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×1")
+        );
+        let zoom = Instant::now();
+        window.click("timeline-plus", cx);
+        eprintln!("Zoom {:?}", zoom.elapsed());
+        let pan = Instant::now();
+        window.click("timeline-forward", cx);
+        eprintln!("Déplacement {:?}", pan.elapsed());
+        assert!(
+            (1..15).contains(
+                &window
+                    .within("timeline")
+                    .find_all_by_role(Role::ListBoxOption)
+                    .len()
+            )
+        );
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×2")
+        );
+        window.click("timeline-all", cx);
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("13 h 53 min 20 s")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn timeline_discards_a_late_result_after_the_journal_changes(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let log = include_str!("../../../tests/fixtures/timeline/events.jsonl");
+    std::fs::write(&path, log).unwrap();
+    let mut sources =
+        Sources::parse(["--copilot".into(), path.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.copilot
+                .replace_library(sources.clone().load(Harness::Copilot));
+            view.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        window.click("timeline-plus", cx);
+        std::fs::write(&path, log.replace("15:00:45", "15:01:45")).unwrap();
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let summary = window.find("timeline-duration").label().unwrap().to_owned();
+        assert!(
+            summary.contains("4 min 45 s") && summary.contains("×1"),
+            "{summary}"
+        );
+        window.click("timeline-plus", cx);
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×2")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent, Modifiers, ScrollDelta, ScrollEvent, point};
+    for (interface, pointer) in [(0, false), (1, true), (0, true), (1, false)] {
+        let appearance = Appearance {
+            interface,
+            code: interface,
+        };
+        let (handle, view) = open_fixture(cx, 820., 480., appearance, 0).await;
+        let sources = Sources::parse(
+            ["--copilot", "tests/fixtures/timeline/events.jsonl"]
+                .map(String::from)
+                .into_iter(),
+        )
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.copilot.replace_library(sources.load(Harness::Copilot))
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            window.click("timeline-copilot", cx);
+            assert_eq!(window.find("timeline").focused(), Some(true));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let plot = window.find("timeline-plot").bounds();
+            let compact = point(
+                plot.left() + plot.size.width / 3.,
+                plot.top() + plot.size.height * (2.5 / 6.),
+            );
+            window.pointer_move(compact, None, cx);
+            let hover = window.find("timeline-summary").label().unwrap().to_owned();
+            assert!(
+                hover.contains("14:13:15") && hover.contains("Compactage"),
+                "{hover}"
+            );
+            if pointer {
+                window.click("timeline-all", cx);
+            } else {
+                window.press("home", cx);
+            }
+            assert_eq!(window.find("timeline").focused(), Some(true));
+            let step = |window: &mut Window, cx: &mut App| {
+                if pointer {
+                    window.click("timeline-next", cx);
+                } else {
+                    window.press("right", cx);
+                }
+            };
+            for _ in 0..9 {
+                step(window, cx);
+            }
+            if pointer {
+                window.click("timeline-start", cx);
+            } else {
+                window.press("space", cx);
+            }
+            step(window, cx);
+            assert_eq!(
+                window.find("timeline-summary").label(),
+                Some(hover.as_str())
+            );
+            step(window, cx);
+            let label = window.find("timeline-period").label().unwrap().to_owned();
+            assert!(
+                label.contains("14:13:00, 14:13:30[") && label.contains("1 compact."),
+                "{label}"
+            );
+            if pointer {
+                window.click("timeline-compare", cx);
+                window.click("timeline-scale", cx);
+                assert!(
+                    window
+                        .find("timeline-summary")
+                        .label()
+                        .unwrap()
+                        .contains("14:13:30")
+                );
+                window.click("timeline-scale", cx);
+                window.double_click("timeline-plot", cx);
+                assert!(
+                    window
+                        .find("timeline-duration")
+                        .label()
+                        .unwrap()
+                        .contains("×2")
+                );
+                window.dispatch_event(
+                    ScrollEvent {
+                        position: plot.center(),
+                        delta: ScrollDelta::Lines(point(0., 1.)),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.render_frame(cx);
+                assert!(
+                    window
+                        .find("timeline-duration")
+                        .label()
+                        .unwrap()
+                        .contains("×4")
+                );
+                window.drag(
+                    plot.center(),
+                    point(plot.left() + px(10.), plot.center().y),
+                    cx,
+                );
+                window.click("timeline-all", cx);
+                window.click("timeline-plus", cx);
+                window.click("timeline-forward", cx);
+                window.click("timeline-forward", cx);
+                let edit = point(
+                    plot.left() + plot.size.width / 3.,
+                    plot.top() + plot.size.height * (4.5 / 6.),
+                );
+                window.pointer_down(edit, MouseButton::Left, cx);
+                window.pointer_up(edit, MouseButton::Left, cx);
+            } else {
+                window.press("c", cx);
+                window.press("t", cx);
+                window.press("t", cx);
+                for _ in 0..5 {
+                    step(window, cx);
+                }
+                let summary = window.find("timeline-summary").label().unwrap().to_owned();
+                assert!(summary.contains("Édition"), "{summary}");
+                window.press("=", cx);
+                window.press("enter", cx);
+            }
+            assert!(
+                window
+                    .try_find("timeline-back")
+                    .is_some_and(|b| b.visible()),
+                "pointer={pointer}"
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_by_label("Lignes du diff").visible());
+            if pointer {
+                window.click("timeline-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert!(
+                window
+                    .find("timeline-duration")
+                    .label()
+                    .unwrap()
+                    .contains("×2")
+            );
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("Édition")
+            );
+            if pointer {
+                window.click("timeline-start", cx);
+                window.click("timeline-next", cx);
+            } else {
+                window.press("space", cx);
+                window.press("right", cx);
+            }
+            assert!(
+                window
+                    .find("timeline-a")
+                    .label()
+                    .unwrap()
+                    .contains("1 compact.")
+            );
+            assert!(
+                window
+                    .find("timeline-period")
+                    .label()
+                    .unwrap()
+                    .contains("1 éd.")
+            );
+            window.click("timeline-expand", cx);
+            assert!(window.find("timeline-period").visible());
+            assert!(window.find("timeline-clear").bounds().right() <= px(820.));
+            let height = window.find("timeline-events").bounds().size.height;
+            assert!(height >= px(24.), "{height:?}");
+            window.press("escape", cx);
+            assert!(window.try_find("timeline-a").is_none());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
     let sources = Sources::parse(
         ["--claude", "tests/fixtures/claude"]
@@ -801,6 +1132,24 @@ async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut Tes
             Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
         );
         assert!(window.find("Durée observée").visible());
+        click_label(window, "Contexte", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("timeline-start", cx);
+        window.click("timeline-next", cx);
+        window.click("timeline-compare", cx);
+        assert!(window.find("timeline-a").visible());
+        click_label(window, "Statistiques", cx);
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("C − B  −9 s")
+        );
         window.press("escape", cx);
         assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
         let browser = &view.read(cx).codex;

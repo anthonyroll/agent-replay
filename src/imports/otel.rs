@@ -7,6 +7,8 @@ use super::{Origin, Session};
 
 #[derive(Default)]
 pub(super) struct Reader {
+    // Horaires exacts seulement pour la relecture détaillée, hors index.
+    times: Option<Vec<(Option<String>, Option<String>)>>,
     trace_sessions: BTreeMap<String, BTreeSet<String>>,
     links: BTreeMap<(String, String), (Option<String>, bool)>,
     pending: Vec<Span>,
@@ -45,6 +47,13 @@ enum Operation {
 }
 
 impl Reader {
+    pub(super) fn detailed() -> Self {
+        Self {
+            times: Some(Vec::new()),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn push(&mut self, record: &Value) {
         if let Some(resources) = record["resourceSpans"].as_array() {
             for resource in resources {
@@ -125,8 +134,11 @@ impl Reader {
         {
             target.started_at = start;
         }
-        record_span_time(target, span, "startTime", "startTimeUnixNano");
-        record_span_time(target, span, "endTime", "endTimeUnixNano");
+        let start = record_span_time(target, span, "startTime", "startTimeUnixNano");
+        let end = record_span_time(target, span, "endTime", "endTimeUnixNano");
+        if let Some(times) = &mut self.times {
+            times.push((start, end));
+        }
         match operation {
             Some("chat" | "invoke_agent") => {
                 if let Some(model) = field(attrs, "gen_ai.response.model")
@@ -250,13 +262,45 @@ impl Reader {
         None
     }
 
+    fn assigned<'a>(&'a self, span: &'a Span) -> Option<&'a String> {
+        span.session.as_ref().or_else(|| {
+            let ids = self.trace_sessions.get(&span.trace)?;
+            (ids.len() == 1).then(|| ids.first()).flatten()
+        })
+    }
+
+    pub(super) fn activity(
+        &self,
+        mut emit: impl FnMut(&str, Option<&str>, Option<&str>, Option<&str>, super::activity::Track),
+    ) {
+        use super::activity::Track;
+        let Some(times) = &self.times else { return };
+        for (span, (start, end)) in self.pending.iter().zip(times) {
+            let Some(root) = self.assigned(span) else {
+                continue;
+            };
+            let track = match span.operation {
+                Operation::Other => continue,
+                _ if span.failed == Some(true) => Track::Error,
+                Operation::Chat { compact: true, .. } => Track::Compaction,
+                Operation::Tool { .. } if !span.facts.mcp.invoked.is_empty() => Track::Mcp,
+                Operation::Tool { .. } => Track::Tool,
+                _ => Track::Turn,
+            };
+            emit(
+                root,
+                self.child(span).as_deref(),
+                start.as_deref(),
+                end.as_deref(),
+                track,
+            );
+        }
+    }
+
     pub(super) fn finish(mut self) -> Vec<Session> {
         let mut sessions = BTreeMap::new();
         for span in std::mem::take(&mut self.pending) {
-            let Some(id) = span.session.as_ref().or_else(|| {
-                let ids = self.trace_sessions.get(&span.trace)?;
-                (ids.len() == 1).then(|| ids.first()).flatten()
-            }) else {
+            let Some(id) = self.assigned(&span) else {
                 continue;
             };
             let root = sessions.entry(id.clone()).or_insert_with(|| Session {
@@ -346,12 +390,16 @@ impl Reader {
     }
 }
 
-fn record_span_time(target: &mut Session, span: &Value, time_key: &str, nanos_key: &str) {
-    if let Some(timestamp) =
-        time::unix_time(&span[time_key]).or_else(|| time::unix_nanos(&span[nanos_key]))
-    {
-        target.record_activity_utc(&timestamp);
-    }
+fn record_span_time(
+    target: &mut Session,
+    span: &Value,
+    time_key: &str,
+    nanos_key: &str,
+) -> Option<String> {
+    let timestamp =
+        time::unix_time(&span[time_key]).or_else(|| time::unix_nanos(&span[nanos_key]))?;
+    target.record_activity_utc(&timestamp);
+    Some(timestamp)
 }
 
 // Le fichier Copilot CLI stocke [secondes, nanosecondes]. OTLP utilise des nanosecondes Unix.

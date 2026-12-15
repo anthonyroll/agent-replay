@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**15 décembre 2026. Prochaine tâche · [24. Parcourir une session en temps actif](docs/specs/24-timeline.spec.md) ([#17](https://github.com/anthonyroll/agent-replay/issues/17)).** Commencer par une session fictive comprenant deux appels simultanés, une attente de validation et une longue pause. Vérifier l’union des intervalles et la conservation des horodatages avant de synchroniser les pistes et le détail vertical. Garder les données manquantes visibles. Aucun développement de cette tâche dans ce lot de spécification.
+**15 décembre 2026. Étape suivante après intégration · [25. Explorer le contexte à un instant donné](docs/specs/25-contexte.spec.md) ([#18](https://github.com/anthonyroll/agent-replay/issues/18)).** Reprendre la position et l’horodatage du curseur de la [timeline](docs/usage.md#timeline-en-temps-actif). Distinguer les relevés d’occupation du cumul des tokens.
 
-**Point de départ.** Les quatre harness, la détection des consignes au clic et le protocole A/B/C ont été intégrés par les PR [#14](https://github.com/anthonyroll/agent-replay/pull/14), [#15](https://github.com/anthonyroll/agent-replay/pull/15) et [#16](https://github.com/anthonyroll/agent-replay/pull/16). La nouvelle priorité est la timeline.
+**Point de départ.** La tâche 24 ([#17](https://github.com/anthonyroll/agent-replay/issues/17)) est implémentée localement sur `codex-feat/17-timeline` depuis `e7f1a96`, qui inclut les PR #14 à #16. Les modifications préexistantes du worktree initial restent séparées. Le tableau conserve l’ordre et les statuts des issues avant publication.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,21 @@ La tâche 22 regroupe le fuseau système, le choix manuel et le retour à **Syst
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Tâche 24, timeline en temps actif
+
+**Décisions.** Après les lectures déléguées et la normalisation initiale de trois formats, l’agent principal a intégré les bornes de travail, la lecture différée hors index, les pistes et le détail virtualisé. L’union des intervalles préserve l’activité des outils pendant une attente. Le [journal fictif](tests/fixtures/timeline/events.jsonl) donne 3 min 45 s actives sur 1 h 00 min 45 s. Les périodes restent en UTC et la comparaison A/B/C conserve son état.
+
+**Mesures.** Sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, mêmes quatre bibliothèques fictives, compilation exclue. Cinq paires du [protocole](docs/usage.md#vérification), en ms jusqu’à l’accueil utilisable. Chaque démarrage à froid lit 8 831 octets, chaque démarrage à chaud et chaque actualisation en lit zéro. Un diff Codex lit 300 octets.
+
+| Version | À froid | À chaud | Médiane à chaud |
+| --- | --- | --- | ---: |
+| Avant | 868,4 · 434,5 · 415,8 · 423,1 · 440,3 | 422,2 · 445,3 · 529,8 · 391,8 · 421,0 | 422,2 |
+| Avec timeline | 627,4 · 386,4 · 392,9 · 414,7 · 414,9 | 395,1 · 371,1 · 413,4 · 405,7 · 397,8 | 397,8 |
+
+**Grande session.** Sur 60 001 événements Copilot fictifs, le test GPUI isolé à 820 × 480 mesure une première trame après import en 20,6 ms avant et 33,9 ms avec la timeline. Le pic mémoire du processus de test passe de 67 556 à 94 948 Kio (VmHWM, génération et import inclus). Avec la lecture différée, la chronologie est prête en 873,4 ms. Le clic de zoom prend 33,9 ms et le déplacement 32,5 ms, trames du pilote incluses. Ces actions n’existaient pas avant. Ces mesures ponctuelles ne permettent pas de conclure à un gain de vitesse.
+
+**Vérifications.** Le contrôle Windows avec `-Ui` valide le formatage, la compilation, 151 tests dont 33 parcours GPUI, Clippy et les deux essais WSLg séparés. Les parcours vérifient notamment les deux thèmes, le retour du diff, les périodes adjacentes, la conservation de la comparaison A/B/C et le remplacement du journal pendant la lecture. Aucun journal personnel ni capture.
 
 ### 15 décembre 2026 — Refonte du parcours de lecture
 

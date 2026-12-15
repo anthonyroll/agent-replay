@@ -1,0 +1,499 @@
+#[cfg(test)]
+mod tests;
+
+mod clock;
+mod formats;
+
+use super::{
+    Library, Session,
+    index::{Kind, Source},
+    sources::read_lines,
+    time,
+};
+use clock::{Clock, Span, Thread};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, HashMap, HashSet},
+    io::{BufReader, Read},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+// Nanosecondes UTC. Les deux côtés d'une rupture partagent une abscisse,
+// jamais une identité ni une date.
+pub(crate) type Instant = i128;
+const SECOND: Instant = 1_000_000_000;
+
+fn timestamp(s: &str) -> Option<Instant> {
+    let (secs, nanos) = time::parse_instant(s)?;
+    Some(Instant::from(secs) * SECOND + Instant::from(nanos))
+}
+
+pub(crate) fn date(at: Instant) -> String {
+    let value = time::from_unix(at.div_euclid(SECOND) as i64, at.rem_euclid(SECOND) as u32)
+        .unwrap_or_default();
+    value
+        .trim_end_matches('Z')
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .replace('T', " ")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Track {
+    Context,
+    Turn,
+    Compaction,
+    Error,
+    Edit,
+    Tool,
+    Skill,
+    Mcp,
+    Agent,
+    Other,
+    Break,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Edge {
+    TurnStart,
+    TurnEnd,
+    ToolStart,
+    ToolEnd,
+    WaitStart,
+    WaitEnd,
+}
+
+struct Sample {
+    track: Track,
+    label: String,
+    edge: Option<(Edge, String)>,
+    context: Option<u64>,
+}
+
+impl Sample {
+    fn new(track: Track, label: impl Into<String>) -> Self {
+        Self {
+            track,
+            label: label.into(),
+            edge: None,
+            context: None,
+        }
+    }
+
+    fn edge(mut self, edge: Edge, id: Option<&str>) -> Self {
+        self.edge = Some((edge, id.unwrap_or_default().into()));
+        self
+    }
+
+    fn context(mut self, tokens: u64) -> Self {
+        self.context = Some(tokens);
+        self
+    }
+}
+
+pub(crate) struct Event {
+    pub at: Option<Instant>,
+    pub position: usize,
+    pub agent: Option<usize>,
+    pub track: Track,
+    pub label: String,
+    pub context: Option<u64>,
+    pub edit: Option<usize>,
+    pub axis: Instant,
+    pub span: Option<Span>,
+}
+
+impl Event {
+    pub fn stamp(&self) -> String {
+        self.at
+            .map(date)
+            .unwrap_or_else(|| format!("Sans date · n° {}", self.position))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Trace {
+    pub events: Vec<Event>,
+    pub partial: bool,
+    pub breaks: Vec<Span>,
+    work: Vec<Span>,
+    totals: Vec<Instant>,
+    pub first: Instant,
+    pub last: Instant,
+    pub tracks: [Vec<usize>; 11],
+    pub dated: usize,
+    pub peak: u64,
+}
+
+#[derive(Debug)]
+pub(crate) struct Period {
+    pub bounds: Span,
+    pub active: Option<Instant>,
+    pub compactions: usize,
+    pub edits: usize,
+    pub errors: usize,
+}
+
+impl Trace {
+    pub fn period(&self, bounds: Span) -> Period {
+        let count = |track: Track| {
+            let events = &self.tracks[track as usize];
+            let before = |t| events.partition_point(|&i| self.events[i].at.unwrap() < t);
+            before(bounds.end) - before(bounds.start)
+        };
+        let active = self.work_before(bounds.end) - self.work_before(bounds.start);
+        Period {
+            active: (!self.work.is_empty() && (!self.partial || active > 0)).then_some(active),
+            compactions: count(Track::Compaction),
+            edits: count(Track::Edit),
+            errors: count(Track::Error),
+            bounds,
+        }
+    }
+
+    pub fn elapsed(&self) -> Instant {
+        self.last - self.first
+    }
+
+    pub fn active(&self) -> Option<Instant> {
+        self.totals.last().copied()
+    }
+
+    fn work_before(&self, at: Instant) -> Instant {
+        let i = self.work.partition_point(|s| s.start < at);
+        if i == 0 {
+            return 0;
+        }
+        self.totals[i - 1] - (self.work[i - 1].end - at).max(0)
+    }
+
+    fn finish(mut self, mut clock: Clock) -> Self {
+        clock.finish();
+        self.work = clock.work;
+        let mut total = 0;
+        for span in &self.work {
+            total += span.end - span.start;
+            self.totals.push(total);
+        }
+        self.partial |= clock.partial || self.events.iter().any(|e| e.at.is_none());
+        self.breaks = clock.breaks;
+        for pause in &self.breaks {
+            self.events.push(Event {
+                at: Some(pause.start),
+                position: 0,
+                agent: None,
+                track: Track::Break,
+                label: format!("Pause · {} → {}", date(pause.start), date(pause.end)),
+                context: None,
+                edit: None,
+                axis: 0,
+                span: Some(pause.clone()),
+            });
+        }
+        // Tri stable à date égale. Les événements non datés restent consultables
+        // par leur position dans le fil, sans leur attribuer une heure fictive.
+        self.events
+            .sort_by_key(|e| (e.at.is_none(), e.at, e.agent, e.position, e.edit.is_some()));
+        self.first = self.events.first().and_then(|e| e.at).unwrap_or_default();
+        let mut removed = 0;
+        let mut pauses = self.breaks.iter().peekable();
+        for (i, event) in self.events.iter_mut().enumerate() {
+            let Some(at) = event.at else { break };
+            self.dated += 1;
+            self.tracks[event.track as usize].push(i);
+            if event.agent.is_some() {
+                self.tracks[Track::Agent as usize].push(i);
+            }
+            self.peak = self.peak.max(event.context.unwrap_or_default());
+            self.last = at;
+            while let Some(pause) = pauses.next_if(|p| p.end <= at) {
+                removed += pause.end - pause.start;
+            }
+            event.axis = pauses.peek().map_or(at, |p| at.min(p.start)) - removed - self.first;
+        }
+        self
+    }
+}
+
+#[derive(Default)]
+struct Stream {
+    agent: Option<usize>,
+    position: usize,
+    clock: Thread,
+    decoder: formats::Decoder,
+    finished: HashSet<String>,
+}
+
+struct Journal {
+    source: Source,
+    threads: HashMap<String, Stream>,
+}
+
+#[derive(Default)]
+pub(crate) struct Request {
+    journals: BTreeMap<usize, Journal>,
+    exported: HashMap<(String, Option<String>), Option<usize>>,
+    trace: Trace,
+    pub cancelled: Arc<AtomicBool>,
+}
+
+impl Library {
+    pub(crate) fn same_activity(&self, before: &Session, other: &Self, after: &Session) -> bool {
+        let same = |a: &Session, b: &Session| {
+            a.id == b.id
+                && a.origin == b.origin
+                && a.journal.and_then(|i| self.files.get(i))
+                    == b.journal.and_then(|i| other.files.get(i))
+        };
+        let exports = |source: &&Source| source.kind == Kind::Export;
+        (!before.otel
+            || self
+                .files
+                .iter()
+                .filter(exports)
+                .eq(other.files.iter().filter(exports)))
+            && same(before, after)
+            && before.agents.len() == after.agents.len()
+            && before
+                .agents
+                .iter()
+                .zip(&after.agents)
+                .all(|(a, b)| same(a, b))
+    }
+
+    pub(crate) fn activity_request(&self, session: &Session) -> Request {
+        let mut request = Request::default();
+        for (i, thread) in std::iter::once(session).chain(&session.agents).enumerate() {
+            let agent = i.checked_sub(1);
+            let Some(file) = thread.journal else {
+                request.trace.partial = true;
+                if thread.otel {
+                    let root = thread.parent_id.as_ref().unwrap_or(&thread.id);
+                    let child = thread.parent_id.as_ref().map(|_| thread.id.clone());
+                    request.exported.insert((root.clone(), child), agent);
+                }
+                continue;
+            };
+            let journal = request.journals.entry(file).or_insert_with(|| Journal {
+                source: self.files[file].clone(),
+                threads: HashMap::new(),
+            });
+            let id = if journal.source.kind == Kind::Copilot && thread.parent_id.is_some() {
+                thread.id.clone()
+            } else {
+                String::new()
+            };
+            journal.threads.insert(
+                id,
+                Stream {
+                    agent,
+                    ..Default::default()
+                },
+            );
+            for (edit, change) in thread.changes.iter().enumerate() {
+                request.trace.events.push(Event {
+                    at: change.context.timestamp.as_deref().and_then(timestamp),
+                    position: change.context.position,
+                    agent,
+                    track: Track::Edit,
+                    label: format!("Édition · {}", change.label),
+                    context: None,
+                    edit: Some(edit),
+                    axis: 0,
+                    span: None,
+                });
+            }
+        }
+        // Un fil natif reste prioritaire si un export décrit les mêmes appels.
+        if !request.exported.is_empty() {
+            for (file, source) in self
+                .files
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.kind == Kind::Export)
+            {
+                request.journals.insert(
+                    file,
+                    Journal {
+                        source: source.clone(),
+                        threads: HashMap::new(),
+                    },
+                );
+            }
+        }
+        request
+    }
+}
+
+impl Request {
+    pub fn read(mut self) -> Option<Trace> {
+        let mut clock = Clock::default();
+        let mut spans = super::otel::Reader::detailed();
+        for journal in self.journals.values_mut() {
+            let source = &journal.source;
+            let file = source.open_unchanged()?;
+            let size = file.metadata().ok()?.len();
+            let mut input = file.take(size);
+            let mut ids = HashSet::new();
+            let skipped = read_lines(BufReader::new(&mut input), 0, |event, _| {
+                if self.cancelled.load(Ordering::Relaxed) {
+                    return false;
+                }
+                if source.kind == Kind::Export {
+                    spans.push(event);
+                    return true;
+                }
+                let id = if source.kind == Kind::Copilot {
+                    if let Some(key) = event["id"].as_str()
+                        && !ids.insert(key.to_owned())
+                    {
+                        return true;
+                    }
+                    event["agentId"].as_str().unwrap_or_default()
+                } else {
+                    ""
+                };
+                if let Some(stream) = journal.threads.get_mut(id) {
+                    stream.push(source.kind, event, &mut self.trace);
+                }
+                true
+            })
+            .ok()?;
+            #[cfg(test)]
+            crate::ui::measurement::record_bytes(size - input.limit());
+            if self.cancelled.load(Ordering::Relaxed) {
+                return None;
+            }
+            self.trace.partial |= skipped != 0;
+            for stream in journal.threads.drain().map(|(_, s)| s) {
+                stream.clock.finish(&mut clock);
+            }
+        }
+        let mut position = 0;
+        spans.activity(|root, child, start, end, track| {
+            position += 1;
+            let Some(&agent) = self.exported.get(&(root.into(), child.map(str::to_owned))) else {
+                return;
+            };
+            let start = start.and_then(timestamp);
+            let end = end.and_then(timestamp);
+            let span = start.zip(end).filter(|(a, b)| a <= b).map(|(a, b)| a..b);
+            clock.work.extend(span.clone());
+            for (at, label, kind) in [(start, "Début", track), (end, "Fin", Track::Other)] {
+                self.trace.events.push(Event {
+                    at,
+                    position,
+                    agent,
+                    track: kind,
+                    label: format!("{label} de l’opération OTel"),
+                    context: None,
+                    edit: None,
+                    axis: 0,
+                    span: span.clone(),
+                });
+            }
+        });
+        let trace = self.trace.finish(clock);
+        self.journals
+            .values()
+            .all(|j| j.source.unchanged())
+            .then_some(trace)
+    }
+}
+
+impl Stream {
+    fn push(&mut self, kind: Kind, event: &Value, trace: &mut Trace) {
+        self.position += 1;
+        let at = [
+            &event["timestamp"],
+            &event["payload"]["timestamp"],
+            &event["data"]["timestamp"],
+            &event["data"]["startTime"],
+            &event["created_at"],
+        ]
+        .into_iter()
+        .find_map(|value| value.as_str().and_then(timestamp));
+        let samples = if kind == Kind::Copilot {
+            vec![copilot(event)]
+        } else {
+            self.decoder.decode(kind, event)
+        };
+        for sample in samples {
+            let mut span = None;
+            if let Some((edge, id)) = sample.edge {
+                if edge == Edge::ToolEnd && !id.is_empty() && !self.finished.insert(id.clone()) {
+                    continue;
+                }
+                span = self.clock.observe(edge, id, at);
+            }
+            trace.events.push(Event {
+                at,
+                position: self.position,
+                agent: self.agent,
+                track: sample.track,
+                label: sample
+                    .label
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(128)
+                    .collect(),
+                context: sample.context,
+                edit: None,
+                axis: 0,
+                span,
+            });
+        }
+    }
+}
+
+fn copilot(event: &Value) -> Sample {
+    use Track::*;
+    let data = &event["data"];
+    let turn = data["turnId"].as_str();
+    let tool = data["toolCallId"].as_str();
+    let wait = data["requestId"].as_str();
+    match event["type"].as_str().unwrap_or_default() {
+        "session.start" => Sample::new(Other, "Début de session"),
+        "assistant.turn_start" => Sample::new(Turn, "Début du tour").edge(Edge::TurnStart, turn),
+        "assistant.turn_end" => Sample::new(Turn, "Fin du tour").edge(Edge::TurnEnd, turn),
+        "permission.requested" => {
+            Sample::new(Turn, "Validation demandée").edge(Edge::WaitStart, wait)
+        }
+        "permission.completed" => Sample::new(Turn, "Validation reçue").edge(Edge::WaitEnd, wait),
+        "tool.execution_start" => {
+            let name = data["toolName"].as_str().unwrap_or("Outil");
+            let server = data["mcpConfigServerName"]
+                .as_str()
+                .or_else(|| data["mcpServerName"].as_str());
+            match server {
+                Some(server) => Sample::new(Mcp, format!("MCP · {server}/{name}")),
+                None => Sample::new(Tool, format!("Outil · {name}")),
+            }
+            .edge(Edge::ToolStart, tool)
+        }
+        "tool.execution_complete" => {
+            if data["success"] == false {
+                Sample::new(Error, "Échec de l’outil")
+            } else {
+                Sample::new(Tool, "Fin de l’outil")
+            }
+        }
+        .edge(Edge::ToolEnd, tool),
+        "session.usage_info" if data["currentTokens"].is_u64() => {
+            let tokens = data["currentTokens"].as_u64().unwrap();
+            Sample::new(Context, format!("Contexte · {tokens} tokens")).context(tokens)
+        }
+        "skill.invoked" => Sample::new(
+            Skill,
+            format!("Skill · {}", data["name"].as_str().unwrap_or("inconnu")),
+        ),
+        "session.compaction_start" => Sample::new(Compaction, "Début du compactage"),
+        "session.compaction_complete" => Sample::new(Compaction, "Compactage"),
+        "session.error" => Sample::new(Error, "Erreur de session"),
+        "assistant.usage" => Sample::new(Other, "Consommation du tour"),
+        _ => Sample::new(Other, "Événement Copilot"),
+    }
+}

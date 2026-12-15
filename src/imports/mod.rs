@@ -1,3 +1,4 @@
+pub(crate) mod activity;
 mod antigravity;
 mod claude;
 mod codex;

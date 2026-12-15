@@ -5,7 +5,7 @@ pub(super) fn iso_utc(value: &str) -> Option<String> {
     from_unix(seconds, nanos)
 }
 
-fn parse_instant(value: &str) -> Option<(i64, u32)> {
+pub(super) fn parse_instant(value: &str) -> Option<(i64, u32)> {
     let bytes = value.as_bytes();
     if bytes.len() < 20
         || bytes.get(4) != Some(&b'-')
@@ -140,7 +140,7 @@ fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
     era * 146_097 + day_of_era - 719_468
 }
 
-fn from_unix(seconds: i64, nanos: u32) -> Option<String> {
+pub(super) fn from_unix(seconds: i64, nanos: u32) -> Option<String> {
     if nanos >= 1_000_000_000 {
         return None;
     }

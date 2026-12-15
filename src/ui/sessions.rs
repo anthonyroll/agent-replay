@@ -2,6 +2,7 @@
 mod interaction;
 mod list;
 mod statistics;
+mod timeline;
 use list::Threads;
 
 use std::collections::BTreeSet;
@@ -40,6 +41,7 @@ pub(super) struct Browser {
     change: usize,
     reviewing: bool,
     comparison: statistics::Comparison,
+    timeline: timeline::Timeline,
     scroll: UniformListScrollHandle,
     detail_scroll: UniformListScrollHandle,
     cursor: usize,
@@ -74,6 +76,7 @@ impl Browser {
             change: 0,
             reviewing: false,
             comparison: statistics::Comparison::default(),
+            timeline: timeline::Timeline::default(),
             scroll: UniformListScrollHandle::new(),
             detail_scroll: UniformListScrollHandle::new(),
             cursor: 0,
@@ -119,6 +122,7 @@ impl Browser {
     }
 
     pub(super) fn sync_diff(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
+        self.sync_timeline(visible, cx);
         let Some((id, request)) = self.request_diff(visible) else {
             return;
         };
@@ -170,6 +174,12 @@ impl Browser {
                 .position(|s| s.id == selected.id && s.origin == selected.origin)
         });
         let root = index.and_then(|i| library.sessions.get(i));
+        if !self
+            .timeline
+            .matches_sources(self.library.as_ref(), &library, root)
+        {
+            self.timeline = timeline::Timeline::default();
+        }
         let old_agent = self.agent.and_then(|i| old?.agents.get(i));
         let agent =
             old_agent.and_then(|previous| root?.agents.iter().position(|a| a.id == previous.id));
@@ -249,10 +259,12 @@ impl Browser {
         };
         if self.session != index || self.agent.is_some() {
             self.comparison = statistics::Comparison::default();
+            self.timeline = timeline::Timeline::default();
         } else if !latest {
             return;
         }
         self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        self.timeline.in_diff = false;
         self.session = index;
         self.agent = None;
         self.section = if latest && !session.changes.is_empty() {
@@ -339,7 +351,7 @@ impl Browser {
         }
         if let Some(root) = sessions.get(self.session) {
             let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
-            if self.agent.is_some() {
+            if self.agent.is_some() && !self.timeline.in_diff {
                 detail = detail.child(
                     row()
                         .gap_4()
@@ -388,8 +400,12 @@ impl Browser {
                             |v, i, _| {
                                 let browser = v.current_browser();
                                 browser.reset_cursor();
-                                browser.section = i;
-                                browser.comparison = statistics::Comparison::default();
+                                if i == 0 && browser.timeline.in_diff {
+                                    browser.return_to_timeline();
+                                } else {
+                                    browser.timeline.in_diff = false;
+                                    browser.section = i;
+                                }
                             },
                         )
                         .flex_1()
@@ -430,11 +446,7 @@ impl Browser {
                     )
                     .vertical_scrollbar(&self.comparison.scroll),
                 ),
-                _ => detail.child(div().flex_1().min_h_0().child(super::reader::document(
-                    key,
-                    "Contexte du fil",
-                    context(session, p).pb_6(),
-                ))),
+                _ => detail.child(self.timeline.render(view, session, key, cx, p)),
             };
         } else {
             let hint = match self.harness {
@@ -478,11 +490,27 @@ impl Browser {
         };
         let count = session.changes.len();
         let nav = row()
-            .px_6()
+            .px_3()
             .gap_2p5()
             .pb_3()
             .flex_shrink_0()
-            .child(heading(format!("Édition {} sur {count}", self.change + 1)).flex_1())
+            .when(self.timeline.in_diff, |bar| {
+                bar.child(
+                    gpui_kit::component::button::Button::new("timeline-back")
+                        .label("← Timeline")
+                        .on_click(cx.listener(|view, _, window, cx| {
+                            view.current_browser().return_to_timeline();
+                            window.focus(&view.detail_focus, cx);
+                            view.selection_changed(cx);
+                        })),
+                )
+            })
+            .child(
+                heading(format!("Édition {} sur {count}", self.change + 1))
+                    .flex_1()
+                    .min_w_0()
+                    .truncate(),
+            )
             .child(p.button(
                 "review",
                 if self.reviewing {
