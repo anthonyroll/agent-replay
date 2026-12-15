@@ -2,7 +2,9 @@
 
 Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** vérifie les sources et conserve la sélection si la session existe toujours.
+L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** (Ctrl+R) vérifie les deux bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil si sa position change.
+
+Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
 ## Index local
 
@@ -56,7 +58,7 @@ Avant de partager une capture, vérifie les diffs. Ils peuvent contenir du code 
 
 La fiche **Statistiques** affiche la durée observée, les tokens entrants et sortants et les erreurs du fil sélectionné. Les compteurs du parent excluent les sous-agents. Un tiret indique une valeur inconnue et un astérisque un total partiel. Les décomptes de lignes couvrent les diffs disponibles avant la limite d’aperçu.
 
-Pour comparer plusieurs sessions, clique sur **Comparer**, ajoute les fils qui t’intéressent puis clique sur **Terminer**. La première colonne reste la référence. **Modifier** rouvre la sélection et **Quitter** ramène à la fiche. Utilise Tab et Entrée pour choisir les commandes, Échap pour fermer le sélecteur et les touches de défilement par page pour parcourir la fiche.
+Pour comparer plusieurs sessions, clique sur **Comparer…**, ajoute les fils qui t’intéressent puis clique sur **Terminer**. La première colonne reste la référence. **Modifier…** rouvre la sélection et **Quitter** ramène à la fiche. Échap ferme d’abord le sélecteur en conservant les choix, puis quitte la comparaison.
 
 Les écarts se calculent par rapport à la référence. Ils restent vides si une mesure manque, si elle est partielle ou si tu compares un fil principal à un sous-agent. Les tours Codex, les tours Copilot et les invocations OpenTelemetry ont des définitions différentes. Le lecteur rapproche les appels par identifiant et évite de cumuler deux relevés de la même consommation.
 
@@ -90,9 +92,11 @@ Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1)
 
 ## Vérification
 
-Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI avec [Wayland](https://gpui.rs/docs/platforms/linux/).
+Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI Kit avec [Wayland](https://gpui.rs/docs/platforms/linux/).
 
-Sous PowerShell à la racine du dépôt, [`.\scripts\check.ps1`](../scripts/check.ps1) vérifie les liens locaux puis lance le formatage en lecture seule, la compilation, les tests et Clippy sous Ubuntu 24.04. Ajoute `-Ui` pour les essais WSLg de vidage pendant une reconstruction et de chargement de l’accueil. La commande `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
+Pour vérifier rapidement les parcours de l’interface, lance `.\scripts\check.ps1 -E2e` sous PowerShell ou `cargo test --locked --quiet ui::sessions::interaction::` sous WSL. Les [tests E2E](../src/ui/sessions/interaction.rs) simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les éditions Codex et Copilot, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
+
+Sous PowerShell à la racine du dépôt, [`.\scripts\check.ps1`](../scripts/check.ps1) vérifie les liens locaux puis lance le formatage en lecture seule, la compilation, les tests (E2E compris) et Clippy sous Ubuntu 24.04. Ajoute `-Ui` pour les essais WSLg de vidage pendant une reconstruction et de chargement de l’accueil. La commande `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
 
 L’essai graphique ouvre l’accueil sur des données fictives, lance **Actualiser**, puis ouvre la dernière édition Codex avant de fermer la fenêtre. Il mesure le délai avant import, la durée d’import, le délai jusqu’à l’affichage et les octets lus dans les journaux. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
 

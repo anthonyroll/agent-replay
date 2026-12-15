@@ -4,13 +4,13 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 
 ## Reprise de session
 
-**14 décembre 2026.** Audit des consignes terminé. Les [contrôles Windows](scripts/check.ps1) couvrent les liens, Rust et, avec `-Ui`, les essais graphiques sur données fictives. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
+**15 décembre 2026.** La migration vers GPUI Kit 1.0.0 est validée sous WSLg. La revue a couvert l’accueil, les bibliothèques, le lecteur de diff, les statistiques, les démos et l’apparence. Lancer `.\scripts\check.ps1 -E2e` pour vérifier rapidement les [parcours au clavier et à la souris](src/ui/sessions/interaction.rs) sur données fictives, sans capture. Les [contrôles Windows](scripts/check.ps1) les incluent et ajoutent les essais WSLg avec `-Ui`. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
 
 **Prochaine étape.** [Tâche 12 — Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([issue #3](https://github.com/anthonyroll/agent-replay/issues/3)). Son prérequis est satisfait. Commencer par comparer l’actualisation avec cache à un import complet après modification d’une copie des journaux fictifs. Vérifier ensemble les tâches 10 à 12 sur les mêmes données.
 
 **Suite du plan.** Il reste onze tâches ouvertes, dont six dans l’ordre validé. Les tâches 18 à 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
 
-## État au 14 décembre 2026
+## État au 15 décembre 2026
 
 **8 lots livrés**
 
@@ -23,7 +23,7 @@ AgentReplay permet de parcourir les sessions locales de Copilot CLI et de Codex,
 - [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
 - [x] **Index local** — Restauration des bibliothèques inchangées, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
 
-La dernière vérification a validé 99 tests, le formatage, la compilation et Clippy. Les deux essais graphiques ont réussi séparément. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
+La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
 
 **11 [tâches à faire](#tâches-à-faire)**
 
@@ -62,6 +62,28 @@ La dernière vérification a validé 99 tests, le formatage, la compilation et C
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Vérification sans captures
+
+**Objectif.** Sur les journaux fictifs, vérifier par clics et au clavier les parcours de la revue GPUI Kit aux deux tailles de fenêtre. Les tests doivent échouer si l’action attendue ne se produit pas et donner un résultat texte court, sans produire ni charger d’image.
+
+**Plan et responsabilités.** Les deux revues en lecture seule portent sur les interactions et sur les consignes de vérification. L’intégration prend en charge les tests, les consignes et les contrôles Windows. D’abord rétablir la compilation du lecteur instrumenté, puis remplacer le scénario de captures par des assertions sur l’interface et exécuter les contrôles avec `-Ui`. Conserver les mesures WSLg séparées.
+
+**Résultat.** Les parcours passent avec `-E2e` et font partie de la suite courante. Ils vérifient la navigation, le focus, les sous-agents, la comparaison, les éditions avec et sans diff, les choix de thèmes et les démos. Le scénario qui écrivait 18 images a été retiré. Les assertions portent sur l’état des commandes et les zones visibles. Elles ne mesurent pas la fidélité visuelle des polices ou des couleurs. Les deux essais WSLg sont passés malgré les avertissements Mesa/EGL.
+
+### 15 décembre 2026 — Revue GPUI Kit
+
+**Périmètre.** Ouvrir un fil depuis l’accueil ou une bibliothèque, lire ses éditions, comparer les statistiques et parcourir les démos au clavier comme à la souris. Conserver les états de lecture, les thèmes indépendants et les limites de l’aperçu. Journaux fictifs uniquement pour les essais, sans modification de l’index ni des règles d’import.
+
+**Plan et responsabilités.** La revue des bibliothèques et celle des données ont relevé les identités positionnelles, les listes construites en entier et le travail répété au rendu. Le responsable de l’intégration vérifie GPUI Kit avec Rust et WSLg, adapte la fenêtre, les commandes, les listes et les thèmes, puis contrôle les parcours. La revue des données a pris en charge le lecteur de diff. La migration des dépendances graphiques est autorisée si elle est compatible.
+
+**Critères.** La fenêtre conserve l’état de navigation et chaque bibliothèque sa sélection. Les boutons et onglets exposent leur état, Tab et les flèches permettent le parcours, Échap rend le focus. Le chargement dépend de la sélection. Vérifier les thèmes, le redimensionnement et les erreurs avec les tests et `scripts/check.ps1 -Ui`.
+
+**Décisions.** Les dépendances directes passent aux versions stables GPUI Kit 1.0.0, Serde 1.0.230 et serde_json 1.0.157. La fonctionnalité `gpui-pre` de GPUI Kit utilise GPUI 0.3.0 sous Wayland avec la chaîne Rust du projet. Les listes de sessions, de sous-agents et de fils à comparer ne construisent que les lignes visibles. Les identifiants des fils servent à restaurer la sélection après actualisation. Le lecteur analyse le diff en arrière-plan, conserve les numéros et les limites de l’aperçu et réutilise les retours à la ligne tant que la largeur en colonnes reste la même.
+
+**Vérification.** Le pilote GPUI Kit a confirmé sous WSLg le changement indépendant des deux thèmes, le maintien de la comparaison après Ctrl+R et le retour du focus au clavier. Sur les exemples fictifs, la dernière édition Copilot indique l’absence de diff et la précédente affiche bien son contenu. Les tests couvrent aussi le chargement d’une bibliothèque vide et la position du curseur après réordonnancement des listes secondaires.
+
+### 14 décembre 2026 — Historique des travaux
 
 - **Cadrage terminé.** Les deux snapshots successifs par démo, la session Windows et les deux dépendances avec Wayland uniquement sont validés. Aucune question de conception ne reste ouverte.
 - **Prérequis revérifiés le 14 décembre 2026.** Le sous-agent WSL et le principal ont confirmé la distribution `Ubuntu-24.04`, le dossier du projet, Cargo et rustc 1.95.0. Le principal a vérifié l’empreinte identique de `PLAN.md` des deux côtés, rustfmt, Clippy et le socket `wayland-0`. Le bac à sable a nécessité une autorisation pour appeler `wsl.exe`.
