@@ -1,61 +1,61 @@
 # AgentReplay
 
-AgentReplay permet de parcourir les sessions locales de Copilot CLI, de Codex, de Claude Code et d’Antigravity, de lire leurs diffs et de comparer leurs statistiques. Deux démos illustrent trois questions indépendantes. La consigne a-t-elle été transmise au modèle ? Le changement la respecte-t-il ? Un contrôle a-t-il réussi pour ce snapshot précis ?
+[Vision produit](PRODUCT.md) · [Ordre des travaux](#ordre-validé) · [Fiches et dépendances](docs/specs/README.md) · [Journal](#journal-de-travail)
 
 ## Reprise de session
 
-**15 décembre 2026 — [Tâche 20](docs/specs/20-claude-code-antigravity.spec.md) intégrée à `main` par la [PR #14](https://github.com/anthonyroll/agent-replay/pull/14).** Les quatre bibliothèques participent à l’accueil, à l’actualisation, à la comparaison et au vidage. Les options [`--claude` et `--antigravity`](docs/usage.md#choisir-les-journaux-à-ouvrir) limitent la lecture aux sources indiquées. La détection des installations est indépendante des journaux. Les favoris restent dans la tâche 21.
+**15 décembre 2026. Prochaine tâche · [24. Parcourir une session en temps actif](docs/specs/24-timeline.spec.md) ([#17](https://github.com/anthonyroll/agent-replay/issues/17)).** Commencer par une session fictive comprenant deux appels simultanés, une attente de validation et une longue pause. Vérifier l’union des intervalles et la conservation des horodatages avant de synchroniser les pistes et le détail vertical. Garder les données manquantes visibles. Aucun développement de cette tâche dans ce lot de spécification.
 
-**15 décembre 2026.** La migration vers GPUI Kit 1.0.0 est validée sous WSLg. La revue a couvert l’accueil, les bibliothèques, le lecteur de diff, les statistiques, les démos et l’apparence. Lancer `.\scripts\check.ps1 -E2e` pour vérifier rapidement les [parcours au clavier et à la souris](src/ui/sessions/interaction.rs) sur données fictives, sans capture. Les [contrôles Windows](scripts/check.ps1) les incluent et ajoutent les essais WSLg avec `-Ui`. Les [fiches produit](docs/specs/README.md) et le journal restent consultables à la demande.
+**Point de départ.** Les quatre harness, la détection des consignes au clic et le protocole A/B/C ont été intégrés par les PR [#14](https://github.com/anthonyroll/agent-replay/pull/14), [#15](https://github.com/anthonyroll/agent-replay/pull/15) et [#16](https://github.com/anthonyroll/agent-replay/pull/16). La nouvelle priorité est la timeline.
 
-**Tâches 13 et 13.1 — [PR #15](https://github.com/anthonyroll/agent-replay/pull/15).** Dans **Modifications**, ouvrir **Règles** avec un document d’instructions et un [rapport JSONL facultatif](docs/usage.md#règles-et-contrôles). Les preuves restent hors du cache. [Issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
+**Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
-**Détection des consignes.** Au clic sur une session Codex ou Copilot CLI, lire au plus un fichier de consignes dans son dossier de lancement. Dans [Modifications → Règles](docs/usage.md#règles-et-contrôles), les autres chemins attendent un choix explicite. La détection locale ne prouve pas la transmission. [Issue #13](https://github.com/anthonyroll/agent-replay/issues/13).
-
-**Tâche 14 — Comparaison de trois exécutions.** Dans **Statistiques**, ajoutez deux fils à la comparaison, puis ouvrez le [protocole A/B/C](docs/usage.md#protocole-abc). Le rapport local déclare les conditions. La règle ouverte fournit les contrôles par snapshot. [Issue #5](https://github.com/anthonyroll/agent-replay/issues/5).
-
-**Prochaine étape.** [Tâche 15 — Respecter la préférence de réduction des animations](docs/specs/15-reduction-animations.spec.md) ([issue #6](https://github.com/anthonyroll/agent-replay/issues/6)).
-
-**Suite du plan.** Il reste sept tâches à réaliser, dont trois dans l’ordre validé. Les tâches 18, 19, 21 et 22 restent sans priorité fixée. Pour la [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md), conserver **Synthèse** et les indicateurs neutres avec couleur facultative. Vérifier les métadonnées de titre par source avant l’implémentation.
-
-## État au 15 décembre 2026
-
-**11 lots livrés**
-
-- [x] **V0** — Application native Rust et GPUI sous WSLg, deux démos et quatre snapshots avec contrôles simulés.
-- [x] **Copilot CLI** — Lecture locale des journaux `events.jsonl` et des exports OpenTelemetry, rapprochement des sources, contexte et modifications.
-- [x] **Codex Desktop et CLI** — Bibliothèque commune, origine du fil et navigation dans les sous-agents depuis leur conversation parente.
-- [x] **Claude Code et Antigravity** — Journaux JSONL, éditions confirmées, sous-agents et statistiques par fil.
-- [x] **Accueil et navigation** — Dernière session de chaque groupe selon son activité, actualisation des quatre bibliothèques et icônes des harness.
-- [x] **Apparence et diffs** — Inter pour l’interface, JetBrains Mono pour le code, thèmes indépendants et persistants, numéros de ligne, compteurs et retours visuels.
-- [x] **Mesures et statistiques** — Essai reproductible du chargement, statistiques par fil, repérage des compactages et [comparaison de sessions](docs/usage.md#statistiques-et-comparaison).
-- [x] **Analyse du fil** — Fiche individuelle, contexte par édition, [réduction et activité autour des compactages](docs/usage.md#compactages) et [coûts observés](docs/usage.md#coûts-observés).
-- [x] **Index local** — Réutilisation des journaux inchangés, actualisation des sessions, lecture des diffs à la demande, reconstruction automatique et [vidage du cache](docs/usage.md#index-local).
-- [x] **Règles et contrôles** — [Revue locale par édition](docs/usage.md#règles-et-contrôles), propositions, preuves de transmission, annotations du diff et historique par fil.
-- [x] **Protocole A/B/C** — [Comparaison de trois exécutions](docs/usage.md#protocole-abc), conditions de départ et contrôles du snapshot retenu.
-
-La vérification couvre le formatage, la compilation, les tests Rust, les parcours E2E et Clippy. Les deux essais graphiques s’exécutent séparément avec `-Ui`. Le [journal de travail](#journal-de-travail) détaille les essais sous WSLg et leurs limites.
-
-**7 [tâches à faire](#tâches-à-faire)**
-
-| Chantier | Tâches | Travail restant |
-| --- | ---: | --- |
-| [Statistiques et sessions](#statistiques-et-comparaison-de-sessions) | 1 | Mettre en place la synthèse avec couleurs facultatives, détecter RTK et retrouver une session par son titre. |
-| [Animations](#animations-fluides-dans-toute-lapplication) | 3 | Couvrir les interactions, harmoniser les transitions et respecter la préférence de réduction des animations. |
-| [Distribution](#exécutables-windows-et-linux) | 1 | Fournir deux exécutables natifs prêts à lancer. |
-| [Harness et configuration](#harness-et-configuration) | 2 | Configurer les favoris au premier lancement et regrouper les réglages. |
+## Tâches à faire
 
 ### Ordre validé
 
-| Rang | Tâches dans l’ordre validé | Motif |
-| --- | --- | --- |
-| 1 | Mesurer le démarrage et l’actualisation. | Conserver une référence avant d’enrichir les imports. |
-| 2 à 5 | Calculer les statistiques par fil sans doublons, détecter les compactages, afficher la vue Statistiques, puis comparer les sessions. | La fiche et la comparaison doivent utiliser les mêmes calculs. |
-| 5 bis | Simplifier la fiche de session et ouvrir la comparaison sur demande. | Donner la priorité aux mesures essentielles. |
-| 6 à 9 | Préciser le contexte par modification, mesurer la réduction du contexte, comparer les périodes avant et après compactage, puis estimer les coûts observables. | Ces analyses partagent la chronologie des événements. La comparaison des périodes reste possible sans mesure du volume de contexte. |
-| 10 à 12 | Indexer les sessions avec chargement des diffs à la demande, gérer l’invalidation et la reconstruction, puis détecter les changements des sources. | Stabiliser d’abord les métadonnées utiles. Vérifier les trois tâches ensemble par comparaison avec un import complet. |
-| 13 et 14 | Relier les règles aux contrôles et à leurs résultats, puis comparer les trois exécutions. | Réutiliser la comparaison de sessions et rattacher chaque résultat au bon snapshot. Ce chantier est indépendant du cache. |
-| 15 à 17 | Prendre en charge la réduction des animations, ajouter les retours d’interaction, puis harmoniser les transitions. | La préférence peut être prise en charge dès le début. Finaliser les transitions une fois les nouvelles vues disponibles. |
+Les **19 tâches ouvertes** se répartissent en dix chantiers. Les numéros restent stables. L’ordre de lecture est celui des lignes du tableau, puis des fiches de gauche à droite. Les [prérequis](docs/specs/README.md) indiquent ce qui doit déjà fonctionner. Une option peut rejoindre Paramètres après la livraison de son accès contextuel.
+
+| Rang | Chantier | Fiches | Résultat attendu |
+| ---: | --- | --- | --- |
+| 1 | Timeline interactive | [24](docs/specs/24-timeline.spec.md) | Parcourir une longue session en temps actif, examiner un événement et comparer deux périodes. |
+| 2 | Contexte | [25](docs/specs/25-contexte.spec.md) | Partir d’un compactage, remonter aux contributions connues et vérifier ce qui est mesurable. |
+| 3 | Sous-agents | [26](docs/specs/26-sous-agents.spec.md) | Relier arbre et pistes parallèles en séparant compteurs propres et cumulés. |
+| 4 | Synthèse et statistiques | [19](docs/specs/19-statistiques-et-sessions.spec.md) | Ouvrir la session sur cinq indicateurs et rendre les mesures détaillées accessibles à la demande. |
+| 5 | Projets et recherche | [23](docs/specs/23-sources-wsl-windows.spec.md) → [27](docs/specs/27-projets.spec.md) → [28](docs/specs/28-recherche.spec.md) | Distinguer Windows et WSL, filtrer par projet, date et harness, puis rejoindre un résultat avec Ctrl+K. |
+| 6 | Consignes | [29](docs/specs/29-audit-regles.spec.md) | Revenir d’un écart potentiel aux preuves du bon fil, sans confondre transmission et conformité. |
+| 7 | Optimisation | [30](docs/specs/30-optimisation.spec.md) → [31](docs/specs/31-avant-apres.spec.md) | Examiner l’utilité des extensions et mesurer les changements sur des groupes comparables. |
+| 8 | Suivi optionnel | [32](docs/specs/32-hooks.spec.md) → [33](docs/specs/33-suivi-direct.spec.md) | Activer individuellement les hooks ou suivre une session ouverte. Les deux restent éteints par défaut. |
+| 9 | Expérience utilisateur | [34](docs/specs/34-navigation.spec.md) → [15](docs/specs/15-reduction-animations.spec.md) → [16](docs/specs/16-retours-interaction.spec.md) → [21](docs/specs/21-premier-lancement.spec.md) → [22](docs/specs/22-parametres.spec.md) → [17](docs/specs/17-transitions.spec.md) | Finaliser accueil et barre latérale, réduction des animations, interactions, premier lancement et préférences. Vérifier les transitions sur toutes les vues. |
+| 10 | Distribution | [18](docs/specs/18-binaires-natifs.spec.md) | Valider les exécutables natifs Windows et Linux sur profils vierges et avec index. |
+
+### Décisions de séquencement
+
+- Les tâches 24 à 26 utilisent l’index existant et relisent les sources à la demande. Mesurer le démarrage avant et après chaque évolution des imports. Réserver la collecte supplémentaire au choix de l’utilisateur.
+- La tâche 19 introduit le choix simple ou détaillé avant la centralisation des réglages. La barre latérale reste minimale dans les deux modes. L’affichage simplifié de la fenêtre est une préférence indépendante.
+- La tâche 23 partage la détection avec le premier lancement sans attendre son écran. Les corrections de projet et l’état de lecture restent locaux, hors export.
+- La tâche 31 ajoute la comparaison avant/après. La comparaison libre reste disponible et A/B/C reste en mode détaillé. Réévaluer son usage avant toute suppression.
+- Les tâches 32 et 33 sont indépendantes. Les retours visuels peuvent être préparés avec les vues. Vérifier l’ensemble après livraison des derniers parcours, avant les exécutables.
+
+## État au 15 décembre 2026
+
+### Cache local des sessions
+
+Les tâches 10 à 12 couvrent l’[index initial](docs/specs/10-index-local.spec.md), sa [reconstruction](docs/specs/11-reconstruction-cache.spec.md) et l’[actualisation](docs/specs/12-changements-sources.spec.md). Les [tests comparatifs](src/imports/restart.rs) confrontent les trois parcours à l’import complet. La tâche 12 est publiée avec `fad54cb` et `a040191` ([#3](https://github.com/anthonyroll/agent-replay/issues/3)).
+
+### Statistiques et comparaison de sessions
+
+Les tâches 1 à 9 incluent le protocole de démarrage, les mesures par fil, la fiche individuelle de la tâche 5 bis, la comparaison libre, le contexte par édition, les compactages et les coûts observés. Conserver les calculs communs et la neutralité des indicateurs par défaut.
+
+- [x] [13. Revue des règles](docs/specs/13-regles-et-controles.spec.md) et [13.1. Détection au clic](docs/specs/13-regles-et-controles.spec.md#131-détecter-les-consignes-à-louverture-du-détail-dune-session). La détection intégrée se limite à un fichier du dossier de lancement de Codex ou Copilot CLI. Les autres chemins attendent un choix explicite. La transmission exige une preuve distincte.
+- [x] [14. Protocole A/B/C](docs/specs/14-trois-executions.spec.md). Trois fils, conditions vérifiées par rapport local et résultats rattachés au snapshot courant.
+- [x] [20. Claude Code et Antigravity](docs/specs/20-claude-code-antigravity.spec.md). Les quatre bibliothèques participent à l’accueil, à l’actualisation, à la comparaison et au vidage. Le logo et le nom indiquent une installation détectée. Un logo seul grisé reste accessible.
+
+### Fondations techniques
+
+La V0 Rust et GPUI sous WSLg comprend deux démos et quatre snapshots fictifs, les imports Copilot CLI et OpenTelemetry, Codex Desktop et CLI, la navigation dans les sous-agents et le lecteur de diffs. La migration GPUI Kit 1.0.0, les thèmes indépendants, Inter et JetBrains Mono sont conservés.
+
+La tâche 22 regroupe le fuseau système, le choix manuel et le retour à **Système**. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
 
 ### Tâche 10
 
@@ -71,6 +71,14 @@ La vérification couvre le formatage, la compilation, les tests Rust, les parcou
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Refonte du parcours de lecture
+
+**Objectif.** Transformer les décisions de l’entretien en exigences vérifiables. Donner la priorité au temps actif et à l’exploration du contexte. Préserver les travaux livrés, dont la comparaison A/B/C. Aucun changement de code dans ce lot.
+
+**Répartition.** Quatre agents ont préparé les fiches de la timeline (24 à 26), des parcours (27, 28, 34), des analyses (29 à 31) et des préférences (21, 22). Le responsable de l’intégration a consolidé les [décisions de l’entretien](PRODUCT.md#décisions-du-15-décembre-2026), les statistiques, les hooks et le direct, puis rapproché les dépendances et les issues.
+
+**Suivi.** Le [sommaire](docs/specs/README.md) réunit les 19 tâches ouvertes. Les issues [#17](https://github.com/anthonyroll/agent-replay/issues/17) à [#29](https://github.com/anthonyroll/agent-replay/issues/29) couvrent les onze nouvelles fiches et les tâches 18 et 19, auparavant suivies localement. Six issues existantes ont été actualisées. Les 151 critères correspondent aux fiches après relecture sur GitHub. Les essais décrits restent à implémenter avec chaque tâche. Les entrées antérieures du journal décrivent l’état à leur date.
 
 ### 15 décembre 2026 — Intégration de la tâche 20 dans la PR #15
 
@@ -229,43 +237,3 @@ Après revue, le contrôle Windows avec `-Ui` sur la tâche isolée valide le fo
 - **Fiches et issues créées.** Les issues #9, #10 et #11 reprennent chacune les sept critères de leur fiche. Le parcours prévu distingue une installation de la présence de journaux et respecte les lancements limités à des sources explicites. Le premier lancement et les paramètres partageront les mêmes favoris. L’ordre validé reste inchangé. Le principal a vérifié les 75 liens et ancres locaux des six fichiers modifiés et comparé les trois issues aux fiches. Aucun changement de code ni essai Rust pour ce cadrage.
 - **Audit des consignes du 14 décembre 2026.** Le principal a tenu le journal et préparé les contrôles avec une relecture de l’inventaire par un agent distinct. Protocole `0cf3b11f8d7a` établi avant les essais sur le rattachement des sous-agents Codex. Trois essais par contexte, huit points de tests et deux de revue anonyme. Le texte plus long devait gagner deux points de médiane. Les trois médianes sont nulles avec sept échecs de compilation. On conserve les trois consignes minimales. Cet essai ne mesure pas l’utilité des fiches pour leurs propres tâches.
 - **Vérifications.** Les tests de rattachement rejettent les deux solutions compilables en cas de parent ambigu ou de chaîne orpheline. Sur le code du projet, 99 tests Rust, les deux essais WSLg isolés, le formatage, la compilation, Clippy et les liens locaux passent. Les avertissements Mesa persistent sans bloquer les essais. Aucun blocage pour la tâche 12.
-
-## Tâches à faire
-
-Les [fiches](docs/specs/README.md) portent les critères d’acceptation. La collecte active des traces et le stockage en base restent hors périmètre.
-
-### Cache local des sessions
-
-- [x] [12. Actualiser les sessions quand les sources changent](docs/specs/12-changements-sources.spec.md) ([#3](https://github.com/anthonyroll/agent-replay/issues/3))
-
-Les [tests comparatifs](src/imports/restart.rs) couvrent l’[index initial](docs/specs/10-index-local.spec.md), la [reconstruction](docs/specs/11-reconstruction-cache.spec.md) et l’actualisation sur les mêmes journaux fictifs.
-
-### Autres tâches déjà prévues
-
-- [x] [13. Relier une règle à un contrôle et à son résultat sur le bon snapshot](docs/specs/13-regles-et-controles.spec.md) ([#4](https://github.com/anthonyroll/agent-replay/issues/4))
-  - [x] [13.1 Détecter les consignes à l’ouverture du détail d’une session](https://github.com/anthonyroll/agent-replay/issues/13)
-- [x] [14. Comparer trois exécutions d’une tâche à conditions identiques](docs/specs/14-trois-executions.spec.md) ([#5](https://github.com/anthonyroll/agent-replay/issues/5))
-
-### Animations fluides dans toute l’application
-
-- [ ] [15. Respecter la préférence de réduction des animations](docs/specs/15-reduction-animations.spec.md) ([#6](https://github.com/anthonyroll/agent-replay/issues/6))
-- [ ] [16. Rendre les interactions visibles à la souris et au clavier](docs/specs/16-retours-interaction.spec.md) ([#7](https://github.com/anthonyroll/agent-replay/issues/7))
-- [ ] [17. Harmoniser les transitions sans interrompre la navigation](docs/specs/17-transitions.spec.md) ([#8](https://github.com/anthonyroll/agent-replay/issues/8))
-
-### Exécutables Windows et Linux
-
-- [ ] [18. Lancer AgentReplay sans compiler sous Windows et Linux](docs/specs/18-binaires-natifs.spec.md)
-
-### Statistiques et comparaison de sessions
-
-- [ ] [19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md)
-
-À 820 × 480, vérifier que les chiffres de la fiche restent identiques en comparaison et que le retour préserve la session sélectionnée.
-
-### Harness et configuration
-
-- [x] [20. Lire les sessions de Claude Code et de Google Antigravity](docs/specs/20-claude-code-antigravity.spec.md) ([#9](https://github.com/anthonyroll/agent-replay/issues/9))
-- [ ] [21. Configurer AgentReplay au premier lancement et détecter les harness installés](docs/specs/21-premier-lancement.spec.md) ([#10](https://github.com/anthonyroll/agent-replay/issues/10))
-- [ ] [22. Regrouper les réglages de l’application dans un onglet Paramètres](docs/specs/22-parametres.spec.md) ([#11](https://github.com/anthonyroll/agent-replay/issues/11))
-
-Sur un profil fictif, détecter les installations, choisir les favoris puis les modifier dans Paramètres. Vérifier la persistance après redémarrage et l’isolation d’un import explicite.

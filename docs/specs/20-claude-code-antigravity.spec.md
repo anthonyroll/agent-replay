@@ -8,6 +8,8 @@ Une même tâche peut commencer dans Claude Code, se poursuivre dans Antigravity
 
 Ajouter deux bibliothèques distinctes, **Claude Code** et **Antigravity**. Pour chacune, retrouver la dernière session depuis l’accueil, parcourir ses fils, ouvrir les éditions disponibles et comparer les mesures observées avec celles des autres harness.
 
+Dans la barre de navigation, afficher **le logo et le nom** de chaque harness détecté. Pour un harness non détecté, afficher **uniquement son logo grisé**.
+
 ## Récits utilisateur
 
 1. Je veux ouvrir un journal de Claude Code ou d’Antigravity sans relancer l’outil qui l’a produit.
@@ -15,8 +17,15 @@ Ajouter deux bibliothèques distinctes, **Claude Code** et **Antigravity**. Pour
 3. Je veux savoir quelles modifications ont abouti et lesquelles ne disposent pas d’un diff consultable.
 4. Je veux comparer deux sessions de harness différents en distinguant une mesure inconnue d’une valeur nulle.
 5. Je veux limiter un import à des fichiers choisis, même si d’autres sessions sont déjà indexées sur mon poste.
+6. Je veux repérer les harness détectés dans la barre de navigation et pouvoir consulter les anciennes sessions d’un outil désinstallé.
 
 ## Décisions de mise en œuvre
+
+### Barre de navigation
+
+- Conserver un onglet par harness pour **Codex**, **Copilot CLI**, **Claude Code** et **Antigravity**. Appliquer la règle d’affichage à chaque onglet indépendamment de l’onglet actif.
+- Reprendre les critères de détection de la [tâche 21](21-premier-lancement.spec.md). Une installation détectée suffit, même sans session. La présence de journaux seuls ne prouve pas l’installation. Un import explicite ne déclenche aucune détection supplémentaire.
+- Conserver le nom accessible de chaque onglet et la navigation au clavier et à la souris, même lorsque seul le logo grisé est visible.
 
 ### Sources locales
 
@@ -35,8 +44,12 @@ Ajouter deux bibliothèques distinctes, **Claude Code** et **Antigravity**. Pour
 
 Créer des journaux fictifs propres à chaque format. Inclure deux conversations de même identifiant dans des harness différents, une copie, un sous-agent, une ligne invalide, une modification confirmée et une tentative échouée. Comparer les résultats de l’import direct, du redémarrage avec index et de l’actualisation. Vérifier les quatre bibliothèques à 820 × 480 au clavier et à la souris.
 
+Dans les [tests E2E GPUI](../../src/ui/sessions/interaction.rs), simuler un poste sans harness détecté, puis une détection partielle et enfin les quatre installations. Vérifier le rendu des onglets et leur nom accessible avant et après un changement de sélection.
+
 ### Critères d’acceptation
 
+- [ ] Pour chacun des quatre harness, une installation détectée affiche le logo et le nom dans la barre de navigation, même sans session.
+- [ ] Sans installation détectée, seul le logo grisé apparaît dans l’onglet, même si des journaux subsistent. L’onglet conserve son nom accessible et reste utilisable au clavier et à la souris.
 - [ ] Un import de chaque nouvelle source, seule puis avec les trois autres harness, affiche la bonne bibliothèque, la dernière activité et les fils attendus. Codex Desktop et CLI restent regroupés.
 - [ ] Les identifiants identiques entre harness restent distincts. Une copie ne double ni les éditions ni les compteurs. Le sous-agent conserve ses propres données.
 - [ ] Une tentative échouée ne crée aucune édition. Un diff disponible s’ouvre depuis la source. Une édition sans diff reste visible avec une indication explicite.
@@ -51,4 +64,4 @@ Installation des harness, collecte en direct, synchronisation en ligne, déchiff
 
 ## Notes
 
-La [tâche 21](21-premier-lancement.spec.md) traite la détection des installations et le choix des favoris. Cette fiche porte sur la lecture effective des sessions des deux produits. Vérifier séparément les données disponibles dans chaque format avant d’annoncer la couverture d’un indicateur.
+Partager la détection avec la [tâche 21](21-premier-lancement.spec.md) sans attendre son écran de bienvenue. Le choix des favoris relève de cette dernière. Vérifier séparément les données disponibles dans chaque format avant d’annoncer la couverture d’un indicateur.

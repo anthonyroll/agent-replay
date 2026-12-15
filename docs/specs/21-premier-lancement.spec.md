@@ -2,11 +2,11 @@
 
 ## Problème
 
-Au démarrage, AgentReplay cherche déjà les journaux de Codex et de Copilot CLI. Cette recherche ne suffit pas à savoir quels outils sont installés ni lesquels l’utilisateur souhaite suivre. Un outil neuf peut n’avoir aucune session, et des journaux peuvent subsister après sa désinstallation.
+AgentReplay distingue les installations et les journaux des quatre harness. Il reste à choisir lesquels suivre. Un outil neuf peut n’avoir aucune session, et des journaux peuvent subsister après sa désinstallation.
 
 ## Solution
 
-Afficher un écran de bienvenue interactif (splash screen) au premier lancement. Proposer **Choisir mes favoris**, **Détecter automatiquement** et **Passer**. Montrer les résultats de la détection et laisser l’utilisateur corriger sa sélection avant d’ouvrir les bibliothèques choisies.
+Afficher un écran de bienvenue interactif (splash screen) au premier lancement. Proposer **Choisir mes favoris**, **Détecter automatiquement**, **Restaurer une configuration** et **Passer**. Montrer les résultats de la détection et laisser l’utilisateur corriger sa sélection avant d’ouvrir les bibliothèques choisies.
 
 ## Récits utilisateur
 
@@ -25,6 +25,8 @@ Afficher un écran de bienvenue interactif (splash screen) au premier lancement.
 - **Continuer** ouvre l’accueil et charge les favoris validés. **Passer** ouvre l’accueil sans import et laisse les démos accessibles. Proposer de reprendre la configuration depuis l’accueil vide, puis depuis [Paramètres](22-parametres.spec.md) lorsque cet onglet est disponible.
 - Mémoriser localement la fin du parcours et la sélection, y compris une sélection vide. Une fermeture avant validation permet de reprendre au lancement suivant. Conserver les préférences d’un ancien profil. Une erreur d’écriture doit être visible et laisser le choix actif pour la session en cours.
 - Un lancement avec des sources explicites ouvre directement les seules sources indiquées. Il ne déclenche ni cet écran ni la détection, ne remplace pas les favoris et ne marque pas la première configuration comme terminée.
+- **Restaurer une configuration** utilise le même parcours que la restauration volontaire de [Paramètres](22-parametres.spec.md). Prévisualiser les préférences portables autorisées avant validation et demander de vérifier ou corriger les emplacements locaux. Annuler ou refuser un format invalide laisse les choix existants intacts.
+- Une configuration ne contient aucun historique de session et ne réactive aucun hook ni suivi direct sans action distincte. Reconstruire les sessions uniquement depuis les journaux locaux apportés séparément. Ne modifier aucun fichier de configuration des harness.
 
 ### Détection locale
 
@@ -37,6 +39,8 @@ Afficher un écran de bienvenue interactif (splash screen) au premier lancement.
 
 Utiliser des profils temporaires isolés, des installations simulées et des journaux fictifs. Couvrir un poste vide, des outils installés sans historique, des journaux orphelins, un emplacement inaccessible, des doublons Windows et WSL et un ancien profil avec thèmes. Compter les lectures de journaux et tester deux démarrages successifs par parcours.
 
+Dans les [tests E2E GPUI](../../src/ui/sessions/interaction.rs), exercer la restauration depuis le premier lancement avec des profils fictifs, un fichier valide, un format invalide et des emplacements locaux à corriger. Vérifier l’annulation et l’absence de lecture de sessions avant validation.
+
 ### Critères d’acceptation
 
 - [ ] Au premier lancement normal, l’écran est utilisable au clavier et à la souris à 820 × 480 dans les deux thèmes. Aucun contenu de journal n’est lu avant validation.
@@ -46,6 +50,8 @@ Utiliser des profils temporaires isolés, des installations simulées et des jou
 - [ ] **Passer** reste possible sans outil détecté. L’accueil vide permet de reprendre la configuration. Fermer l’application avant de finir le parcours ne vaut pas validation.
 - [ ] Un lancement avec une source explicite ignore le parcours et les favoris sans modifier les préférences. Le démarrage normal suivant reprend l’état antérieur.
 - [ ] Les thèmes existants sont conservés. Une sauvegarde impossible est signalée sans annoncer que le choix sera restauré.
+- [ ] La restauration affiche les préférences portables avant validation et permet de corriger les emplacements locaux. Une annulation ou un format invalide ne modifie aucun choix.
+- [ ] La restauration ne lit aucun historique depuis les réglages, ne réactive aucun hook ni suivi direct et ne modifie aucun fichier de configuration des harness. Les sessions sont reconstruites depuis les journaux locaux fournis séparément.
 
 ## Hors périmètre
 
@@ -53,4 +59,6 @@ Installation ou lancement des harness, modification de leurs réglages, connexio
 
 ## Notes
 
-Commencer avec les harness déjà pris en charge. Dès que la [tâche 20](20-claude-code-antigravity.spec.md) est livrée, appliquer les mêmes parcours à Claude Code et Antigravity. La détection et la gestion des favoris doivent être réutilisables depuis l’onglet Paramètres.
+Prérequis de la tâche 21 — [Tâche 20](20-claude-code-antigravity.spec.md).
+
+Couvrir Codex, Copilot CLI, Claude Code et Antigravity. Le parcours de restauration est défini ici et réutilisé depuis Paramètres. Les deux entrées partagent les mêmes favoris et règles de validation.

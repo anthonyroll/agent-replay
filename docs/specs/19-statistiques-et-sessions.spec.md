@@ -6,7 +6,7 @@ Les grandes valeurs de tokens et les durées en secondes avec trois décimales r
 
 ## Solution
 
-Faire du titre le premier repère de la liste et permettre de rechercher une session par son nom. Dans **Statistiques**, rendre immédiatement lisibles la durée, les tokens entrants et sortants et les erreurs. Garder les autres mesures accessibles et révéler les valeurs exactes au survol ou au focus clavier.
+Ouvrir chaque session sur **Synthèse** avec la [timeline](24-timeline.spec.md) et cinq indicateurs. Garder les modifications, les statistiques et les règles à portée de clic. Dans la liste, privilégier le titre et la recherche par nom.
 
 ## Récits utilisateur
 
@@ -33,7 +33,22 @@ Faire du titre le premier repère de la liste et permettre de rechercher une ses
 
 ### Présentation retenue — Synthèse
 
-Afficher en tête la durée, les tokens entrants, les tokens sortants et les erreurs. Placer **Activité** et **Modifications** côte à côte, puis les tokens facturés et l’estimation RTK si elle est disponible. Les coûts et les compactages se déplient sur demande. Ouvrir la fiche individuelle et réserver le tableau comparatif à l’action **Comparer** suivie du choix d’une autre session.
+En mode simple, afficher dans la session uniquement ces cinq indicateurs de tête. Garder les détails consultables à la demande. L’accueil reste [minimal](34-navigation.spec.md).
+
+| Indicateur | Définition |
+| --- | --- |
+| Durée active | Union des intervalles de travail selon la tâche 24. Le temps écoulé reste accessible. |
+| Tokens consommés | Entrées et sorties du fil, sans ajouter deux fois les tokens en cache ou de raisonnement déjà inclus. |
+| Pic de contexte | Plus forte occupation observée selon la [tâche 25](25-contexte.spec.md), avec la capacité du modèle quand elle est connue. |
+| Compactages | Nombre observé, avec état et détails au clic. |
+| Erreurs | Échecs observés et dédupliqués du fil sélectionné. |
+
+Le **Mode détaillé** est global et désactivé par défaut. Un réglage local accessible depuis la fiche, puis depuis [Paramètres](22-parametres.spec.md), change la densité sans perdre la sélection ni activer la collecte ou le direct.
+
+- Déplier les pistes, les chiffres par fil et les [cumuls des agents](26-sous-agents.spec.md), le temps écoulé, les durées des outils, les attentes attestées, le délai avant la première édition et les lectures répétées.
+- Rendre visibles les entrées, sorties, tokens facturés, coûts observés, RTK si disponible, fréquence des compactages, taux d’échec et taux de réutilisation du cache du modèle. Indiquer pour chaque taux le dénominateur, le périmètre et les limites. Aucun taux si la base est nulle ou incertaine.
+- Distinguer une répétition mesurée d’une correction supposée. Les annulations et reprises qualifiées automatiquement dépendent des [hooks facultatifs](32-hooks.spec.md). Ne pas les déduire d’une simple répétition.
+- Réserver le tableau comparatif à **Comparer**. Conserver la comparaison libre, puis intégrer le [choix du protocole](31-avant-apres.spec.md). L’ouverture explicite d’un diff ou d’un résultat de recherche reste ciblée.
 
 ### Couleurs des indicateurs
 
@@ -45,11 +60,15 @@ Afficher en tête la durée, les tokens entrants, les tokens sortants et les err
 
 Utiliser des [sessions fictives](../../tests/fixtures) avec et sans titre, homonymes, éditions absentes ou partielles et compteurs connus, nuls ou absents. Simuler la présence de RTK avec un environnement isolé. Vérifier les thèmes clair et sombre, le clavier et la souris à 820 × 480 et à 1 080 × 620.
 
+Dans les [E2E GPUI](../../src/ui/sessions/interaction.rs), ouvrir une session récente et une session sans diff, changer de mode, sélectionner une piste, ouvrir un diff puis revenir à la même période. Rejouer après redémarrage avec l’index chaud.
+
 ### Critères d’acceptation
 
 - [ ] Le titre est prioritaire. L’identifiant secondaire disparaît de la liste sans édition, même si le titre manque. Aucun prompt ne sert de titre.
 - [ ] Rechercher « paiement » ou « PAIEMENT » retrouve les mêmes noms. « resume » retrouve « Résumé ». Deux titres identiques restent sélectionnables séparément. Effacer la saisie restaure la liste.
-- [ ] La durée, les deux compteurs de tokens et les erreurs sont visibles dès l’ouverture à 820 × 480. Le survol et le clavier donnent les mêmes valeurs exactes avec unités.
+- [ ] À 820 × 480, l’ouverture d’une session montre la timeline et les cinq indicateurs de tête, même sans édition. Le survol et le clavier donnent les mêmes valeurs exactes avec unités.
+- [ ] Le mode détaillé persiste au redémarrage. Le retour au mode simple garde le curseur, le fil et les données consultables. Aucun hook ni suivi direct ne démarre.
+- [ ] Sur 10 appels terminés dont 2 en échec, le taux est de 20 %. Sur 1 000 tokens entrants dont 400 en cache et 100 sortants, afficher 40 % de réutilisation et 1 100 tokens consommés si les compteurs sont compatibles.
 - [ ] À la première ouverture, toutes les mesures restent neutres, même en présence d’erreurs et de lignes ajoutées ou supprimées. Ouvrir **Couleurs** ou changer d’indicateur ne colore rien.
 - [ ] Choisir deux couleurs distinctes, puis rétablir **Neutre** sur un seul indicateur conserve la couleur de l’autre. Vérifier la fiche et la comparaison au clavier et à la souris. Changer de thème n’attribue aucune nouvelle couleur.
 - [ ] Un total partiel reste identifiable et une mesure inconnue reste distincte de zéro, y compris dans les comparaisons.
@@ -58,4 +77,4 @@ Utiliser des [sessions fictives](../../tests/fixtures) avec et sans titre, homon
 
 ## Notes
 
-Le [modèle de session](../../src/imports/mod.rs) actuel ne transporte pas de titre. Avant l’implémentation, vérifier les métadonnées disponibles pour chaque source et leur compatibilité avec la [confidentialité de l’index](../adr/0001-index-sans-contenu.md). Cette fiche complète la [tâche 5 bis](../../PLAN.md#statistiques-et-comparaison-de-sessions).
+Prérequis 5 bis, 25 et 26. Vérifier les métadonnées de titre pour chaque source et leur compatibilité avec la [confidentialité de l’index](../adr/0001-index-sans-contenu.md). Conserver les calculs de la [fiche individuelle](../../PLAN.md#statistiques-et-comparaison-de-sessions).

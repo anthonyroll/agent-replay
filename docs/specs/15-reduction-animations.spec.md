@@ -31,7 +31,11 @@ Ajouter un réglage « Réduire les animations » dans **Apparence**. Enregistre
 
 Vérifier le mode visible depuis Apparence et le parcours de lecture sous WSLg. Reprendre les essais de préférences anciennes ou invalides et de contraste. Si l’environnement ne permet pas de changer le signal système, simuler ses trois états à la frontière de l’application sans modifier le système de la personne.
 
+Dans les [parcours E2E GPUI](../../src/ui/sessions/interaction.rs), activer la réduction pendant un zoom de la timeline fictive, ouvrir un sous-agent puis revenir au curseur initial. Vérifier la préférence après relance.
+
 ### Critères d’acceptation
+
+- [ ] En mouvement réduit, le zoom et la sélection changent immédiatement. Le focus du clavier et l’instant choisi sont conservés sans animation résiduelle.
 
 - [ ] Quand la préférence système est inconnue ou n’exige aucune réduction, le choix local détermine le mode appliqué.
 - [ ] Une demande de réduction du système reste effective même lorsque le réglage local est désactivé. Son origine est visible.
