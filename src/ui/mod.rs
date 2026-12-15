@@ -318,7 +318,7 @@ impl AgentReplay {
             .min_w_0()
             .children(pages.map(|(id, page, label)| {
                 let active = self.page == page;
-                let fg = if active { p.text } else { p.muted };
+                let fg = if active { p.text } else { p.tab_text };
                 let tab = gpui_kit::base::Tab::new(id)
                     .accessibility_label(label)
                     .selected(active)
@@ -345,7 +345,7 @@ impl AgentReplay {
                     }));
                 match page {
                     Page::Harness(harness) if !self.installed.contains(&harness) => {
-                        tab.child(brand(harness, 1.125, p.muted))
+                        tab.child(brand(harness, 1.125, fg))
                     }
                     Page::Harness(harness) => tab.child(brand(harness, 1.125, p.text)).child(label),
                     _ => tab.child(label),
@@ -373,6 +373,10 @@ impl AgentReplay {
                     .outline()
                     .track_focus(&self.appearance_focus)
                     .selected(self.settings)
+                    .when(self.settings, |button| {
+                        button.bg(p.selected).text_color(p.text)
+                    })
+                    .focus_visible(|s| s.border_color(p.focus))
                     .aria_expanded(self.settings)
                     .label("Apparence")
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -390,6 +394,9 @@ impl AgentReplay {
 
     fn options(&self, cx: &Context<Self>) -> Div {
         let p = Palette::current(cx);
+        let option = |(id, label): (&'static str, &'static str)| {
+            Radio::new(id).label(label).hover(|s| s.bg(p.hover))
+        };
         row()
             .flex_shrink_0()
             .px_5()
@@ -398,12 +405,11 @@ impl AgentReplay {
             .flex_wrap()
             .border_b_1()
             .border_color(p.line)
-            .child(p.note("Interface"))
+            .child(p.note("Interface").text_color(p.tab_text))
             .child(
                 RadioGroup::horizontal("interface")
                     .children(
-                        [("interface-dark", MODES[0]), ("interface-light", MODES[1])]
-                            .map(|(id, label)| Radio::new(id).label(label)),
+                        [("interface-dark", MODES[0]), ("interface-light", MODES[1])].map(option),
                     )
                     .selected_index(Some(self.appearance.interface))
                     .on_change(cx.listener(|view, ix: &usize, _, cx| {
@@ -414,7 +420,7 @@ impl AgentReplay {
                         }
                     })),
             )
-            .child(p.note("Code").ml_2())
+            .child(p.note("Code").text_color(p.tab_text).ml_2())
             .child(
                 RadioGroup::horizontal("code")
                     .children(
@@ -423,7 +429,7 @@ impl AgentReplay {
                             ("code-light", SCHEMES[1]),
                             ("code-midnight", SCHEMES[2]),
                         ]
-                        .map(|(id, label)| Radio::new(id).label(label)),
+                        .map(option),
                     )
                     .selected_index(Some(self.appearance.code))
                     .on_change(cx.listener(|view, ix: &usize, _, cx| {

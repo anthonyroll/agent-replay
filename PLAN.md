@@ -6,7 +6,7 @@
 
 **15 décembre 2026. Étape suivante après intégration · [25. Explorer le contexte à un instant donné](docs/specs/25-contexte.spec.md) ([#18](https://github.com/anthonyroll/agent-replay/issues/18)).** Reprendre la position et l’horodatage du curseur de la [timeline](docs/usage.md#timeline-en-temps-actif). Distinguer les relevés d’occupation du cumul des tokens.
 
-**Point de départ.** La tâche 24 ([#17](https://github.com/anthonyroll/agent-replay/issues/17)) est implémentée localement sur `codex-feat/17-timeline` depuis `e7f1a96`, qui inclut les PR #14 à #16. Les modifications préexistantes du worktree initial restent séparées. Le tableau conserve l’ordre et les statuts des issues avant publication.
+**Point de départ.** La [PR #30](https://github.com/anthonyroll/agent-replay/pull/30) a intégré la timeline dans `main`. Le correctif des menus [#31](https://github.com/anthonyroll/agent-replay/issues/31) part de `b809aa2` sur `codex-feat/31-contraste-menus`. La prochaine tâche reste l’exploration du contexte.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,16 @@ La tâche 22 regroupe le fuseau système, le choix manuel et le retour à **Syst
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 15 décembre 2026 — Contraste des menus (#31)
+
+Les onglets principaux et secondaires partagent une couleur de libellé plus claire en thème sombre. Dans Apparence, le survol des choix laisse la coche visible et le bouton ouvert conserve son contour au clavier. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la navigation à la souris et au clavier à 820 × 480 dans les deux thèmes. Les [tests du thème](src/ui/theme.rs) contrôlent le contraste des couleurs appliquées.
+
+**Vérifications.** Sur `b9a37f2`, les 156 tests, dont 35 parcours GPUI, le formatage, la compilation, Clippy et les deux essais WSLg séparés ont réussi. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
+**Accueil.** Cinq paires du [protocole](docs/usage.md#vérification) sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, compilation exclue, quatre bibliothèques fictives. À froid, 657,1 · 424,4 · 412,1 · 408,9 · 394,6 ms (médiane 412,1 ms). À chaud, 403,9 · 385,0 · 400,9 · 396,1 · 394,3 ms (médiane 396,1 ms). Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs, les binaires recompilés de `b809aa2` et `b9a37f2` affichent respectivement la première trame en 26,9 et 29,3 ms, le zoom en 23,2 et 25,4 ms et le déplacement en 24,7 et 26,6 ms. Le pic mémoire du processus de test passe de 94 668 à 94 768 Kio. Un seul essai par version ne permet pas d’attribuer ces écarts au correctif.
 
 ### 15 décembre 2026 — Tâche 24, timeline en temps actif
 
