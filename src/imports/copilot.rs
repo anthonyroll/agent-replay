@@ -303,8 +303,6 @@ pub(super) fn change(data: &Value, tool: Option<String>) -> Option<Change> {
         return None;
     }
     Some(Change {
-        record: None,
-        context: Default::default(),
         paths: edits
             .into_iter()
             .flatten()
@@ -314,6 +312,7 @@ pub(super) fn change(data: &Value, tool: Option<String>) -> Option<Change> {
         label,
         partial: !diffs.is_empty() && diffs.len() < files.len(),
         diff: (!diffs.is_empty()).then(|| diffs.join("\n")),
+        ..Change::default()
     })
 }
 

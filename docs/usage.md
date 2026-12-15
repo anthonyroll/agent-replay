@@ -8,7 +8,7 @@ Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones 
 
 ## Index local
 
-Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Ils excluent les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
+Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils et des appels à rapprocher, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Sans identifiant d’appel, une empreinte permet de retrouver l’édition. L’index exclut les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
 
 Au lancement et avec **Actualiser**, AgentReplay recherche les sources du périmètre courant et vérifie leurs métadonnées. Il relit en entier chaque journal ajouté ou modifié et réutilise les données des journaux inchangés. Si une écriture s’arrête au milieu d’une ligne, la prochaine actualisation prend en compte la ligne terminée. Les sources disparues, illisibles ou exclues ne contribuent plus aux sessions.
 

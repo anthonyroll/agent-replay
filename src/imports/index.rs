@@ -45,21 +45,28 @@ pub(super) struct Source {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-struct Stamp {
-    device: u64,
-    inode: u64,
-    size: u64,
-    modified: (i64, i64),
-    changed: (i64, i64),
+enum Stamp {
+    Missing,
+    File {
+        device: u64,
+        inode: u64,
+        size: u64,
+        modified: (i64, i64),
+        changed: (i64, i64),
+    },
 }
 
 impl Stamp {
     fn read(path: &Path) -> Option<Self> {
-        Self::from_metadata(&path.symlink_metadata().ok()?)
+        match path.symlink_metadata() {
+            Ok(metadata) => Self::from_metadata(&metadata),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Some(Self::Missing),
+            Err(_) => None,
+        }
     }
 
     fn from_metadata(m: &fs::Metadata) -> Option<Self> {
-        m.is_file().then(|| Self {
+        m.is_file().then(|| Self::File {
             device: m.dev(),
             inode: m.ino(),
             size: m.len(),
@@ -80,8 +87,14 @@ impl Source {
         self.stamp.is_some() && self.stamp == Stamp::read(&self.path)
     }
 
+    // L'absence est vérifiable à chaque découverte, contrairement à un échec
+    // de lecture passager sur un fichier dont les métadonnées n'ont pas changé.
+    pub(super) fn confirmed_missing(&self, error: &io::Error) -> bool {
+        self.stamp == Some(Stamp::Missing) && error.kind() == io::ErrorKind::NotFound
+    }
+
     pub(super) fn open_unchanged(&self) -> Option<fs::File> {
-        if !self.unchanged() {
+        if !matches!(self.stamp, Some(Stamp::File { .. })) || !self.unchanged() {
             return None;
         }
         let file = fs::File::open(&self.path).ok()?;

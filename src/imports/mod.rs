@@ -66,8 +66,9 @@ pub struct Inventory {
     pub invoked: BTreeSet<String>,
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Change {
+    identity: Option<edition::Identity>,
     record: Option<edition::Record>,
     pub(crate) context: timeline::EditContext,
     #[serde(skip)]
@@ -114,7 +115,7 @@ impl Session {
         stamp: Option<&str>,
     ) {
         change.context = self.stats.edit_context(id, tool, stamp);
-        change.context.call_id = id.map(str::to_owned);
+        change.identity = Some(change.identify(id, stamp));
         self.changes.push(change);
     }
 

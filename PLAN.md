@@ -72,6 +72,8 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 **Vérifications.** Les tests ont reproduit une relecture du journal indépendant, y compris en présence d’une source illisible, et la perte de sélection après insertion d’une édition du même fichier. Les comparaisons couvrent aussi la reconstruction, la ligne en deux écritures, les copies, les sous-agents, les rotations et le périmètre explicite. Les 110 tests, dont cinq parcours GPUI, le formatage, la compilation, Clippy et les liens passent. Les deux essais WSLg ont réussi malgré les avertissements Mesa/EGL. Le démarrage a lu 5 654 octets, l’actualisation sans changement zéro et l’ouverture du diff Codex 299.
 
+**Revue de la tâche 12.** Les deux relectures de la conformité au projet et à la fiche n’ont relevé aucun écart sur `fad54cb`. L’agent principal a prolongé les essais. L’absence confirmée d’un export est vérifiée à chaque découverte, ce qui évite de relire les autres exports tant qu’il manque. Dès son retour, le groupe est recalculé. Un sixième parcours GPUI distingue deux éditions du même fichier sans identifiant d’appel grâce à une empreinte, sans conserver le diff. Après correction, les 111 tests et les deux essais WSLg passent. Aucun fichier ne reste délégué.
+
 ### 15 décembre 2026 — Vérification sans captures
 
 **Objectif.** Sur les journaux fictifs, vérifier par clics et au clavier les parcours de la revue GPUI Kit aux deux tailles de fenêtre. Les tests doivent échouer si l’action attendue ne se produit pas et donner un résultat texte court, sans produire ni charger d’image.

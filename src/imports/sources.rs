@@ -194,7 +194,7 @@ impl Contribution {
                 part.sessions.push(session);
             }
             Ok(None) => {}
-            Err(_) => part.failed = true,
+            Err(error) => part.failed = !first.confirmed_missing(&error),
         }
         part
     }
@@ -203,15 +203,12 @@ impl Contribution {
         let mut traces = otel::Reader::default();
         let mut read_export = false;
         for file in &self.files {
-            if import_while(&file.path, 0, &mut self.warnings, |span, _| {
+            match import_while(&file.path, 0, &mut self.warnings, |span, _| {
                 traces.push(span);
                 true
-            })
-            .is_ok()
-            {
-                read_export = true;
-            } else {
-                self.failed = true;
+            }) {
+                Ok(()) => read_export = true,
+                Err(error) => self.failed |= !file.confirmed_missing(&error),
             }
         }
         let incomplete = traces.has_unassigned_spans();

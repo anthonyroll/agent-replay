@@ -192,15 +192,24 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
     .unwrap();
 }
 
+const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
+
 #[gpui_kit::test]
 async fn refresh_follows_the_edit_and_drops_removed_comparisons(cx: &mut TestAppContext) {
+    check_refresh(cx, CLI).await;
+}
+
+#[gpui_kit::test]
+async fn refresh_distinguishes_edits_of_the_same_file_without_call_ids(cx: &mut TestAppContext) {
+    check_refresh(cx, &CLI.replace(r#""call_id":"p1","#, "")).await;
+}
+
+async fn check_refresh(cx: &mut TestAppContext, original: &str) {
     use std::fs;
 
     let dir = crate::imports::Fixtures::new();
     let journal = dir.0.join("rollout-cli.jsonl");
     let other = dir.0.join("rollout-catalogue.jsonl");
-    let original =
-        include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
     fs::write(&journal, original).unwrap();
     let mut sources =
         Sources::parse(["--codex".into(), dir.0.to_str().unwrap().into()].into_iter()).unwrap();
@@ -221,7 +230,7 @@ async fn refresh_follows_the_edit_and_drops_removed_comparisons(cx: &mut TestApp
     .unwrap();
     cx.run_until_parked();
 
-    // Même nom de fichier et même taille de ligne, mais un autre appel avant p1.
+    // Même nom de fichier et même taille de ligne, mais une autre édition en tête.
     let edit = original.lines().last().unwrap();
     let earlier = edit.replace("p1", "p0").replace("stock > 0", "stock > 2");
     fs::write(

@@ -475,6 +475,10 @@ fn refresh_reconciles_rotated_exports_and_removes_uncertain_attributions() {
     let missing = refresh(&reduced, tool);
     assert!(missing.sessions.is_empty());
     assert_eq!(missing.warnings.len(), 4);
+    assert_eq!(refresh(&reduced, 0).warnings, missing.warnings);
+    fs::copy("tests/fixtures/copilot/otel.jsonl", &roots).unwrap();
+    assert!(relecture(&refresh(&reduced, tool + root_size)));
+    assert!(relecture(&refresh(&reduced, 0)));
     let limited = refresh(&[], 0);
     assert!(limited.sessions.is_empty());
     assert_eq!(limited.warnings.len(), 2);

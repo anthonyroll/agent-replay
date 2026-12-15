@@ -59,13 +59,12 @@ impl Files {
             return None;
         }
         Some(Change {
-            record: None,
-            context: Default::default(),
             label: self.names.join(", "),
             paths: self.paths,
             partial: !self.patches.is_empty()
                 && (self.missing || self.names.len() != self.patches.len()),
             diff: (!self.patches.is_empty()).then(|| self.patches.join("\n")),
+            ..Change::default()
         })
     }
 }

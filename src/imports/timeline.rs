@@ -7,7 +7,6 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct EditContext {
-    pub(super) call_id: Option<String>,
     pub at_call: bool,
     pub position: usize,
     pub timestamp: Option<String>,
@@ -143,7 +142,6 @@ impl Statistics {
     fn snapshot(&self, tool: Option<&str>, stamp: Option<&str>, at_call: bool) -> EditContext {
         let active = self.timeline.current.as_ref();
         EditContext {
-            call_id: None,
             at_call,
             position: self.records,
             timestamp: stamp.and_then(time::iso_utc),

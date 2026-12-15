@@ -89,12 +89,11 @@ mod tests {
 
     fn change(paths: &[&str], diff: Option<&str>, partial: bool) -> Change {
         Change {
-            record: None,
-            context: Default::default(),
             label: String::new(),
             paths: paths.iter().map(|path| (*path).to_owned()).collect(),
             diff: diff.map(str::to_owned),
             partial,
+            ..Change::default()
         }
     }
 

@@ -172,6 +172,12 @@ impl Browser {
         let restore = |from: Option<&Session>, to: Option<&Session>, index: usize| {
             let previous = from?.changes.get(index)?;
             let next = &to?.changes;
+            if next
+                .get(index)
+                .is_some_and(|change| change.same_edit(previous))
+            {
+                return Some(index);
+            }
             next.iter().position(|change| change.same_edit(previous))
         };
         let previous = old_agent.or(old);

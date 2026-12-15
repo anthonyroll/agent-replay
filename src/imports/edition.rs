@@ -6,7 +6,10 @@ use super::{
     sources::LIMIT,
 };
 use serde_json::Value;
-use std::os::unix::fs::FileExt;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    os::unix::fs::FileExt,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(super) struct Record {
@@ -15,13 +18,26 @@ pub(super) struct Record {
     pub len: usize,
 }
 
+#[derive(Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Identity {
+    Call(String),
+    Anonymous(u64),
+}
+
 impl Change {
-    pub(crate) fn same_edit(&self, other: &Self) -> bool {
-        match (&self.context.call_id, &other.context.call_id) {
-            (Some(a), Some(b)) => a == b,
-            (None, None) => self.label == other.label && self.context == other.context,
-            _ => false,
+    pub(super) fn identify(&self, id: Option<&str>, stamp: Option<&str>) -> Identity {
+        if let Some(id) = id {
+            return Identity::Call(id.to_owned());
         }
+        // Sans identifiant, distinguer deux éditions du même fichier même si
+        // leur position change. Seule l'empreinte sert à retrouver la sélection.
+        let mut hash = DefaultHasher::new();
+        (stamp, &self.paths, &self.label, &self.diff, self.partial).hash(&mut hash);
+        Identity::Anonymous(hash.finish())
+    }
+
+    pub(crate) fn same_edit(&self, other: &Self) -> bool {
+        self.identity.is_some() && self.identity == other.identity
     }
 
     pub(super) fn at(mut self, record: Record) -> Self {
