@@ -1,0 +1,6 @@
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"first","proof":{"kind":"check","id":"imports","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"second","proof":{"kind":"check","id":"imports","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"check","id":"imports","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_agent","thread":"demo-calcul","edit":"edit-taxe","snapshot":"taxe","proof":{"kind":"check","id":"imports","status":"passed"},"parent":"demo-panier"}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_agent","thread":"demo-tests","edit":"edit-tests","snapshot":"tests","proof":{"kind":"check","id":"imports","status":"passed"},"parent":"demo-panier"}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"codex_agent","thread":"demo-calcul","edit":"edit-2","snapshot":"taxe","proof":{"kind":"check","id":"imports","status":"passed"},"parent":"demo-panier"}

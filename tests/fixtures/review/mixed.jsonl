@@ -1,0 +1,13 @@
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"lint","status":"failed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"lint","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"types","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"sous-agent","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"autre fil","status":"passed"},"parent":"exemple-facturation"}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"autre parent","status":"passed"},"parent":"autre"}
+{"line":4,"rule":"Garder le code élégant.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"autre règle","status":"passed"}}
+{"line":3,"rule":"Autre règle.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"texte modifié","status":"passed"}}
+{"exit_code":0}
+incomplet
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"transmission","context":10}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"annotation","compliance":"compliant","justification":" "}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"transmission","context":10}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"annotation","compliance":"compliant","justification":"Le calcul reste dans le domaine."}}

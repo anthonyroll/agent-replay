@@ -1,0 +1,4 @@
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"check","id":"frontières","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"check","id":"frontières","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"unitaires","status":"failed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c3","snapshot":"v2","proof":{"kind":"check","id":"lint","status":"skipped"}}

@@ -193,10 +193,10 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
     .hover(|s| s.bg(p.hover))
     .active(|s| s.bg(p.selected))
     .focus_visible(|s| s.border_color(p.focus))
-    .on_click(cx.listener(move |v, _, window, cx| {
+    .on_click(cx.listener(move |v, event, window, cx| {
         v.page = Page::Harness(harness);
         v.settings = false;
-        v.browser(harness).open_latest();
+        let opened = v.browser(harness).open_latest();
         if v.browser(harness)
             .library
             .as_ref()
@@ -207,6 +207,9 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
             window.focus(&v.workspace, cx);
         }
         v.selection_changed(cx);
+        if opened && matches!(event, gpui_kit::ClickEvent::Mouse(_)) {
+            v.review.detect(&v.sources, cx);
+        }
     }));
     div()
         .border_t_1()

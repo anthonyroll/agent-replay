@@ -99,6 +99,51 @@ Depuis la racine du dépôt, ouvre les [sessions fictives](../tests/fixtures/sta
 agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statistics --codex tests/fixtures/codex/exec.jsonl
 ```
 
+## Règles et contrôles
+
+Clique sur une session Codex ou Copilot CLI à l’accueil ou dans la liste. AgentReplay lit au plus **un fichier de consignes** dans le dossier où la session a démarré. Il privilégie `AGENTS.md`. Pour Copilot CLI, il essaie `CLAUDE.md` si `AGENTS.md` est absent. Le démarrage, l’actualisation, le survol et la navigation au clavier ne déclenchent aucune lecture automatique des consignes. Pour Claude Code et Antigravity, choisis le fichier manuellement.
+
+Dans **Modifications → Règles**, **Détectée localement** indique que la règle figure dans le fichier actuel. Seule une preuve associée au contexte de l’édition peut établir sa transmission. Les autres chemins sont proposés sans lecture de leur contenu. Choisis une source à la souris ou avec Tab puis Entrée, ou clique sur **Ignorer**. Changer de fil écarte la revue précédente.
+
+- **Projet** — Depuis le dossier de lancement jusqu’à la racine Git la plus proche, Codex propose `AGENTS.md`. Copilot propose aussi `CLAUDE.md` et `.claude/CLAUDE.md`. Sans racine Git identifiable, la recherche se limite au dossier de lancement.
+- **Globale** — Codex propose le fichier `AGENTS.md` de son profil.
+
+Le dossier de lancement doit appartenir au répertoire personnel du profil qui contient le journal. Avec des sources explicites, la recherche reste dans le dossier fourni, sauf si tu as indiqué un profil `.codex` ou un dossier `.copilot/session-state`, qui identifient le répertoire personnel. Un journal isolé ne suffit pas à autoriser la recherche. Les liens symboliques, les chemins avec remontée et les références dans les consignes sont ignorés.
+
+Pour ouvrir un fichier manuellement, indique son chemin (`AGENTS.md` ou `CLAUDE.md`), puis clique sur **Ouvrir**. Tu peux ajouter un rapport JSONL à cette étape ou laisser le champ de consignes vide pour l’associer à la source active. Le rapport reste facultatif. Pendant la revue du fil, un rapport contenant des preuves reste lié au premier document choisi, même si deux documents contiennent la même règle à la même ligne. Les fichiers doivent être locaux, en UTF-8 et d’au plus 1 Mio chacun. La revue reste en mémoire, ne lance aucune commande et ne copie rien dans l’index.
+
+**Règle précédente** et **Règle suivante** parcourent les lignes non vides hors titres Markdown. La revue affiche le chemin, le numéro de ligne et le texte sans la puce initiale (`- `, `* ` ou `+ `). **Précédente** et **Suivante** changent d’édition en gardant la règle. **Voir le diff** revient au code.
+
+Pour essayer, lance `agent-replay --copilot tests/fixtures/copilot` depuis la racine du dépôt. Ouvre [AGENTS.md](../tests/fixtures/review/AGENTS.md) avec [report.jsonl](../tests/fixtures/review/report.jsonl). Sur la deuxième édition, le lint a été sauté et les tests unitaires ont échoué. Le succès de la première édition apparaît dans l’historique. Reviens à la première pour vérifier qu’aucun résultat futur n’y figure.
+
+### Décrire un contrôle
+
+Clique sur **Proposer…**. Choisis **Test** pour un comportement, **Lint** pour une convention, **Analyse statique** pour une dépendance interdite ou **CI** pour une étape du pipeline. Indique l’identifiant du contrôle, l’outil du projet, le critère observable, un exemple conforme et une violation. **Ajouter** conserve la proposition pour cette règle jusqu’à l’ouverture de nouveaux fichiers ou à la fermeture de la fenêtre. Si un résultat existe déjà dans le rapport ouvert, reprends son identifiant.
+
+Le rapport contient un objet JSON par ligne. Reprends le numéro de ligne dans `line` et le texte exact affiché dans `rule`. Une [proposition](../tests/fixtures/review/proposal.jsonl) précise le critère observable, un exemple conforme, une violation et l’outil du projet. Choisis `test`, `lint`, `static_analysis` ou `ci` pour `method`. Utilise le même `id` pour le résultat. Tu peux proposer plusieurs contrôles.
+
+```json
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","proposal":{"id":"architecture-ci","method":"ci","tool":"Vérification des imports","criterion":"Aucun module du domaine ne dépend de l’infrastructure.","example":"Importer OrderRepository.","violation":"Importer SQLite."}}
+```
+
+Sans proposition fournie, AgentReplay suggère une analyse statique pour l’interdiction de dépendre de l’infrastructure illustrée dans la démo. Les autres consignes restent à apprécier. Un contrôle proposé sans observation est **Absent**. Seul un résultat explicite peut indiquer **Sauté**.
+
+### Rattacher les preuves
+
+Pour chaque preuve, recopie la source (`copilot`, `codex_desktop`, `codex_cli`, `codex_agent`, `codex`, `claude` ou `antigravity`), le fil (`thread`), le parent indiqué le cas échéant (`parent`) et l’identifiant d’édition (`edit`). Donne dans `snapshot` l’identifiant de l’état vérifié, par exemple une révision du projet. Le rapport atteste cette correspondance. AgentReplay ne consulte pas le dépôt.
+
+```jsonl
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"check","id":"architecture-ci","status":"passed"}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"transmission","context":10}}
+{"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"annotation","compliance":"compliant","justification":"Le calcul reste dans le domaine."}}
+```
+
+- **Contrôle** — `passed`, `failed` ou `skipped`. Un succès de l’outil d’édition ne vaut pas résultat. Les doublons comptent une fois et les états contradictoires sont signalés.
+- **Transmission** — `context` doit correspondre au numéro de l’événement d’appel qui a produit l’édition. Si seule la confirmation est connue, la transmission reste inconnue.
+- **Conformité** — `compliant` ou `violation` avec une justification portant sur le diff. Sans annotation justifiée, la conformité reste non évaluée.
+
+Un identifiant d’édition manquant ou une association ambiguë entre édition et snapshot empêche l’attribution. L’historique suit l’ordre des éditions du même fil pour la même règle. Les lignes invalides sont signalées, les autres restent utilisables. Si le nouveau rapport est illisible, la revue précédente reste affichée avec ses chemins.
+
 ## Démos et apparence
 
 Dans **Démos**, passe de PY-1 à PY-2. Le premier contrôle a réussi, mais le second changement importe directement SQLite. Le succès précédent reste dans l’historique et aucun contrôle ne valide cette nouvelle version. Dans la démo TypeScript, le contrôle est sauté sur TS-1 et échoue sur TS-2. Les verdicts sont simulés. L’application n’exécute pas le code des exemples.

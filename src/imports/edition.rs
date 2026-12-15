@@ -25,6 +25,13 @@ pub(super) enum Identity {
 }
 
 impl Change {
+    pub(crate) fn call_id(&self) -> Option<&str> {
+        match self.identity.as_ref()? {
+            Identity::Call(id) => Some(id),
+            Identity::Anonymous(_) => None,
+        }
+    }
+
     pub(super) fn identify(&self, id: Option<&str>, stamp: Option<&str>) -> Identity {
         if let Some(id) = id {
             return Identity::Call(id.to_owned());
@@ -49,6 +56,7 @@ impl Change {
 impl Session {
     // L'ordre de découverte peut changer sans que l'édition ait changé.
     pub(super) fn locate_in(&mut self, file: usize) {
+        self.journal = self.native.then_some(file);
         for change in &mut self.changes {
             if let Some(record) = &mut change.record {
                 record.file = file;

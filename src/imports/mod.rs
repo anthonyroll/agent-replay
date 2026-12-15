@@ -8,6 +8,7 @@ mod diff_stats;
 mod edition;
 mod index;
 mod installations;
+mod instructions;
 mod otel;
 #[cfg(test)]
 mod restart;
@@ -22,6 +23,8 @@ mod windows;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use edition::DiffRequest;
+pub(crate) use instructions::{InstructionFile, InstructionRequest};
+pub(crate) use sources::local_path;
 pub use sources::{Sources, USAGE};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,6 +96,8 @@ pub struct Change {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
+    #[serde(skip)]
+    journal: Option<usize>,
     pub(crate) stats: stats::Statistics,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transcript_hash: Option<u64>,
@@ -225,6 +230,7 @@ impl Session {
         // Une session peut être copiée entre les profils Windows et Ubuntu.
         // Garder un seul journal de modifications, sans compter les spans comme des éditions.
         if take_changes {
+            self.journal = other.journal;
             self.changes = other.changes;
         }
         self.stats.files = files;

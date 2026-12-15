@@ -60,21 +60,55 @@ impl Sources {
         }
     }
 
-    fn discover(&mut self) {
+    fn copilot_profiles() -> impl Iterator<Item = PathBuf> {
         let home = env::var_os("COPILOT_HOME")
             .filter(|value| !value.is_empty())
             .map(|value| local_path(&value.to_string_lossy()))
             .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".copilot")));
-        if let Some(home) = home {
-            self.journals.push(home.join("session-state"));
-        }
         // Sous WSL, ne jamais parcourir les profils des autres utilisateurs de Windows.
-        if let Ok(cwd) = env::current_dir()
-            && let Some(profile) = windows_profile(&cwd)
-        {
-            self.journals.push(profile.join(".copilot/session-state"));
-        }
+        let windows = env::current_dir()
+            .ok()
+            .and_then(|cwd| windows_profile(&cwd).map(|p| p.join(".copilot")));
+        [home, windows].into_iter().flatten()
+    }
+
+    fn discover(&mut self) {
+        self.journals
+            .extend(Self::copilot_profiles().map(|p| p.join("session-state")));
         self.journals.retain(|p| p.is_dir());
+    }
+
+    // L'autorisation vient des dossiers choisis au lancement ou du profil
+    // qui contient réellement le journal. Le journal ne peut pas la définir.
+    pub(super) fn instruction_roots(&self, journal: &Source) -> Option<(PathBuf, Option<PathBuf>)> {
+        let codex = match journal.kind {
+            Kind::Codex => true,
+            Kind::Copilot => false,
+            Kind::Claude | Kind::Antigravity | Kind::Export => return None,
+        };
+        if self.initial().is_some() {
+            let inputs = if codex { &self.codex } else { &self.journals };
+            let dir = inputs
+                .iter()
+                .filter_map(|p| std::path::absolute(p).ok())
+                .find(|p| journal.path.starts_with(p) && p.is_dir())?;
+            if codex && dir.ends_with(".codex") {
+                return Some((dir.parent()?.to_owned(), Some(dir)));
+            }
+            if !codex && dir.ends_with(".copilot/session-state") {
+                return Some((dir.parent()?.parent()?.to_owned(), None));
+            }
+            return Some((dir, None));
+        }
+        let profile = if codex {
+            codex::profiles().find(|p| journal.path.starts_with(p))?
+        } else {
+            Self::copilot_profiles().find(|p| journal.path.starts_with(p))?
+        };
+        let home = windows_profile(&profile)
+            .map(Path::to_owned)
+            .or_else(|| env::var_os("HOME").map(PathBuf::from))?;
+        Some((home, codex.then_some(profile)))
     }
 
     pub fn open(self, harness: Harness) -> Library {
@@ -294,7 +328,7 @@ pub(super) fn windows_profile(cwd: &Path) -> Option<&Path> {
     cwd.ancestors().find(|p| p.parent() == Some(users))
 }
 
-pub(super) fn local_path(value: &str) -> PathBuf {
+pub(crate) fn local_path(value: &str) -> PathBuf {
     let bytes = value.as_bytes();
     if bytes.len() > 2
         && bytes[0].is_ascii_alphabetic()
@@ -365,7 +399,7 @@ fn read_file(
 
 pub(super) const LIMIT: u64 = 8 * 1024 * 1024;
 
-fn read_lines(
+pub(super) fn read_lines(
     mut reader: impl BufRead,
     file: usize,
     mut push: impl FnMut(&Value, Record) -> bool,
