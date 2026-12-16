@@ -406,12 +406,20 @@ impl Browser {
                         .child(self.thread_header(root, cx, p)),
                 );
             }
+            let model = match session.models.len() {
+                0 => "Modèle non renseigné".into(),
+                1 => format!("Modèle · {}", models(session)),
+                _ => format!("Modèles · {}", models(session)),
+            };
             detail = detail.child(
-                row()
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
                     .flex_shrink_0()
                     .h(rems(3.75))
                     .px_4()
-                    .gap_4()
+                    .gap_1()
                     .child(
                         p.tabs(
                             "section",
@@ -439,17 +447,21 @@ impl Browser {
                                 }
                             },
                         )
-                        .flex_1()
+                        .w_full()
                         .min_w_0(),
                     )
-                    .when(!compact, |bar| {
-                        bar.child(
-                            p.note(short_id(session))
-                                .max_w(rems(8.))
-                                .text_right()
-                                .truncate(),
-                        )
-                    }),
+                    .child(
+                        row()
+                            .gap_4()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(p.status("session-model", model)),
+                            )
+                            .child(p.note(short_id(session)).max_w(rems(8.)).truncate()),
+                    ),
             );
             let key = format!("{}:{}", list::identity(self.harness, session), self.section);
             detail = match self.section {
@@ -670,6 +682,19 @@ fn agent_label(agent: &Session) -> String {
         .agent_name
         .clone()
         .unwrap_or_else(|| format!("Agent {}", agent.id.rsplit('-').next().unwrap_or_default()))
+}
+
+fn models(session: &Session) -> String {
+    match session.models.len() {
+        0 => "—".into(),
+        1 => session.models.first().unwrap().clone(),
+        _ => session
+            .models
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
 }
 
 fn context(session: &Session, p: Palette) -> Div {

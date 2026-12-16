@@ -3,8 +3,8 @@ pub(super) use overview::impact;
 mod protocol;
 
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, heading, row, short_id,
-    time,
+    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, heading, models, row,
+    short_id, time,
 };
 use crate::imports::{Library, Origin, stats::Metric};
 use gpui_kit::{
@@ -450,19 +450,6 @@ impl<'a> Column<'a> {
     }
 }
 
-fn models(session: &Session) -> String {
-    if session.models.is_empty() {
-        "—".into()
-    } else {
-        session
-            .models
-            .iter()
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(", ")
-    }
-}
-
 fn table(columns: &[Column<'_>], offset: usize, p: Palette) -> Div {
     let reference = columns[0];
     let measures = columns
@@ -546,7 +533,7 @@ fn amount(n: u64, duration: bool) -> String {
     format!("{seconds},{millis:03} s")
 }
 
-fn format_metric(metric: Metric, duration: bool) -> String {
+pub(super) fn format_metric(metric: Metric, duration: bool) -> String {
     let Some(value) = metric.value else {
         return "—".into();
     };

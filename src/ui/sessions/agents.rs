@@ -1,5 +1,5 @@
 use super::{
-    AgentReplay, Browser, Palette, Session, Threads, agent_label, row, statistics,
+    AgentReplay, Browser, Palette, Session, Threads, agent_label, edits, models, row, statistics,
     timeline::{Timeline, duration},
 };
 use crate::imports::{Origin, activity::date, stats::Metric};
@@ -7,7 +7,23 @@ use gpui_kit::{
     Bounds, Context, Div, Role, ScrollStrategy, TestSupportExt, canvas, div, fill, point,
     prelude::*, px, rems, size,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+
+fn changed_files(thread: &Session) -> String {
+    let files = thread
+        .changes
+        .iter()
+        .map(|change| change.label.as_str())
+        .collect::<BTreeSet<_>>();
+    if files.is_empty() {
+        return "Aucun fichier".into();
+    }
+    let mut names = files.iter().copied().take(4).collect::<Vec<_>>().join(", ");
+    if files.len() > 4 {
+        names.push_str(", …");
+    }
+    names
+}
 
 pub(super) fn orphan_scope(root: &Session) -> Option<String> {
     if root.origin != Origin::Agent {
@@ -344,7 +360,7 @@ impl Browser {
         let folded = node.folded;
         div()
             .px_4()
-            .py_2()
+            .py_1()
             .flex_shrink_0()
             .border_t_1()
             .border_color(p.line)
@@ -392,6 +408,15 @@ impl Browser {
         } else {
             format!("Ouvrir le fil principal · {}", thread.id)
         };
+        let model = if thread.models.is_empty() {
+            "Modèle non renseigné".into()
+        } else {
+            models(thread)
+        };
+        let files = changed_files(thread);
+        let edits = edits(thread.changes.len());
+        let tokens = statistics::format_metric(thread.stats.consumed_tokens(), false);
+        let action = format!("{action} · {model} · {files} · {tokens} tokens · {edits}");
         let lane = self
             .timeline
             .trace()
@@ -466,30 +491,56 @@ impl Browser {
                 .size_full(),
             );
         let content = row()
-            .h(rems(2.75))
+            .h(rems(3.75))
             .px_2()
             .gap_3()
             .child(
                 div()
                     .w(rems(13.))
                     .flex_shrink_0()
+                    .pl(rems(node.depth.min(6) as f32 * 0.75))
                     .child(
                         div()
-                            .pl(rems(node.depth.min(6) as f32 * 0.75))
                             .truncate()
-                            .child(title),
+                            .child(title)
+                            .id(format!("agent-name-{ix}"))
+                            .test_support(),
+                    )
+                    .child(
+                        p.note(model)
+                            .truncate()
+                            .id(format!("agent-model-{ix}"))
+                            .test_support(),
                     )
                     .child(p.note(interval).truncate()),
             )
-            .child(track)
             .child(
-                p.note(format!(
-                    "{active}{}",
-                    if partial.is_empty() { "" } else { " *" }
-                ))
-                .w(rems(7.))
-                .text_right()
-                .truncate(),
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        row().gap_2().child(track).child(
+                            p.note(format!(
+                                "{active}{}",
+                                if partial.is_empty() { "" } else { " *" }
+                            ))
+                            .w(rems(7.))
+                            .text_right()
+                            .truncate(),
+                        ),
+                    )
+                    .child(p.note(files).truncate())
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(
+                                p.note(format!("{tokens} tokens"))
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate(),
+                            )
+                            .child(p.note(edits).flex_shrink_0()),
+                    ),
             );
         Some((thread, action, content))
     }
