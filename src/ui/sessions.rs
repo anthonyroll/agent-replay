@@ -17,9 +17,10 @@ use gpui_kit::{
 
 use super::{
     AgentReplay, diff, heading,
-    home::{date_time, edits, short_id},
+    home::{edits, short_id},
     row,
     theme::{CODE, Palette},
+    time,
 };
 use crate::imports::{DiffRequest, Harness, Inventory, Library, Session, Sources};
 
@@ -338,7 +339,13 @@ impl Browser {
             .when(!sessions.is_empty(), |s| {
                 s.child(Threads::Sessions.render(view, sessions.len(), cx))
             })
-            .child(p.note("Heures en UTC").px_4().py_2p5().flex_shrink_0());
+            .child(
+                p.note(time::label(&view.time_zone).to_owned())
+                    .px_4()
+                    .py_2p5()
+                    .truncate()
+                    .flex_shrink_0(),
+            );
         let mut detail = div().flex_1().min_w_0().min_h_0().flex().flex_col();
         if let Some(warning) = library.warnings.first() {
             let count = library.warnings.len();
@@ -552,8 +559,12 @@ impl Browser {
         if let Some(turn) = ctx.turn {
             details.push(format!("Tour {turn}"));
         }
-        if let Some(time) = ctx.timestamp.as_deref().and_then(|time| time.get(11..19)) {
-            details.push(format!("{time} UTC"));
+        if let Some(at) = ctx
+            .timestamp
+            .as_deref()
+            .and_then(|stamp| time::local(stamp, &view.time_zone))
+        {
+            details.push(at.strftime("%T").to_string());
         }
         details.extend(ctx.model.iter().chain(&ctx.tool).cloned());
         let mut observations = Vec::new();

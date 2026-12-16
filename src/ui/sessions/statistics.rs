@@ -3,8 +3,8 @@ pub(super) use overview::impact;
 mod protocol;
 
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, date_time, heading, row,
-    short_id,
+    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, heading, row, short_id,
+    time,
 };
 use crate::imports::{Library, Origin, stats::Metric};
 use gpui_kit::{
@@ -315,7 +315,7 @@ impl Comparison {
                 content = content
                     .child(heading(format!("Compactages · {}", short_id(col.session))).mt_5())
                     .child(p.note(col.origin()).mt_1())
-                    .child(compactions(col, p, false));
+                    .child(compactions(col, &view.time_zone, p, false));
             }
         }
         content
@@ -421,10 +421,11 @@ impl<'a> Column<'a> {
     pub(super) fn presentation(
         self,
         comparison: &Comparison,
+        zone: &jiff::tz::TimeZone,
         p: Palette,
     ) -> (Harness, &'a Session, String, Div, bool) {
         let selected = comparison.selected.iter().any(|key| self.matches(key));
-        let (date, time) = date_time(self.session);
+        let (date, time) = time::activity(self.session.activity_at(), zone);
         let name = format!("{} · {}", self.origin(), self.session.id);
         let detail = format!(
             "{date} {time} · {} · {}",
@@ -574,7 +575,7 @@ fn difference(base: Metric, other: Metric, duration: bool) -> Option<String> {
     Some(text)
 }
 
-fn compactions(col: Column<'_>, p: Palette, periods: bool) -> Div {
+fn compactions(col: Column<'_>, zone: &jiff::tz::TimeZone, p: Palette, periods: bool) -> Div {
     div().children(
         col.session
             .stats
@@ -585,7 +586,8 @@ fn compactions(col: Column<'_>, p: Palette, periods: bool) -> Div {
                 let time = event
                     .timestamp
                     .as_deref()
-                    .and_then(|s| Some(format!(" · {} {} UTC", s.get(..10)?, s.get(11..19)?)))
+                    .and_then(|stamp| time::local(stamp, zone))
+                    .map(|at| format!(" · {}", at.strftime("%F %T")))
                     .unwrap_or_default();
                 div()
                     .mt_2p5()

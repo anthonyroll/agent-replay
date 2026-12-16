@@ -6,7 +6,7 @@
 
 **16 décembre 2026. Étape suivante après intégration · [26. Suivre les sous-agents en parallèle](docs/specs/26-sous-agents.spec.md) ([#19](https://github.com/anthonyroll/agent-replay/issues/19)).** Conserver la sélection du fil et de l’instant en passant de l’arbre aux pistes. Distinguer les mesures du fil des cumuls.
 
-**Point de départ.** La branche `codex-feat/18-contexte` part de `f3d6434` et ajoute la [répartition du contexte](docs/usage.md#répartition-du-contexte) à la timeline pour [#18](https://github.com/anthonyroll/agent-replay/issues/18). Les historiques sont calculés à l’ouverture du fil, hors index. La fiche 29 prolongera la revue des règles existante.
+**Point de départ.** La branche `codex-feat/18-contexte` intègre `main` à `30162d7` et ajoute la [répartition du contexte](docs/usage.md#répartition-du-contexte) à la timeline pour [#18](https://github.com/anthonyroll/agent-replay/issues/18). Les historiques sont calculés à l’ouverture du fil, hors index. La fiche 29 prolongera la revue des règles existante.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -55,7 +55,7 @@ Les tâches 1 à 9 incluent le protocole de démarrage, les mesures par fil, la 
 
 La V0 Rust et GPUI sous WSLg comprend deux démos et quatre snapshots fictifs, les imports Copilot CLI et OpenTelemetry, Codex Desktop et CLI, la navigation dans les sous-agents et le lecteur de diffs. La migration GPUI Kit 1.0.0, les thèmes indépendants, Inter et JetBrains Mono sont conservés.
 
-La tâche 22 regroupe le fuseau système, le choix manuel et le retour à **Système**. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
+Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le retour à **Système** restent prévus dans la tâche 22. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
 
 ### Tâche 10
 
@@ -119,6 +119,22 @@ Les onglets principaux et secondaires partagent une couleur de libellé plus cla
 
 **Suivi.** Le [sommaire](docs/specs/README.md) réunit les 19 tâches ouvertes. Les issues [#17](https://github.com/anthonyroll/agent-replay/issues/17) à [#29](https://github.com/anthonyroll/agent-replay/issues/29) couvrent les onze nouvelles fiches et les tâches 18 et 19, auparavant suivies localement. Six issues existantes ont été actualisées. Les 151 critères correspondent aux fiches après relecture sur GitHub. Les essais décrits restent à implémenter avec chaque tâche. Les entrées antérieures du journal décrivent l’état à leur date.
 
+### 15 décembre 2026 — Tâche 22, fenêtre et harness
+
+L’agent principal a complété la fiche et vérifié les douze critères de l’[issue #11](https://github.com/anthonyroll/agent-replay/issues/11). Mémoriser séparément le mode de fenêtre et l’affichage simplifié. Dans **Paramètres**, garder le nom de chaque harness visible quel que soit son état de détection. L’implémentation et les essais de redémarrage restent à faire.
+
+### 15 décembre 2026 — Tâche 20, barre de navigation
+
+L’agent principal a précisé la fiche 20 et vérifié les neuf critères de l’[issue #9](https://github.com/anthonyroll/agent-replay/issues/9). L’affichage des quatre onglets dépend de la détection de l’installation, même sans session. L’implémentation et les tests GPUI restent à faire.
+
+### 15 décembre 2026 — Fuseau horaire
+
+**Objectif et décisions.** Après l’inventaire en lecture seule, l’agent principal a centralisé la conversion à l’affichage dans [le module horaire](src/ui/time.rs). Le fuseau détecté au lancement s’applique à chaque instant, y compris lors des changements d’heure. Le tri, les durées et l’index conservent les instants UTC. La fiche 22 et l’issue #11 ont les mêmes huit critères, dont le choix persistant du fuseau.
+
+**Vérifications.** Sur une copie de `a040191` avec les seuls changements de fuseau, le formatage, la compilation, les 115 tests, Clippy et les deux essais WSLg passent sans capture. Les tests couvrent le changement d’année à Toronto, les deux changements d’heure à Paris, un fuseau introuvable et le passage au lendemain dans le parcours GPUI de l’accueil à la liste.
+
+Dans le dossier partagé, les quatre tests du fuseau, Clippy et les essais WSLg passent également. Le formatage et les nouveaux tests de revue évoluent en parallèle avec la tâche 13. Relancer le contrôle global à la fin de son intégration.
+
 ### 15 décembre 2026 — Intégration de la tâche 20 dans la PR #15
 
 Après la vérification déléguée des imports, l’agent principal a intégré `main` (`419deb4`) en conservant la détection des installations et celle des consignes. Un nouveau parcours GPUI a reproduit une erreur d’attribution quand deux bibliothèques partagent les mêmes identifiants de fil et d’édition. La revue distingue désormais les preuves de Claude Code et d’Antigravity de celles de Codex. Pour ces deux nouvelles bibliothèques, le choix du fichier de consignes reste manuel.
@@ -152,6 +168,12 @@ Les deux lectures déléguées ont identifié les points d’ouverture du détai
 **Après revue.** Le formulaire **Proposer…** permet de choisir la méthode et de préciser le contrôle sans rédiger de rapport. La saisie et le JSONL partagent les mêmes validations. Le lecteur rapproche les règles au même endroit et décode chaque ligne du rapport séparément. Un octet invalide ne masque plus les autres résultats.
 
 **Vérifications.** Sur une copie limitée à la tâche 13, le formatage, la compilation, les 118 tests dont 13 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi. Les avertissements Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture. La prochaine étape est la tâche 14.
+
+### 15 décembre 2026 — Tâche 23, découverte sous WSL
+
+**Objectif et responsabilités.** Spécifier la découverte de Codex et de Copilot CLI sous WSL et l’affichage du système de chaque source. Deux agents ont examiné séparément les imports et les parcours GPUI en lecture seule. L’agent principal rédige la fiche, tient le plan et vérifie la publication GitHub. Aucun changement de code dans ce lot.
+
+**Décision et suite.** Réunir les deux historiques par harness. Un repli sur Windows seulement en l’absence de sessions WSL masquerait une partie de l’historique. Le titre et le contenu de l’[issue #12](https://github.com/anthonyroll/agent-replay/issues/12) correspondent à la fiche 23. Le label `ready-for-agent` est vérifié. Le correctif et les tests validés pour l’import et le parcours GPUI sur profils fictifs restent à réaliser.
 
 ### 15 décembre 2026 — Import de Claude Code et d’Antigravity
 

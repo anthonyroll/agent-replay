@@ -2,7 +2,9 @@
 
 Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de chaque bibliothèque. Codex regroupe Desktop et CLI. Antigravity regroupe l’application, la CLI et l’IDE. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. Les heures sont en UTC. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
+L’accueil, les listes, les éditions et les statistiques suivent le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil et la liste des sessions indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ». La timeline conserve les heures en UTC.
+
+L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
@@ -117,7 +119,7 @@ Les écarts se calculent par rapport à la référence. Ils restent vides si une
 
 ### Compactages
 
-Chaque compactage indique sa position dans le fil, son état, l’heure UTC et le modèle si le journal les précise. Le pourcentage de réduction exige deux relevés de contexte et une valeur initiale non nulle.
+Chaque compactage indique sa position dans le fil, son état, la date et l’heure locales et le modèle si le journal les précise. Le pourcentage de réduction exige deux relevés de contexte et une valeur initiale non nulle.
 
 Dans les [exemples fictifs](../tests/fixtures/analysis), le premier compactage Copilot fait passer le contexte de 10 000 à 6 000 tokens. Cette baisse de 40 % ne dit pas quelles consignes ont disparu. Seules les références explicites à des lignes perdues d’`AGENTS.md` sont affichées.
 

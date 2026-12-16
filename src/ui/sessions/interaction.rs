@@ -811,6 +811,37 @@ async fn open_fixture(
 }
 
 #[gpui_kit::test]
+async fn home_and_session_list_use_the_same_time_zone(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        assert_eq!(view.read(cx).time_zone, jiff::tz::TimeZone::system());
+        view.update(cx, |view, _| {
+            view.time_zone = jiff::tz::TimeZone::get("Pacific/Kiritimati").unwrap();
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        assert!(
+            window
+                .find("cache-status")
+                .label()
+                .unwrap()
+                .ends_with(" · Pacific/Kiritimati")
+        );
+        window.click("recent-codex", cx);
+        // La dernière activité du sous-agent à 14 h 05 UTC tombe le lendemain.
+        let rows = window.find_all_by_role(Role::ListBoxOption);
+        assert!(rows.iter().any(|row| {
+            row.selected() == Some(true)
+                && row
+                    .label()
+                    .unwrap()
+                    .contains("11 déc. 2026 04:05 Pacific/Kiritimati")
+        }));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn keyboard_navigation_and_selection_survive_virtualization(cx: &mut TestAppContext) {
     let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 1000).await;
     cx.update_window(handle, |_, window, cx| {

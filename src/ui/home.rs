@@ -7,7 +7,7 @@ use gpui_kit::{
 };
 
 use super::{
-    AgentReplay, CacheAction, Page, brand, heading, row, sessions::Browser, theme::Palette,
+    AgentReplay, CacheAction, Page, brand, heading, row, sessions::Browser, theme::Palette, time,
 };
 use crate::imports::{CacheStatus, Harness, Session};
 
@@ -33,7 +33,7 @@ impl AgentReplay {
                 } else if statuses.contains(&CacheStatus::RebuiltIncompatible) {
                     "Format d’index incompatible. Cache reconstruit depuis les journaux."
                 } else {
-                    "Lecture locale uniquement · Horaires en UTC"
+                    "Lecture locale uniquement"
                 }
             }
         }
@@ -80,7 +80,7 @@ impl AgentReplay {
             .children(
                 self.all_browsers()
                     .into_iter()
-                    .map(|browser| recent(browser.harness, browser, p, cx)),
+                    .map(|browser| recent(browser.harness, browser, &self.time_zone, p, cx)),
             )
             .child(
                 row()
@@ -88,7 +88,10 @@ impl AgentReplay {
                     .border_t_1()
                     .border_color(p.line)
                     .pt_4()
-                    .child(p.status("cache-status", self.cache_notice()))
+                    .child(p.status(
+                        "cache-status",
+                        format!("{} · {}", self.cache_notice(), time::label(&self.time_zone)),
+                    ))
                     .child(
                         p.button("clear-cache", "Vider le cache", cx, Self::clear_cache)
                             .disabled(self.cache_action.busy()),
@@ -104,7 +107,13 @@ impl AgentReplay {
     }
 }
 
-fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentReplay>) -> Div {
+fn recent(
+    harness: Harness,
+    browser: &Browser,
+    zone: &jiff::tz::TimeZone,
+    p: Palette,
+    cx: &Context<AgentReplay>,
+) -> Div {
     let library = browser.library.as_ref();
     let latest = library.and_then(|lib| lib.sessions.get(lib.latest_index()?));
     let warning = library.and_then(|lib| lib.warnings.first());
@@ -143,7 +152,7 @@ fn recent(harness: Harness, browser: &Browser, p: Palette, cx: &Context<AgentRep
                 if session.agents.len() > 1 { "s" } else { "" }
             ));
         }
-        let (date, time) = date_time(session);
+        let (date, time) = time::activity(session.activity_at(), zone);
         line = line
             .child(
                 div()
@@ -257,28 +266,5 @@ pub(super) fn edits(count: usize) -> String {
         0 => "Aucune édition".into(),
         1 => "1 édition".into(),
         n => format!("{n} éditions"),
-    }
-}
-
-pub(super) fn date_time(session: &Session) -> (String, String) {
-    const MONTHS: [&str; 12] = [
-        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-        "déc.",
-    ];
-    let stamp = session.activity_at();
-    if let (Some(year), Some(month), Some(day), Some(hour)) = (
-        stamp.get(0..4),
-        stamp.get(5..7),
-        stamp.get(8..10),
-        stamp.get(11..16),
-    ) && let Ok(m) = month.parse::<usize>()
-        && (1..=12).contains(&m)
-    {
-        (
-            format!("{} {} {year}", day.trim_start_matches('0'), MONTHS[m - 1]),
-            hour.to_owned(),
-        )
-    } else {
-        ("Date inconnue".into(), String::new())
     }
 }

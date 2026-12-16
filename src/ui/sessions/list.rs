@@ -1,6 +1,6 @@
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, agent_label, date_time, edits, row, short_id,
-    statistics,
+    AgentReplay, Browser, Harness, Palette, Session, agent_label, edits, row, short_id, statistics,
+    time,
 };
 use gpui_kit::{
     Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy, TestSupportExt,
@@ -168,10 +168,11 @@ impl Threads {
                         let (harness, session, name, content, selected) = match self {
                             Self::Sessions => {
                                 let s = library.sessions.get(ix)?;
-                                let (date, time) = date_time(s);
+                                let (date, time) = time::activity(s.activity_at(), &view.time_zone);
                                 let name = format!(
-                                    "{}, {date} {time} UTC, {}, {}",
+                                    "{}, {date} {time} {}, {}, {}",
                                     s.source(),
+                                    time::label(&view.time_zone),
                                     edits(s.changes.len()),
                                     s.id
                                 );
@@ -191,7 +192,7 @@ impl Threads {
                             }
                             Self::Candidates => {
                                 let col = statistics::candidate(browser, others, ix)?;
-                                col.presentation(&browser.comparison, p)
+                                col.presentation(&browser.comparison, &view.time_zone, p)
                             }
                         };
                         let active = cursor == ix;

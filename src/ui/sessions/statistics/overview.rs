@@ -98,7 +98,8 @@ pub(super) fn render(
                             state.periods = !state.periods;
                         }))
                     });
-            d.child(title).child(super::compactions(col, p, periods))
+            d.child(title)
+                .child(super::compactions(col, &view.time_zone, p, periods))
         })
         .child(costs(col, p))
 }

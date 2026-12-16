@@ -6,6 +6,7 @@ mod reader;
 mod review;
 mod sessions;
 mod theme;
+mod time;
 
 use gpui_kit::component::{
     Selectable, Sizable,
@@ -72,6 +73,7 @@ pub(super) struct AgentReplay {
     snapshot: usize,
     page: Page,
     sources: Sources,
+    time_zone: jiff::tz::TimeZone,
     cache_action: CacheAction,
     copilot: Browser,
     codex: Browser,
@@ -149,6 +151,7 @@ impl AgentReplay {
             snapshot: 0,
             page,
             sources,
+            time_zone: jiff::tz::TimeZone::system(),
             cache_action: CacheAction::Idle,
             copilot: Browser::new(Harness::Copilot),
             codex: Browser::new(Harness::Codex),
