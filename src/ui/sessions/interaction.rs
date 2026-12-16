@@ -1182,13 +1182,32 @@ async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
 
 #[gpui_kit::test]
 async fn session_header_follows_the_selected_thread(cx: &mut TestAppContext) {
-    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 1).await;
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 1).await;
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, _| {
             let sessions = &mut view.codex.library.as_mut().unwrap().sessions;
+            sessions[0].title = Some("W".repeat(1024));
             sessions[1].models.insert("autre-modèle".into());
         });
         window.render_frame(cx);
+        window.hover("session-title", cx);
+        window.render_frame(cx);
+        let full = window.find("exact-session-title");
+        assert_eq!(full.label().unwrap().len(), 1024);
+        let bounds = full.bounds();
+        assert!(
+            bounds.left() >= px(0.)
+                && bounds.right() <= px(820.)
+                && bounds.top() >= px(0.)
+                && bounds.bottom() <= px(480.)
+                && bounds.size.height > px(100.),
+            "{bounds:?}"
+        );
+        let last = window.find_by_label("Sous-agents (2)").bounds();
+        let model = window.find("session-model").bounds();
+        assert!(last.bottom() <= model.top());
+        assert!(window.find("session-title").bounds().right() <= model.left());
+        assert!(model.right() <= window.find("detail-mode").bounds().left());
         assert_eq!(
             window.find("session-model").label(),
             Some("Modèle · gpt-5.4")
@@ -1199,6 +1218,14 @@ async fn session_header_follows_the_selected_thread(cx: &mut TestAppContext) {
         let label = rows[1].label().unwrap().to_owned();
         click_label(window, &label, cx);
         assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
+        assert!(
+            window
+                .find("session-title")
+                .label()
+                .unwrap()
+                .starts_with("Session du ")
+        );
+        assert!(window.try_find("exact-session-title").is_none());
         let model = window.find("session-model");
         assert!(model.visible());
         assert_eq!(model.label(), Some("Modèles · autre-modèle, gpt-5.4-mini"));
@@ -1208,6 +1235,10 @@ async fn session_header_follows_the_selected_thread(cx: &mut TestAppContext) {
             .find_all_by_role(Role::ListBoxOption);
         let label = rows[2].label().unwrap().to_owned();
         click_label(window, &label, cx);
+        assert_eq!(
+            window.find("session-title").label(),
+            Some("Session sans titre")
+        );
         assert_eq!(
             window.find("session-model").label(),
             Some("Modèle non renseigné")
@@ -1843,6 +1874,113 @@ async fn projects_expose_the_full_root_when_paths_share_a_long_prefix(cx: &mut T
         assert!(rows[0].contains("nord"));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppContext) {
+    let title = "Rapprocher les paiements des commandes et vérifier les remboursements partiels du mois de décembre";
+    let other = "Paniers en attente";
+    let dir = crate::imports::Fixtures::new();
+    let codex = dir.0.join("rollout-fictif.jsonl");
+    let copilot = dir.0.join("events.jsonl");
+    std::fs::write(
+        &codex,
+        format!(r#"{{"type":"session_meta","payload":{{"id":"a","thread_name":null,"title":"{title}"}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(
+        &copilot,
+        format!(
+            r#"{{"type":"session.start","data":{{"sessionId":"a","title":"{other}"}}}}
+{{"type":"session.title_changed","data":{{}}}}"#
+        ),
+    )
+    .unwrap();
+    let sources = Sources::parse(
+        [
+            "--codex",
+            codex.to_str().unwrap(),
+            "--copilot",
+            copilot.to_str().unwrap(),
+        ]
+        .map(str::to_owned)
+        .into_iter(),
+    )
+    .unwrap();
+    for (interface, width, height) in [(0, 820., 480.), (1, 1080., 620.)] {
+        let (handle, view) =
+            open_fixture(cx, width, height, Appearance { interface, code: 0 }, 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, _| {
+                v.sources = sources.clone();
+                for harness in [Harness::Codex, Harness::Copilot] {
+                    v.browser(harness)
+                        .replace_library(sources.clone().load(harness));
+                }
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            assert!(window.find("recent-codex").label().unwrap().contains(title));
+            let recent = window.within("recent-codex").find("recent-title").bounds();
+            assert!(
+                recent.size.height > px(24.) && recent.size.height <= px(44.),
+                "{recent:?}"
+            );
+            window.click("recent-codex", cx);
+            let row = window.within("session-list").find("row-title").bounds();
+            assert!(
+                row.size.height > px(20.) && row.size.height <= px(40.),
+                "{row:?}"
+            );
+            let rows = window
+                .within("session-list")
+                .find_all_by_role(Role::ListBoxOption);
+            assert!(rows[0].label().unwrap().starts_with(title));
+            let header = window.find("session-title");
+            assert_eq!(header.label(), Some(title));
+            assert!(header.visible() && header.bounds().size.width > rows[0].bounds().size.width);
+            assert!(header.bounds().top() >= window.find_by_label("Synthèse").bounds().bottom());
+            if interface == 0 {
+                window.press("tab", cx);
+                window.press("tab", cx);
+                assert_eq!(window.find("session-title").focused(), Some(true));
+            } else {
+                window.hover("session-title", cx);
+            }
+            window.render_frame(cx);
+            let full = window.find("exact-session-title");
+            assert_eq!(full.label(), Some(title));
+            assert!(full.visible() && full.bounds().right() <= px(width));
+            assert!(full.bounds().size.height > window.find("session-title").bounds().size.height);
+            window.press("tab", cx);
+            window.click("session-search", cx);
+            window.input("inexistant", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("search-empty").visible());
+            assert_eq!(window.find("session-title").label(), Some(title));
+            click_label(window, "Statistiques", cx);
+            window.click("compare-open", cx);
+            let rows = window
+                .within("comparison-list")
+                .find_all_by_role(Role::ListBoxOption);
+            assert!(
+                rows[0]
+                    .label()
+                    .unwrap()
+                    .starts_with(&format!("Ajouter · {other}"))
+            );
+            window.press("space", cx);
+            window.press("escape", cx);
+            assert!(window.find_by_label(other).visible());
+            click_label(window, "Copilot CLI", cx);
+            assert_eq!(window.find("session-title").label(), Some(other));
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

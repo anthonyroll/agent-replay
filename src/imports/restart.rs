@@ -204,8 +204,22 @@ fn only_explicit_session_titles_survive_a_warm_index() {
         (
             "--codex",
             Harness::Codex,
+            r#"{"type":"session_meta","payload":{"id":"a","thread_name":null,"title":"Résumé"}}"#,
+        ),
+        (
+            "--codex",
+            Harness::Codex,
+            r#"{"type":"session_meta","payload":{"id":"a","thread_name":" ","title":"Résumé"}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a"}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a","thread_name":""}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a","thread_name":42}}"#,
+        ),
+        (
+            "--codex",
+            Harness::Codex,
             r#"{"type":"session_meta","payload":{"id":"a","title":"Ancien titre"}}
 {"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a","thread_name":"Résumé"}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a","thread_name":null}}
 {"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"b","thread_name":"TITRE_PRIVE"}}
 {"type":"event_msg","payload":{"type":"user_message","title":"TITRE_PRIVE","message":"PROMPT_PRIVE"}}"#,
         ),
@@ -214,6 +228,9 @@ fn only_explicit_session_titles_survive_a_warm_index() {
             Harness::Copilot,
             r#"{"type":"session.start","data":{"sessionId":"a","title":"Ancien titre"}}
 {"type":"session.title_changed","data":{"title":"Résumé"}}
+{"type":"session.title_changed","data":{}}
+{"type":"session.title_changed","data":{"title":" "}}
+{"type":"session.title_changed","data":{"title":42}}
 {"type":"session.title_changed","data":{"sessionId":"other","title":"TITRE_PRIVE"}}
 {"type":"user.message","data":{"content":"PROMPT_PRIVE","title":"TITRE_PRIVE"}}"#,
         ),

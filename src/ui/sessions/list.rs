@@ -367,15 +367,17 @@ fn session_row(session: &Session, date: String, time: String, title: String, p: 
     let known = session.systems.known();
     let mixed = known.is_some() && session.systems.has_unknown();
     div()
-        .h(rems(5.5))
+        .h(rems(6.5))
         .px_3()
         .flex()
         .flex_col()
         .justify_center()
         .child(
             div()
+                .id("row-title")
+                .test_support()
                 .font_weight(FontWeight::SEMIBOLD)
-                .truncate()
+                .line_clamp(2)
                 .child(title),
         )
         .when(!session.changes.is_empty() || mixed, |d| {

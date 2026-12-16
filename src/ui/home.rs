@@ -1,5 +1,5 @@
 use gpui_kit::{
-    Context, Div, FontWeight,
+    Context, Div, FontWeight, TestSupportExt,
     component::{Disableable, Sizable, scroll::ScrollableElement},
     div,
     prelude::*,
@@ -179,15 +179,21 @@ fn recent(
                     .flex_1()
                     .min_w_0()
                     .child(
-                        row()
-                            .gap_2p5()
-                            .child(heading(summary).min_w_0().truncate())
-                            .when(!session.changes.is_empty(), |r| {
-                                r.child(p.note(short_id(session)).flex_shrink_0())
-                            }),
+                        heading(summary)
+                            .id("recent-title")
+                            .test_support()
+                            .text_base()
+                            .line_clamp(2),
                     )
                     .child(p.note(source))
-                    .child(p.note(details).truncate()),
+                    .child(
+                        row()
+                            .gap_2p5()
+                            .child(p.note(details).min_w_0().truncate())
+                            .when(!session.changes.is_empty(), |r| {
+                                r.child(p.note(short_id(session)).text_xs().flex_shrink_0())
+                            }),
+                    ),
             )
             .child(div().w(rems(8.)).child(date).child(p.note(time).mt_1()))
             .child(p.note("›").w(rems(1.)).text_xl());

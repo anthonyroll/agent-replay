@@ -240,8 +240,9 @@ impl Panel {
             content = content
                 .child(
                     heading(format!(
-                        "{} · {} · {}",
+                        "{} · {} · {} · {}",
                         labels[i],
+                        col.title(&view.time_zone),
                         col.origin(),
                         col.scope()
                     ))

@@ -1,15 +1,16 @@
 use super::{
-    AgentReplay, Palette, Session, row,
+    AgentReplay, Palette, Session,
+    detail::WithDetail,
+    row,
     statistics::{amount, format_metric},
 };
 use crate::{imports::stats::Metric, ui::theme::Tint};
 use gpui_kit::{
-    App, Context, Div, FocusHandle, FontWeight, RenderOnce, TestSupportExt, Window, anchored,
+    Context, Div, FontWeight,
     base::Button,
     component::{Selectable, Sizable, button::Button as Control},
-    deferred, div,
+    div,
     prelude::*,
-    rems,
 };
 
 pub(super) const ACTIVE: &str = "Durée active";
@@ -58,76 +59,12 @@ pub(super) fn exact(value: Metric, name: &str) -> String {
     format!("{n} {}{suffix}", unit(name))
 }
 
-struct Interaction {
-    focus: FocusHandle,
-    hover: bool,
-}
-
-// Le même texte sert au lecteur d’écran et à l’infobulle, au clavier comme à la souris.
-#[derive(gpui_kit::IntoElement)]
-pub(super) struct Measure {
-    id: String,
-    button: Button,
-    detail: String,
-}
-
-impl RenderOnce for Measure {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Palette::current(cx);
-        let state =
-            window.use_keyed_state(format!("precision-{}", self.id), cx, |_, cx| Interaction {
-                focus: cx.focus_handle().tab_stop(true),
-                hover: false,
-            });
-        let focused = state.read(cx).focus.is_focused(window);
-        let show = focused || state.read(cx).hover;
-        let focus = state.read(cx).focus.clone();
-        let text = self.detail;
-        self.button
-            .track_focus(&focus)
-            .accessibility_label(text.clone())
-            .rounded_sm()
-            .border_1()
-            .border_color(if focused {
-                p.focus
-            } else {
-                gpui_kit::transparent_black()
-            })
-            .hover(move |s| s.bg(p.hover))
-            .on_hover(move |inside, window, cx| {
-                state.update(cx, |s, _| s.hover = *inside);
-                window.refresh();
-            })
-            .when(show, |b| {
-                b.child(deferred(
-                    anchored().snap_to_window().child(
-                        div()
-                            .id(format!("exact-{}", self.id))
-                            .test_support()
-                            .role(gpui_kit::Role::Status)
-                            .aria_label(text.clone())
-                            .bg(p.panel)
-                            .border_1()
-                            .border_color(p.line)
-                            .rounded_md()
-                            .px_2()
-                            .py_1()
-                            .text_sm()
-                            .text_color(p.text)
-                            .max_w(rems(27.))
-                            .child(text),
-                    ),
-                ))
-            })
-    }
-}
-
 pub(super) fn reading(
     view: &AgentReplay,
     id: impl Into<String>,
     name: &'static str,
     value: Metric,
-) -> Measure {
+) -> WithDetail {
     let short = format_metric(value, unit(name) == "ms");
     let full = exact(value, name);
     display(view, id, name, short, full, value.value.is_some())
@@ -140,7 +77,7 @@ pub(super) fn display(
     text: String,
     full: String,
     known: bool,
-) -> Measure {
+) -> WithDetail {
     let id = id.into();
     let tint = view.indicators.colors.get(name).filter(|_| known);
     let value = div()
@@ -148,7 +85,7 @@ pub(super) fn display(
         .truncate()
         .when_some(tint, |s, tint| s.text_color(tint.color(view.appearance)))
         .child(text);
-    Measure {
+    WithDetail {
         button: Button::new(id.clone()).min_w_0().child(value),
         id,
         detail: format!("{name} · {full}"),
