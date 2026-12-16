@@ -12,6 +12,18 @@ L’activité d’un sous-agent compte pour la date de sa conversation parente. 
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
+## Projets
+
+Ouvre **Projets** pour retrouver le travail d’un même dossier dans les quatre bibliothèques. Les sessions sont rangées par dernière activité, de la plus récente à la plus ancienne. Chaque ligne indique le fil, les dates connues, le harness, le système d’origine et la source du rattachement. Les éditions et les tokens concernent le fil principal. Un tiret indique une valeur inconnue et un astérisque une mesure partielle.
+
+Sélectionne un projet à gauche, puis un harness et, si nécessaire, une ou deux dates au format `AAAA-MM-JJ`. Les journées sont incluses dans le fuseau affiché. Une session commencée la veille reste visible si son activité atteint la période. Les sessions sans date figurent en fin de liste ou sont signalées à part quand une borne est active. **Réinitialiser** retire tous les filtres.
+
+Clique sur une session ou sélectionne-la avec les flèches et appuie sur Entrée. Depuis **Synthèse**, ouvre les [sous-agents](#sous-agents-en-parallèle) ou consulte **Modifications** et les [règles](#règles-et-contrôles) d’une édition. **← Sous-agents** revient à l’arbre. **← Projets** retrouve les filtres et la position de lecture. Échap remonte aussi d’un niveau après avoir fermé le détail actif.
+
+Le rattachement compare les chemins absolus indiqués dans les métadonnées. Codex et Claude Code utilisent `cwd`, Copilot CLI privilégie `context.gitRoot` puis le dossier de lancement, et Antigravity utilise `workspaceRoot` quand il est présent. Deux chemins distincts restent séparés, même si les noms des dossiers sont identiques. AgentReplay ne cherche pas la racine sur le disque. Les chemins cités dans les conversations ne servent pas au rattachement.
+
+Dans **Sans projet**, ouvre une session dont la racine manque ou dont les sources se contredisent. **Modifier le projet…** permet de choisir une racine connue ou de laisser le fil sans projet. **Automatique** retire la correction. Le fichier local `projects.json` se trouve à côté de `appearance.json`. Il reste indépendant du cache et des préférences exportables. La correction conserve l’identité et les provenances du fil.
+
 ## Timeline en temps actif
 
 Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Synthèse**. **Contexte** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.

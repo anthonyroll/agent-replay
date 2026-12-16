@@ -120,6 +120,85 @@ fn restart_restores_both_libraries_without_reading_journals() {
 }
 
 #[test]
+fn project_roots_only_use_attested_metadata_even_after_restart() {
+    for (flag, harness, data) in [
+        (
+            "--codex",
+            Harness::Codex,
+            r#"{"type":"session_meta","payload":{"id":"a","cwd":"/atelier"}}
+{"type":"event_msg","payload":{"type":"user_message","cwd":"/PRIVE","message":"/PRIVE"}}"#,
+        ),
+        (
+            "--copilot",
+            Harness::Copilot,
+            r#"{"type":"session.start","data":{"sessionId":"a","context":{"cwd":"/atelier/src","gitRoot":"/atelier"}}}
+{"type":"user.message","data":{"cwd":"/PRIVE","content":"/PRIVE"}}"#,
+        ),
+        (
+            "--claude",
+            Harness::Claude,
+            r#"{"type":"user","sessionId":"a","cwd":"/atelier","message":{"cwd":"/PRIVE","content":"/PRIVE"}}"#,
+        ),
+        (
+            "--antigravity",
+            Harness::Antigravity,
+            r#"{"type":"USER_INPUT","conversationId":"a","workspaceRoot":"/atelier","content":"/PRIVE"}"#,
+        ),
+    ] {
+        let dir = Fixtures::new();
+        let journal = dir.0.join("transcript.jsonl");
+        let cache = dir.0.join("cache");
+        fs::write(&journal, data).unwrap();
+        let sources =
+            Sources::parse([flag.to_owned(), journal.display().to_string()].into_iter()).unwrap();
+        for expected in [CacheStatus::Created, CacheStatus::Restored] {
+            let lib = sources.clone().open_in(harness, Some(&cache));
+            assert_eq!(lib.cache, expected);
+            assert_eq!(
+                lib.sessions[0].roots.keys().collect::<Vec<_>>(),
+                ["/atelier"]
+            );
+        }
+        for file in fs::read_dir(cache).unwrap() {
+            assert!(
+                !fs::read_to_string(file.unwrap().path())
+                    .unwrap()
+                    .contains("PRIVE")
+            );
+        }
+    }
+}
+
+#[test]
+fn project_windows_roots_accept_the_extended_drive_prefix_but_not_relative_paths() {
+    let dir = Fixtures::new();
+    let path = r"C:\dossier\atelier";
+    for (id, cwd) in [
+        ("a", path),
+        ("b", r"\\?\C:\dossier\atelier"),
+        ("c", "dossier/atelier"),
+    ] {
+        let record = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":cwd}});
+        fs::write(
+            dir.0.join(format!("rollout-{id}.jsonl")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+    let sources =
+        Sources::parse(["--codex".into(), dir.0.display().to_string()].into_iter()).unwrap();
+    let library = sources.open_in(Harness::Codex, Some(&dir.0.join("cache")));
+    assert_eq!(library.sessions.len(), 3);
+    for s in &library.sessions {
+        if s.id == "c" {
+            assert!(s.roots.is_empty());
+        } else {
+            assert_eq!(s.roots.keys().collect::<Vec<_>>(), [path]);
+        }
+    }
+}
+
+#[test]
 fn only_explicit_session_titles_survive_a_warm_index() {
     for (flag, harness, data) in [
         (

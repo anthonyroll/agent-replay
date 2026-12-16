@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::{Origin, Session, changes};
-use crate::imports::edition::Record;
+use crate::imports::{RootSource, edition::Record};
 
 #[derive(Default)]
 pub(super) struct Reader {
@@ -71,6 +71,7 @@ impl Reader {
             };
             if let Some(session) = &mut self.session {
                 self.conflicting_ids |= session.id != id;
+                session.record_root(if stream { record } else { data }, RootSource::Cwd);
                 for stamp in [text(&record["timestamp"]), text(&data["timestamp"])]
                     .into_iter()
                     .flatten()
@@ -94,6 +95,7 @@ impl Reader {
                 native: true,
                 ..Session::default()
             };
+            session.record_root(if stream { record } else { data }, RootSource::Cwd);
             session.record_activity(started_at);
             session.stats.record(text(&data["model"]));
             if let Some(model) = text(&data["model"]).or_else(|| text(&record["model"])) {

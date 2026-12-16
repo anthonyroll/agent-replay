@@ -101,6 +101,8 @@ pub struct Change {
 pub struct Session {
     #[serde(default)]
     pub(crate) systems: Systems,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) roots: BTreeMap<String, RootSource>,
     #[serde(skip)]
     journal: Option<usize>,
     pub(crate) stats: stats::Statistics,
@@ -124,6 +126,23 @@ pub struct Session {
     pub otel: bool,
 }
 
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub(crate) enum RootSource {
+    Cwd,
+    GitRoot,
+    WorkspaceRoot,
+}
+
+impl RootSource {
+    pub(crate) fn field(&self) -> &'static str {
+        match self {
+            Self::Cwd => "cwd",
+            Self::GitRoot => "gitRoot",
+            Self::WorkspaceRoot => "workspaceRoot",
+        }
+    }
+}
+
 fn file_edit(path: &str) -> Change {
     Change {
         label: diff::sanitize_label(diff::file_name(path)),
@@ -141,6 +160,28 @@ impl Inventory {
 }
 
 impl Session {
+    // Comparaison littérale. Ne jamais résoudre le chemin fourni par un journal.
+    fn record_root(&mut self, metadata: &serde_json::Value, source: RootSource) {
+        let Some(path) = metadata[source.field()].as_str() else {
+            return;
+        };
+        let path = if path.starts_with('/') {
+            path
+        } else {
+            let drive = path.strip_prefix(r"\\?\").unwrap_or(path);
+            if !matches!(
+                drive.as_bytes(),
+                [b'a'..=b'z' | b'A'..=b'Z', b':', b'/' | b'\\', ..]
+            ) {
+                return;
+            }
+            drive
+        };
+        if path.len() <= 4096 && !path.contains(char::is_control) {
+            self.roots.insert(path.to_owned(), source);
+        }
+    }
+
     // Uniquement depuis les champs de métadonnées reconnus par chaque lecteur.
     fn explicit_title(value: &serde_json::Value) -> Option<String> {
         let title = value.as_str()?.trim();
@@ -162,6 +203,14 @@ impl Session {
 
     pub fn activity_at(&self) -> &str {
         &self.last_event_at
+    }
+
+    pub(crate) fn first_activity_at(&self) -> &str {
+        std::iter::once(self)
+            .chain(&self.agents)
+            .filter_map(|s| s.stats.first_observation())
+            .min()
+            .unwrap_or_default()
     }
 
     fn record_activity(&mut self, timestamp: &str) {
@@ -198,6 +247,7 @@ impl Session {
 
     fn merge(&mut self, mut other: Self) {
         self.systems = self.systems.union(other.systems);
+        self.roots.append(&mut other.roots);
         if self.title.is_none() || other.title.is_some() && other.last_event_at > self.last_event_at
         {
             self.title = other.title.take();

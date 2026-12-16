@@ -97,6 +97,7 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
             conflict = true;
             return false;
         }
+        session.record_root(event, super::RootSource::Cwd);
         let stamp = event["timestamp"].as_str();
         if let Some(utc) = stamp.and_then(time::iso_utc) {
             if session.started_at.is_empty() || utc < session.started_at {
