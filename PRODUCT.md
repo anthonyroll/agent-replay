@@ -84,4 +84,4 @@ Ces exigences s’appliquent à chaque livraison. Conserver les bénéfices de l
 | Repos | Direct coupé, après stabilisation, contrôler les compteurs d’accès et de réveils applicatifs. Aucune interrogation périodique ni lecture de journal en arrière-plan. Hooks désactivés, aucun travail ajouté au harness. |
 | Détail et confidentialité | Ouvrir un seul diff, revenir à la sélection, invalider une source puis vider le cache. Vérifier les lectures, la disparition des résultats périmés et l’absence de contenu sensible dans l’index et l’export. |
 
-Pour chaque parcours, ajouter des [tests E2E GPUI](src/ui/sessions/interaction.rs) au clavier et à la souris sur données fictives, à 820 × 480 et dans les deux thèmes. La [suite exécutée sur chaque PR](docs/usage.md#vérification) inclut ces parcours. Vérifier séparément les comportements propres à WSLg. Résumer les résultats en texte. Aucun journal personnel ni capture d’écran.
+Les [parcours GPUI](src/ui/sessions/interaction.rs) doivent rester accessibles au clavier et à la souris à 820 × 480 dans les deux thèmes.
