@@ -71,6 +71,10 @@ pub(crate) struct Statistics {
 }
 
 impl Statistics {
+    pub(super) fn first_observation(&self) -> Option<&str> {
+        self.first.as_deref()
+    }
+
     pub(crate) fn failure_ratio(&self) -> Option<(u64, u64)> {
         if self.outcomes.is_empty() {
             return self

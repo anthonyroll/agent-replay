@@ -165,12 +165,19 @@ impl Session {
         let Some(path) = metadata[source.field()].as_str() else {
             return;
         };
-        let absolute = path.starts_with('/')
-            || matches!(
-                path.as_bytes(),
+        let path = if path.starts_with('/') {
+            path
+        } else {
+            let drive = path.strip_prefix(r"\\?\").unwrap_or(path);
+            if !matches!(
+                drive.as_bytes(),
                 [b'a'..=b'z' | b'A'..=b'Z', b':', b'/' | b'\\', ..]
-            );
-        if absolute && path.len() <= 4096 && !path.contains(char::is_control) {
+            ) {
+                return;
+            }
+            drive
+        };
+        if path.len() <= 4096 && !path.contains(char::is_control) {
             self.roots.insert(path.to_owned(), source);
         }
     }
@@ -196,6 +203,14 @@ impl Session {
 
     pub fn activity_at(&self) -> &str {
         &self.last_event_at
+    }
+
+    pub(crate) fn first_activity_at(&self) -> &str {
+        std::iter::once(self)
+            .chain(&self.agents)
+            .filter_map(|s| s.stats.first_observation())
+            .min()
+            .unwrap_or_default()
     }
 
     fn record_activity(&mut self, timestamp: &str) {

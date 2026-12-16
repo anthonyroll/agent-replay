@@ -170,6 +170,35 @@ fn project_roots_only_use_attested_metadata_even_after_restart() {
 }
 
 #[test]
+fn project_windows_roots_accept_the_extended_drive_prefix_but_not_relative_paths() {
+    let dir = Fixtures::new();
+    let path = r"C:\dossier\atelier";
+    for (id, cwd) in [
+        ("a", path),
+        ("b", r"\\?\C:\dossier\atelier"),
+        ("c", "dossier/atelier"),
+    ] {
+        let record = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":cwd}});
+        fs::write(
+            dir.0.join(format!("rollout-{id}.jsonl")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+    let sources =
+        Sources::parse(["--codex".into(), dir.0.display().to_string()].into_iter()).unwrap();
+    let library = sources.open_in(Harness::Codex, Some(&dir.0.join("cache")));
+    assert_eq!(library.sessions.len(), 3);
+    for s in &library.sessions {
+        if s.id == "c" {
+            assert!(s.roots.is_empty());
+        } else {
+            assert_eq!(s.roots.keys().collect::<Vec<_>>(), [path]);
+        }
+    }
+}
+
+#[test]
 fn only_explicit_session_titles_survive_a_warm_index() {
     for (flag, harness, data) in [
         (
