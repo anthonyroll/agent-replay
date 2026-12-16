@@ -262,11 +262,15 @@ Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1)
 
 ## Vérification
 
-Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI Kit avec [Wayland](https://gpui.rs/docs/platforms/linux/).
+À l’ouverture, à la réouverture et à chaque nouveau push sur une PR, [GitHub Actions](../.github/workflows/ci.yml) vérifie les liens et le sommaire des fiches, le formatage, la compilation, les tests Rust et Clippy sous Ubuntu 24.04. Un nouveau push annule l’exécution précédente de la même PR.
 
-Pour vérifier rapidement les parcours de l’interface, lance `.\scripts\check.ps1 -E2e` sous PowerShell ou `cargo test --locked --quiet ui::sessions::interaction::` sous WSL. Les [tests E2E](../src/ui/sessions/interaction.rs) simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les onglets des quatre bibliothèques, les éditions, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
+Par défaut, l’agent transmet le lien de la PR dès sa publication et termine la session. Les vérifications continuent sur GitHub. Tu peux consulter le résultat plus tard dans la PR ou avec `gh pr checks <numéro>`, sans relancer la suite en local.
 
-Sous PowerShell à la racine du dépôt, [`.\scripts\check.ps1`](../scripts/check.ps1) vérifie les liens locaux puis lance le formatage en lecture seule, la compilation, les tests (E2E compris) et Clippy sous Ubuntu 24.04. Ajoute `-Ui` pour les essais WSLg de vidage pendant une reconstruction et de chargement de l’accueil. La commande `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
+Les [tests E2E GPUI](../src/ui/sessions/interaction.rs) font partie des tests Rust. Ils simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les onglets des quatre bibliothèques, les éditions, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
+
+Pour reproduire un échec sous WSL, lance `cargo test --locked --quiet <nom_du_test>`. Depuis PowerShell, [`.\scripts\check.ps1`](../scripts/check.ps1) reproduit la suite complète et `-E2e` la limite aux parcours GPUI. L’option `-Ui` ajoute à la suite les deux essais qui ouvrent une fenêtre WSLg, le vidage pendant une reconstruction et le chargement de l’accueil. Ces deux essais restent locaux.
+
+Depuis la racine du dépôt sous WSL, tu peux lancer l’application avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI Kit avec [Wayland](https://gpui.rs/docs/platforms/linux/). La commande PowerShell `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
 
 L’essai graphique ouvre l’accueil sur des données fictives, lance **Actualiser**, puis ouvre la dernière édition Codex avant de fermer la fenêtre. Il mesure le délai avant import, la durée d’import, le délai jusqu’à l’affichage et les octets lus dans les journaux. Le délai au démarrage inclut l’initialisation de GPUI et exclut la compilation.
 
