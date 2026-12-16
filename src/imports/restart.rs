@@ -1562,7 +1562,19 @@ fn cache_artifacts_exclude_private_content_and_confirmed_proposals_can_be_reread
         Sources::parse(["--codex".into(), journal.to_str().unwrap().into()].into_iter()).unwrap();
     let cold = sources.clone().open_in(Harness::Codex, Some(&cache));
     assert_eq!(cold.sessions[0].changes.len(), 2);
-    let warm = sources.open_in(Harness::Codex, Some(&cache));
+    let assert_private = || {
+        let mut artifacts = 0;
+        for entry in fs::read_dir(&cache).unwrap() {
+            let bytes = fs::read(entry.unwrap().path()).unwrap();
+            assert!(!bytes.windows(8).any(|s| s == b"PRIVATE_"));
+            artifacts += 1;
+        }
+        assert!(artifacts > 0);
+    };
+    assert_eq!(cold.cache, CacheStatus::Created);
+    assert_private();
+    let warm = sources.clone().open_in(Harness::Codex, Some(&cache));
+    assert_eq!(warm.cache, CacheStatus::Restored);
     let first = &warm.sessions[0].changes[0];
     assert!(
         warm.diff_request(first)
@@ -1571,11 +1583,11 @@ fn cache_artifacts_exclude_private_content_and_confirmed_proposals_can_be_reread
             .unwrap()
             .contains("PRIVATE_DIFF")
     );
-    let mut artifacts = 0;
-    for entry in fs::read_dir(cache).unwrap() {
-        let bytes = fs::read(entry.unwrap().path()).unwrap();
-        assert!(!bytes.windows(8).any(|s| s == b"PRIVATE_"));
-        artifacts += 1;
-    }
-    assert!(artifacts > 0);
+    assert_private();
+
+    fs::write(cache.join("codex-v1.json"), b"{").unwrap();
+    let rebuilt = sources.open_in(Harness::Codex, Some(&cache));
+    assert_eq!(rebuilt.cache, CacheStatus::RebuiltDamaged);
+    assert_eq!(rebuilt.sessions[0].changes.len(), 2);
+    assert_private();
 }
