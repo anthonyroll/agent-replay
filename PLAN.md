@@ -80,7 +80,9 @@ Après deux lectures déléguées des formats et de la navigation, l’agent pri
 
 **Accueil.** Cinq paires à froid et à chaud sous Ubuntu 24.04 dans WSLg, avec les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), profil de développement sans symboles, hors compilation. À froid, 1 057,2 · 494,8 · 449,6 · 446,8 · 472,5 ms (médiane 472,5 ms). À chaud, 424,7 · 467,0 · 453,5 · 422,2 · 493,4 ms (médiane 453,5 ms). Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
 
-**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 25,3 ms sur `f3d6434` et 28,5 ms avec la répartition. La timeline est prête en 826,4 et 914,0 ms, le zoom prend 32,7 et 26,6 ms et le déplacement 33,6 et 29,3 ms. Le pic mémoire du processus de test passe de 94 656 à 97 564 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 25,3 ms sur `f3d6434` et 24,9 ms après revue. La timeline est prête en 826,4 et 885,7 ms, le zoom prend 32,7 et 25,8 ms et le déplacement 33,6 et 24,9 ms. Le pic mémoire du processus de test passe de 94 656 à 95 752 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
+
+**Revue de `16c8373`.** Un même événement Codex peut documenter à la fois les consignes du projet et celles de l’utilisateur. Le lecteur garde les deux contributions. Un test confirme que deux notifications d’un même résultat avec identifiant commun comptent une seule fois. Les 38 parcours GPUI passent. Les trois parcours de contexte utilisent une préparation commune et vérifient chacun les deux thèmes, au clavier et à la souris.
 
 ### 15 décembre 2026 — Contraste des menus (#31)
 

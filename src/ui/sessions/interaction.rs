@@ -6,15 +6,13 @@ use gpui_kit::{
     test::{TestEventExt, TestQueryExt, TestWindowExt},
 };
 
-#[gpui_kit::test]
-async fn context_tracks_the_last_observation_not_consumption(cx: &mut TestAppContext) {
-    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
-    let sources = Sources::parse(
-        ["--copilot", "tests/fixtures/context/events.jsonl"]
-            .map(String::from)
-            .into_iter(),
-    )
-    .unwrap();
+async fn open_context(cx: &mut TestAppContext, interface: usize, path: &str) -> AnyWindowHandle {
+    let appearance = Appearance {
+        interface,
+        code: interface,
+    };
+    let (handle, view) = open_fixture(cx, 820., 480., appearance, 0).await;
+    let sources = Sources::parse(["--copilot", path].map(String::from).into_iter()).unwrap();
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, _| {
             v.copilot.replace_library(sources.load(Harness::Copilot))
@@ -25,56 +23,70 @@ async fn context_tracks_the_last_observation_not_consumption(cx: &mut TestAppCon
     })
     .unwrap();
     cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        assert!(
-            window
-                .find("context-current")
-                .label()
-                .unwrap()
-                .contains("inconnue")
-        );
-        window.press("right", cx);
-        window.press("right", cx);
-        let current = window.find("context-current").label().unwrap().to_owned();
-        assert!(
-            current.contains("10:00:01") && current.contains("85 000") && current.contains("85 %"),
-            "{current}"
-        );
-        window.click("context-show", cx);
-        let balance = window.find("context-balance").label().unwrap().to_owned();
-        assert!(
-            balance.contains("25 000 non attribués") && balance.contains("15 000 disponibles"),
-            "{balance}"
-        );
-    })
-    .unwrap();
+    handle
+}
+
+fn activate(window: &mut Window, cx: &mut App, mouse: bool, id: &'static str) {
+    if mouse {
+        window.click(id, cx);
+    } else {
+        for _ in 0..15 {
+            if window.find(id).focused() == Some(true) {
+                break;
+            }
+            window.press("tab", cx);
+        }
+        assert_eq!(window.find(id).focused(), Some(true), "{id}");
+        window.press("enter", cx);
+    }
+}
+
+#[gpui_kit::test]
+async fn context_tracks_the_last_observation_not_consumption(cx: &mut TestAppContext) {
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
+        let handle = open_context(cx, interface, "tests/fixtures/context/events.jsonl").await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find("context-current")
+                    .label()
+                    .unwrap()
+                    .contains("inconnue")
+            );
+            for _ in 0..2 {
+                if mouse {
+                    window.click("timeline-next", cx);
+                } else {
+                    window.press("right", cx);
+                }
+            }
+            let current = window.find("context-current").label().unwrap().to_owned();
+            assert!(
+                current.contains("10:00:01")
+                    && current.contains("85 000")
+                    && current.contains("85 %"),
+                "{current}"
+            );
+            if mouse {
+                window.click("context-show", cx);
+            } else {
+                window.press("i", cx);
+            }
+            let balance = window.find("context-balance").label().unwrap().to_owned();
+            assert!(
+                balance.contains("25 000 non attribués") && balance.contains("15 000 disponibles"),
+                "{balance}"
+            );
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]
 async fn context_explores_sources_and_returns_to_the_same_observation(cx: &mut TestAppContext) {
     for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
-        let appearance = Appearance {
-            interface,
-            code: interface,
-        };
-        let (handle, view) = open_fixture(cx, 820., 480., appearance, 0).await;
-        let sources = Sources::parse(
-            ["--copilot", "tests/fixtures/context/events.jsonl"]
-                .map(String::from)
-                .into_iter(),
-        )
-        .unwrap();
-        cx.update_window(handle, |_, window, cx| {
-            view.update(cx, |v, _| {
-                v.copilot.replace_library(sources.load(Harness::Copilot))
-            });
-            window.render_frame(cx);
-            click_label(window, "Accueil", cx);
-            window.click("timeline-copilot", cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
+        let handle = open_context(cx, interface, "tests/fixtures/context/events.jsonl").await;
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let go = |window: &mut Window, cx: &mut App, id: &'static str, key: &str| {
@@ -174,53 +186,47 @@ async fn context_explores_sources_and_returns_to_the_same_observation(cx: &mut T
 
 #[gpui_kit::test]
 async fn context_compaction_keeps_turns_and_the_matching_edit(cx: &mut TestAppContext) {
-    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
-    let sources = Sources::parse(
-        ["--copilot", "tests/fixtures/analysis/events.jsonl"]
-            .map(String::from)
-            .into_iter(),
-    )
-    .unwrap();
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |v, _| {
-            v.copilot.replace_library(sources.load(Harness::Copilot))
-        });
-        window.render_frame(cx);
-        click_label(window, "Accueil", cx);
-        window.click("timeline-copilot", cx);
-    })
-    .unwrap();
-    cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| {
-        window.render_frame(cx);
-        window.press("i", cx);
-        window.click("context-compaction", cx);
-        let pair = window.find("context-pair").label().unwrap().to_string();
-        assert!(
-            pair.contains("10 000") && pair.contains("6 000") && pair.contains("1 tour"),
-            "{pair}"
-        );
-        let observations = window
-            .find("context-observations")
-            .label()
-            .unwrap()
-            .to_string();
-        assert!(
-            observations.contains("Erreurs · 1 → 0") && observations.contains("perte inconnue"),
-            "{observations}"
-        );
-        window.click("context-rules", cx);
-        assert_eq!(window.find("review").label(), Some("Voir le diff"));
-        assert_eq!(window.find("next").disabled(), Some(true));
-        assert_ne!(window.find("prev").disabled(), Some(true));
-        window.click("timeline-back", cx);
-        assert_eq!(window.find("context-pair").label(), Some(pair.as_str()));
-        window.click("context-compaction", cx);
-        let last = window.find("context-pair").label().unwrap().to_string();
-        assert!(last.contains("Après inconnu"), "{last}");
-        assert!(window.try_find("context-rules").is_none());
-    })
-    .unwrap();
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
+        let handle = open_context(cx, interface, "tests/fixtures/analysis/events.jsonl").await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            if mouse {
+                window.click("context-show", cx);
+            } else {
+                window.press("i", cx);
+            }
+            activate(window, cx, mouse, "context-compaction");
+            let pair = window.find("context-pair").label().unwrap().to_string();
+            assert!(
+                pair.contains("10 000") && pair.contains("6 000") && pair.contains("1 tour"),
+                "{pair}"
+            );
+            let observations = window
+                .find("context-observations")
+                .label()
+                .unwrap()
+                .to_string();
+            assert!(
+                observations.contains("Erreurs · 1 → 0") && observations.contains("perte inconnue"),
+                "{observations}"
+            );
+            activate(window, cx, mouse, "context-rules");
+            assert_eq!(window.find("review").label(), Some("Voir le diff"));
+            assert_eq!(window.find("next").disabled(), Some(true));
+            assert_ne!(window.find("prev").disabled(), Some(true));
+            if mouse {
+                window.click("timeline-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert_eq!(window.find("context-pair").label(), Some(pair.as_str()));
+            activate(window, cx, mouse, "context-compaction");
+            let last = window.find("context-pair").label().unwrap().to_string();
+            assert!(last.contains("Après inconnu"), "{last}");
+            assert!(window.try_find("context-rules").is_none());
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

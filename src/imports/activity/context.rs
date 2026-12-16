@@ -47,7 +47,7 @@ impl History {
             Track::Edit => self.edits.push(i),
             _ => {}
         }
-        if event.contribution.is_some() {
+        if !event.contributions.is_empty() {
             self.contributions.push(i);
         }
         if event.reread {

@@ -8,6 +8,7 @@ pub(crate) enum Category {
     Conversation,
     Definitions,
     Project,
+    User,
     Skill,
     Mcp,
     Message,
@@ -71,8 +72,9 @@ impl Trace {
             let from = indices.partition_point(|&i| i < start);
             let end = indices.partition_point(|&i| i <= cursor);
             for &i in &indices[from..end] {
-                let (category, volume) = self.events[i].contribution.unwrap();
-                groups.entry(category).or_default().push((i, volume));
+                for &(category, volume) in &self.evidence[self.events[i].contributions.clone()] {
+                    groups.entry(category).or_default().push((i, volume));
+                }
             }
         }
         let mut result = Vec::new();
@@ -108,7 +110,27 @@ impl Trace {
     }
 }
 
-pub(super) fn decode(kind: Kind, record: &Value, sample: &Sample) -> Option<(Category, Volume)> {
+pub(super) fn collect(
+    kind: Kind,
+    record: &Value,
+    sample: &Sample,
+    evidence: &mut Vec<(Category, Volume)>,
+) {
+    if kind == Kind::Codex && record["type"] == "turn_context" {
+        for (field, category) in [
+            ("project_instructions", Category::Project),
+            ("user_instructions", Category::User),
+        ] {
+            if let Some(n) = text_bytes(&record["payload"][field]) {
+                evidence.push((category, Volume::Bytes(n)));
+            }
+        }
+    } else {
+        evidence.extend(decode(kind, record, sample));
+    }
+}
+
+fn decode(kind: Kind, record: &Value, sample: &Sample) -> Option<(Category, Volume)> {
     use Category::*;
     let data = &record["data"];
     let payload = &record["payload"];
@@ -142,12 +164,6 @@ pub(super) fn decode(kind: Kind, record: &Value, sample: &Sample) -> Option<(Cat
                 _ => Other,
             };
             (category, &payload["token_count"], &payload["content"])
-        }
-        (Kind::Codex, "turn_context", _) if payload["project_instructions"].is_string() => {
-            (Project, &Value::Null, &payload["project_instructions"])
-        }
-        (Kind::Codex, "turn_context", _) if payload["user_instructions"].is_string() => {
-            (Other, &Value::Null, &payload["user_instructions"])
         }
         (Kind::Codex, "event_msg", "exec_command_end") => (
             Result,

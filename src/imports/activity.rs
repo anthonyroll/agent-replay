@@ -105,7 +105,7 @@ pub(crate) struct Event {
     pub context: Option<Box<context::Reading>>,
     pub rupture: bool,
     reread: bool,
-    contribution: Option<(contributions::Category, contributions::Volume)>,
+    contributions: std::ops::Range<usize>,
     pub edit: Option<usize>,
     pub axis: Nanos,
     pub span: Option<Span>,
@@ -131,6 +131,7 @@ pub(crate) struct Trace {
     pub tracks: [Vec<usize>; Track::Break as usize + 1],
     pub dated: usize,
     histories: BTreeMap<Option<usize>, context::History>,
+    evidence: Vec<(contributions::Category, contributions::Volume)>,
 }
 
 #[derive(Debug)]
@@ -194,7 +195,7 @@ impl Trace {
                 label: format!("Pause · {} → {}", date(pause.start), date(pause.end)),
                 rupture: false,
                 reread: false,
-                contribution: None,
+                contributions: 0..0,
                 context: None,
                 edit: None,
                 axis: 0,
@@ -329,7 +330,7 @@ impl Library {
                     label: format!("Édition · {}", change.label),
                     rupture: false,
                     reread: false,
-                    contribution: None,
+                    contributions: 0..0,
                     context: None,
                     edit: Some(edit),
                     axis: 0,
@@ -421,7 +422,7 @@ impl Request {
                     label: format!("{label} de l’opération OTel"),
                     rupture: kind == Track::Compaction,
                     reread: false,
-                    contribution: None,
+                    contributions: 0..0,
                     context: None,
                     edit: None,
                     axis: 0,
@@ -477,21 +478,23 @@ impl Stream {
                     sample.track = Track::Other;
                 }
             }
-            let contribution = contributions::decode(kind, event, &sample);
             let mut span = None;
             let mut reread = false;
-            if let Some((edge, id)) = sample.edge {
+            if let Some((edge, id)) = &mut sample.edge {
+                let edge = *edge;
                 if edge == Edge::ToolEnd && !id.is_empty() && !self.finished.insert(id.clone()) {
                     continue;
                 }
                 if kind == Kind::Copilot && !id.is_empty() {
-                    reread = self.observe_read(edge, &id, &event["data"]);
+                    reread = self.observe_read(edge, id, &event["data"]);
                     if reread {
                         sample.label = "Relecture confirmée · view".into();
                     }
                 }
-                span = self.clock.observe(edge, id, at);
+                span = self.clock.observe(edge, std::mem::take(id), at);
             }
+            let first = trace.evidence.len();
+            contributions::collect(kind, event, &sample, &mut trace.evidence);
             trace.events.push(Event {
                 at,
                 position: self.position,
@@ -506,7 +509,7 @@ impl Stream {
                 context: sample.context,
                 rupture: self.pending_cut,
                 reread,
-                contribution,
+                contributions: first..trace.evidence.len(),
                 edit: None,
                 axis: 0,
                 span,

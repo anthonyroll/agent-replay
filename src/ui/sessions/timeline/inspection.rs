@@ -1,4 +1,5 @@
 use super::{Action, AgentReplay, Palette, Session, Timeline, Trace, act, row};
+use crate::imports::activity::context::Around;
 use crate::imports::activity::contributions::{Category, Group, Volume};
 use gpui_kit::{
     Context, Div, KeyDownEvent,
@@ -19,6 +20,7 @@ fn name(category: Category) -> &'static str {
         Category::Definitions => "Définitions d’outils",
         Category::Conversation => "Conversation",
         Category::Project => "Instructions du projet",
+        Category::User => "Instructions utilisateur",
         Category::Message => "Messages",
         Category::Skill => "Skills",
         Category::Mcp => "Définitions MCP",
@@ -167,6 +169,74 @@ pub(super) fn current(trace: &Trace, cursor: usize) -> String {
     text
 }
 
+fn compaction(
+    tr: &Trace,
+    cursor: usize,
+    session: &Session,
+    around: &Around,
+    p: Palette,
+    cx: &Context<AgentReplay>,
+) -> Div {
+    let selected = &tr.events[cursor];
+    let button = |id: &'static str, text: &'static str, action: Action| {
+        control(id.into(), text.into(), action, cx)
+    };
+    let thread = selected
+        .agent
+        .and_then(|i| session.agents.get(i))
+        .unwrap_or(session);
+    let marker = thread
+        .stats
+        .compactions
+        .iter()
+        .find(|m| m.position == selected.position);
+    let side = |name: &str, declared: Option<u64>, index: Option<usize>| {
+        if let Some(tokens) = declared {
+            format!("{name} {} tokens · compactage", number(tokens))
+        } else if let Some(i) = index {
+            format!("{name} · {}", current(tr, i))
+        } else {
+            format!("{name} inconnu")
+        }
+    };
+    let before = side("Avant", marker.and_then(|m| m.before), around.before);
+    let after = side(
+        "Après",
+        marker
+            .filter(|m| m.status == "Terminé")
+            .and_then(|m| m.after),
+        around.after,
+    );
+    let turns = marker.and_then(|m| m.periods.as_ref()).map_or_else(
+        || "Tours non comparables".to_owned(),
+        |[a, _]| {
+            format!(
+                "{} tour{} de chaque côté",
+                a.count,
+                if a.count == 1 { "" } else { "s" }
+            )
+        },
+    );
+    let loss = if marker.is_some_and(|m| !m.lost_rules.is_empty()) {
+        "perte signalée dans le journal"
+    } else {
+        "perte inconnue"
+    };
+    let [a, b] = around.errors;
+    let [left, right] = around.rereads;
+    let mut content = div().child(p.status("context-pair", format!("{before} → {after} · {turns}")))
+                .child(row().gap_2()
+                    .when_some(around.before, |bar, i| bar.child(button("context-before", "Relevé précédent", Action::Select(i))))
+                    .when_some(around.after.filter(|&i| i != cursor), |bar, i| bar.child(button("context-after", "Relevé suivant", Action::Select(i)))))
+                .child(p.status("context-observations", format!("Erreurs · {a} → {b} · Relectures confirmées (view) · {left} → {right} · Consignes · {loss}")))
+                .child(p.note("Événements datés du fil entre compactages. Aucune causalité établie."));
+    if let Some(marker) = marker {
+        content = content.child(super::super::statistics::impact(marker, true, p));
+    }
+
+    content
+}
+
 impl Timeline {
     pub(super) fn inspect(&mut self) {
         if let Some(trace) = &self.trace {
@@ -197,16 +267,12 @@ impl Timeline {
         let tr = self.trace.as_ref().unwrap();
         let selected = &tr.events[self.cursor];
         let button = |id: &'static str, text: &'static str, action: Action| {
-            Button::new(id)
-                .small()
-                .outline()
-                .label(text)
-                .on_click(cx.listener(move |view, _, window, cx| act(view, action, window, cx)))
+            control(id.into(), text.into(), action, cx)
         };
         let mut content = div()
             .pb_6()
             .child(p.status("context-current", current(tr, self.cursor)));
-        let history = tr.history(tr.events[self.cursor].agent);
+        let history = tr.history(selected.agent);
         let peak = history
             .and_then(|h| h.peak)
             .map_or_else(|| "inconnu".into(), number);
@@ -238,63 +304,15 @@ impl Timeline {
         }
         let thread = selected.agent.map_or_else(
             || session.source().to_owned(),
-            |i| format!("Agent {}", i + 1),
+            |i| format!("{} · Agent {}", session.source(), i + 1),
         );
-        let mut rules = selected.edit.map(|_| self.cursor);
-        if let Some(around) = history.and_then(|h| h.around(self.cursor)) {
-            let thread = selected
-                .agent
-                .and_then(|i| session.agents.get(i))
-                .unwrap_or(session);
-            let marker = thread
-                .stats
-                .compactions
-                .iter()
-                .find(|m| m.position == selected.position);
-            let side = |name: &str, declared: Option<u64>, index: Option<usize>| {
-                if let Some(tokens) = declared {
-                    format!("{name} {} · compactage", number(tokens))
-                } else if let Some(i) = index {
-                    format!("{name} · {}", current(tr, i))
-                } else {
-                    format!("{name} inconnu")
-                }
-            };
-            let before = side("Avant", marker.and_then(|m| m.before), around.before);
-            let after = side(
-                "Après",
-                marker
-                    .filter(|m| m.status == "Terminé")
-                    .and_then(|m| m.after),
-                around.after,
-            );
-            let turns = marker.and_then(|m| m.periods.as_ref()).map_or_else(
-                || "Tours non comparables".to_owned(),
-                |[a, _]| {
-                    format!(
-                        "{} tour{} de chaque côté",
-                        a.count,
-                        if a.count == 1 { "" } else { "s" }
-                    )
-                },
-            );
-            let loss = if marker.is_some_and(|m| !m.lost_rules.is_empty()) {
-                "perte signalée dans le journal"
-            } else {
-                "perte inconnue"
-            };
-            let [a, b] = around.errors;
-            let [left, right] = around.rereads;
-            content = content.child(p.status("context-pair", format!("{before} → {after} · {turns}")))
-                .child(row().gap_2()
-                    .when_some(around.before, |bar, i| bar.child(button("context-before", "Relevé précédent", Action::Select(i))))
-                    .when_some(around.after.filter(|&i| i != self.cursor), |bar, i| bar.child(button("context-after", "Relevé suivant", Action::Select(i)))))
-                .child(p.status("context-observations", format!("Erreurs · {a} → {b} · Relectures confirmées (view) · {left} → {right} · Consignes · {loss}")))
-                .child(p.note("Événements datés du fil entre compactages. Aucune causalité établie."));
-            if let Some(marker) = marker {
-                content = content.child(super::super::statistics::impact(marker, true, p));
-            }
-            rules = around.edit;
+        let around = history.and_then(|h| h.around(self.cursor));
+        let rules = selected
+            .edit
+            .map(|_| self.cursor)
+            .or_else(|| around.as_ref().and_then(|a| a.edit));
+        if let Some(around) = &around {
+            content = content.child(compaction(tr, self.cursor, session, around, p, cx));
         }
         content = content.child(panel.categories(tr, cx, p));
         let next = history.and_then(|h| h.next_compaction(self.cursor));
