@@ -124,6 +124,7 @@ pub(crate) struct Trace {
     pub events: Vec<Event>,
     pub partial: bool,
     pub breaks: Vec<Span>,
+    pub lanes: BTreeMap<Option<usize>, Lane>,
     work: Vec<Span>,
     totals: Vec<Nanos>,
     pub first: Nanos,
@@ -132,6 +133,14 @@ pub(crate) struct Trace {
     pub dated: usize,
     histories: BTreeMap<Option<usize>, context::History>,
     evidence: Vec<(contributions::Category, contributions::Volume)>,
+}
+
+#[derive(Default)]
+pub(crate) struct Lane {
+    pub work: Vec<Span>,
+    pub active: Option<Nanos>,
+    pub partial: bool,
+    pub bounds: Option<Span>,
 }
 
 #[derive(Debug)]
@@ -177,6 +186,14 @@ impl Trace {
     }
 
     fn finish(mut self, mut clock: Clock) -> Self {
+        for lane in self.lanes.values_mut() {
+            lane.work = clock::union(std::mem::take(&mut lane.work));
+            lane.active = lane
+                .work
+                .iter()
+                .map(|s| s.end - s.start)
+                .reduce(|a, b| a + b);
+        }
         clock.finish();
         self.work = clock.work;
         let mut total = 0;
@@ -210,8 +227,18 @@ impl Trace {
         let mut removed = 0;
         let mut pauses = self.breaks.iter().peekable();
         for (i, event) in self.events.iter_mut().enumerate() {
-            let Some(at) = event.at else { break };
+            let Some(at) = event.at else {
+                if let Some(lane) = self.lanes.get_mut(&event.agent) {
+                    lane.partial = true;
+                }
+                continue;
+            };
             self.dated += 1;
+            if event.track != Track::Break
+                && let Some(lane) = self.lanes.get_mut(&event.agent)
+            {
+                lane.bounds.get_or_insert(at..at).end = at;
+            }
             self.tracks[event.track as usize].push(i);
             if event.agent.is_some() {
                 self.tracks[Track::Agent as usize].push(i);
@@ -262,11 +289,12 @@ impl Library {
         let same = |a: &Session, b: &Session| {
             a.id == b.id
                 && a.origin == b.origin
+                && a.parent_id == b.parent_id
                 && a.journal.and_then(|i| self.files.get(i))
                     == b.journal.and_then(|i| other.files.get(i))
         };
         let exports = |source: &&Source| source.kind == Kind::Export;
-        (!before.otel
+        (!(before.otel || after.otel)
             || self
                 .files
                 .iter()
@@ -282,15 +310,24 @@ impl Library {
     }
 
     pub(crate) fn activity_request(&self, session: &Session) -> Request {
+        self.thread_activity_request(session, &session.id)
+    }
+
+    pub(crate) fn thread_activity_request(&self, session: &Session, conversation: &str) -> Request {
         let mut request = Request::default();
         for (i, thread) in std::iter::once(session).chain(&session.agents).enumerate() {
             let agent = i.checked_sub(1);
+            if !session.agents.is_empty() {
+                request.trace.lanes.entry(agent).or_default().partial =
+                    thread.journal.is_none() || thread.stats.incomplete;
+            }
             let Some(file) = thread.journal else {
                 request.trace.partial = true;
                 if thread.otel {
-                    let root = thread.parent_id.as_ref().unwrap_or(&thread.id);
-                    let child = thread.parent_id.as_ref().map(|_| thread.id.clone());
-                    request.exported.insert((root.clone(), child), agent);
+                    let child = (thread.id != conversation).then(|| thread.id.clone());
+                    request
+                        .exported
+                        .insert((conversation.to_owned(), child), agent);
                 }
                 continue;
             };
@@ -400,7 +437,17 @@ impl Request {
             }
             self.trace.partial |= skipped != 0;
             for stream in journal.threads.drain().map(|(_, s)| s) {
-                stream.clock.finish(&mut clock);
+                if let Some(lane) = self.trace.lanes.get_mut(&stream.agent) {
+                    let mut own = Clock::default();
+                    stream.clock.finish(&mut own);
+                    lane.partial |= own.partial || skipped != 0;
+                    clock.partial |= own.partial;
+                    clock.breaks.extend(own.breaks);
+                    clock.work.extend_from_slice(&own.work);
+                    lane.work = own.work;
+                } else {
+                    stream.clock.finish(&mut clock);
+                }
             }
         }
         let mut position = 0;
@@ -413,6 +460,9 @@ impl Request {
             let end = end.and_then(timestamp);
             let span = start.zip(end).filter(|(a, b)| a <= b).map(|(a, b)| a..b);
             clock.work.extend(span.clone());
+            if let Some(lane) = self.trace.lanes.get_mut(&agent) {
+                lane.work.extend(span.clone());
+            }
             for (at, label, kind) in [(start, "Début", track), (end, "Fin", Track::Other)] {
                 self.trace.events.push(Event {
                     at,

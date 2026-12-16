@@ -251,10 +251,18 @@ fn links_nested_agents_by_ids_only_and_handles_cycles() {
         .iter()
         .filter(|s| s.origin == Origin::Agent)
         .collect();
-    assert!(unrelated.iter().all(|s| s.agents.is_empty()));
+    let missing = unrelated.iter().find(|s| s.id == "missing").unwrap();
+    assert_eq!(missing.agents.len(), 1);
+    assert_eq!(missing.agents[0].id, "orphan");
+    assert!(
+        unrelated
+            .iter()
+            .filter(|s| s.id != "missing")
+            .all(|s| s.agents.is_empty())
+    );
     assert_eq!(
         unrelated.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(),
-        ["c", "d", "descendant", "missing", "orphan", "self"]
+        ["c", "d", "descendant", "missing", "self"]
     );
 }
 

@@ -30,6 +30,16 @@ Les temps de travail des fils se recouvrent parfois. Chaque seconde compte une f
 
 La timeline relit à la demande les journaux du fil et de ses sous-agents. Pour un fil Copilot présent à la fois dans un journal natif et dans un export, elle privilégie le journal natif. Pour les fils disponibles uniquement via OpenTelemetry, elle rapproche les spans des exports du périmètre et affiche une couverture partielle.
 
+### Sous-agents en parallèle
+
+Ouvre **Sous-agents** dans la session. Chaque ligne associe un agent à sa piste sur l’axe de la timeline, avec le même zoom et le même curseur. Les heures sont en UTC. Les barres indiquent les intervalles actifs attestés. Une ligne sans barre peut contenir des événements datés sans durée mesurable.
+
+Clique sur une piste ou sélectionne une ligne avec ↑ et ↓ puis appuie sur Entrée. Tu retrouves le contexte, les outils, les erreurs et les modifications du fil. **← Sous-agents** revient à l’arbre. Ouvre **Fil principal** pour retrouver la position initiale de la timeline. Utilise **Replier** et **Déplier** ou les flèches ← et → pour masquer ou afficher une branche.
+
+**Fil seul** présente les compteurs propres. **Cumul** (C dans l’arbre) inclut les descendants de la branche sélectionnée, même repliée. Les tokens additionnent entrées et sorties. Un tiret indique une valeur inconnue, un astérisque ou la mention « partiel » une couverture incomplète. Quand le journal fournit seulement un total susceptible d’inclure les enfants, le cumul de tokens reste indéterminé. Un fil sans parent identifiable figure séparément dans la liste des sessions et conserve ses descendants attestés.
+
+Essaie `agent-replay --copilot tests/fixtures/parallel/events.jsonl`. Les trois sous-agents travaillent de 10 h à 10 h 10. **Union** compte dix minutes pour la session. **Cumul des fils** additionne les trois durées et donne trente minutes. Les 150 tokens connus forment un cumul partiel car le troisième agent n’a aucun relevé de consommation.
+
 ### Répartition du contexte
 
 Lance `agent-replay --copilot tests/fixtures/context/events.jsonl` pour essayer la [trace fictive](../tests/fixtures/context/events.jsonl). Sous le curseur, la date est celle du dernier relevé applicable au fil sélectionné. La courbe s’interrompt à chaque compactage ou changement de modèle. Avant le premier relevé daté et après une rupture sans nouveau relevé, l’occupation reste inconnue.

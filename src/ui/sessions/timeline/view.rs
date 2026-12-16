@@ -11,7 +11,7 @@ use gpui_kit::{
 };
 use std::ops::Range;
 
-fn duration(ns: Option<Nanos>) -> String {
+pub(in crate::ui::sessions) fn duration(ns: Option<Nanos>) -> String {
     let Some(ns) = ns else {
         return "inconnu".into();
     };

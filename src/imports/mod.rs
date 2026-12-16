@@ -246,6 +246,9 @@ impl Session {
     }
 
     fn finish_statistics(&mut self) {
+        if !self.agents.is_empty() {
+            self.stats.restore_own_usage();
+        }
         self.stats.finish(&self.last_event_at);
         for agent in &mut self.agents {
             agent.finish_statistics();

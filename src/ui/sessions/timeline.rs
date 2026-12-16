@@ -1,6 +1,7 @@
 mod inspection;
 mod plot;
 mod view;
+pub(super) use view::duration;
 
 use super::{AgentReplay, Browser, Library, Palette, Session, row};
 use crate::imports::activity::{Event, Nanos, Period, Trace};
@@ -97,7 +98,7 @@ impl Browser {
     }
 
     pub(super) fn sync_timeline(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
-        if !visible || self.loading || self.section != 0 {
+        if !visible || self.loading || !matches!(self.section, 0 | 3) {
             return;
         }
         let key = (self.session, self.agent);
@@ -109,8 +110,23 @@ impl Browser {
             return;
         };
         let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
+        let target = self
+            .tree
+            .parent
+            .as_ref()
+            .and_then(|t| t.selected())
+            .map(|e| {
+                (
+                    e.at,
+                    (e.agent == self.agent).then_some((e.position, e.track)),
+                )
+            });
         self.timeline = Timeline::default();
-        let request = lib.activity_request(session);
+        let request = if self.agent.is_some() {
+            lib.thread_activity_request(session, &root.id)
+        } else {
+            lib.activity_request(root)
+        };
         self.timeline.key = Some(key);
         let token = request.cancelled.clone();
         self.timeline.pending = Some(token.clone());
@@ -127,6 +143,22 @@ impl Browser {
                 {
                     timeline.pending = None;
                     timeline.trace = result;
+                    if let Some((at, identity)) = target
+                        && let Some(trace) = &timeline.trace
+                    {
+                        // Un même instant peut contenir un appel et son édition.
+                        // Conserver l’événement exact quand il appartient au fil ouvert.
+                        let start = trace.events[..trace.dated].partition_point(|e| e.at < at);
+                        let candidates = if at.is_some() { start } else { trace.dated };
+                        timeline.cursor = trace.events[candidates..]
+                            .iter()
+                            .take_while(|e| e.at == at)
+                            .position(|e| identity == Some((e.position, e.track)))
+                            .map_or_else(
+                                || start.min(trace.dated.saturating_sub(1)),
+                                |i| candidates + i,
+                            );
+                    }
                     timeline.pan(timeline.viewport_start);
                     cx.notify();
                 }
@@ -257,6 +289,64 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
 }
 
 impl Timeline {
+    pub(super) fn selected_agent(&self) -> Option<usize> {
+        self.selected()?.agent
+    }
+
+    pub(super) fn trace(&self) -> Option<&Trace> {
+        self.trace.as_ref()
+    }
+
+    pub(super) fn lane_status(&self) -> &'static str {
+        if self.pending.is_some() || self.key.is_none() {
+            "Lecture des intervalles…"
+        } else {
+            "Source modifiée ou illisible. Actualisez la bibliothèque."
+        }
+    }
+
+    fn lane_position(&self, tr: &Trace, at: Nanos) -> f32 {
+        let index = tr.events[..tr.dated].partition_point(|e| e.at < Some(at));
+        let x = tr.events.get(index).map_or(1., |e| self.x(tr, e));
+        ((x - self.viewport_start) / self.width()) as f32
+    }
+
+    pub(super) fn lane_segments(&self, spans: &[Range<Nanos>]) -> Vec<(f32, f32)> {
+        let Some(tr) = &self.trace else {
+            return Vec::new();
+        };
+        let x = |at| self.lane_position(tr, at);
+        let mut segments = Vec::new();
+        let mut i = spans.partition_point(|s| x(s.end) < 0.);
+        // Même résolution que les repères de la timeline. Ne pas dessiner
+        // des milliers d’intervalles superposés dans une colonne.
+        while let Some(span) = spans.get(i) {
+            let left = x(span.start).max(0.);
+            if left > 1. {
+                break;
+            }
+            i += spans[i..]
+                .partition_point(|s| x(s.start) < left + 1. / 160.)
+                .max(1);
+            segments.push((left, x(spans[i - 1].end).min(1.)));
+        }
+        segments
+    }
+
+    pub(super) fn lane_cursor(&self) -> Option<f32> {
+        self.selected_x()
+            .map(|x| ((x - self.viewport_start) / self.width()) as f32)
+    }
+
+    pub(super) fn axis_label(&self) -> String {
+        let scale = if self.elapsed {
+            "Temps réel"
+        } else {
+            "Temps actif"
+        };
+        format!("{scale} · ×{}", 1u32 << self.zoom_level)
+    }
+
     pub(super) fn matches_sources(
         &self,
         old: Option<&Library>,

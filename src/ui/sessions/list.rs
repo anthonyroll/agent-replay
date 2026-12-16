@@ -1,6 +1,5 @@
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, agent_row, edits, row, short_id, statistics,
-    time,
+    AgentReplay, Browser, Harness, Palette, Session, edits, row, short_id, statistics, time,
 };
 use gpui_kit::{
     Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy, TestSupportExt,
@@ -8,6 +7,14 @@ use gpui_kit::{
     prelude::*, rems, uniform_list,
 };
 use std::ops::Range;
+
+fn source(session: &Session) -> &'static str {
+    if session.origin == crate::imports::Origin::Agent {
+        "Sous-agent orphelin"
+    } else {
+        session.source()
+    }
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Threads {
@@ -73,13 +80,10 @@ impl Threads {
             }
             Self::Agents => {
                 let b = view.current_browser();
-                b.cursor = ix;
-                b.parent_change = b.change;
-                b.change = 0;
-                b.agent = Some(ix);
-                b.comparison = statistics::Comparison::default();
-                b.section = 0;
-                window.focus(&view.back_focus, cx);
+                b.open_thread(ix);
+                if b.agent.is_some() {
+                    window.focus(&view.back_focus, cx);
+                }
             }
             Self::Candidates => {
                 let (browser, others) = view.browsers();
@@ -107,6 +111,11 @@ impl Threads {
             return;
         }
         let browser = view.current_browser();
+        if self == Self::Agents && browser.tree.key(browser.cursor, &event.keystroke.key) {
+            cx.stop_propagation();
+            cx.notify();
+            return;
+        }
         let scroll = self.scroll(browser);
         let ix = self.cursor(browser).min(count - 1);
         let page = || {
@@ -171,7 +180,7 @@ impl Threads {
                                 let (date, time) = time::activity(s.activity_at(), &view.time_zone);
                                 let name = format!(
                                     "{}, {date} {time} {}, {}, {}",
-                                    s.source(),
+                                    source(s),
                                     time::label(&view.time_zone),
                                     edits(s.changes.len()),
                                     s.id
@@ -185,9 +194,9 @@ impl Threads {
                                 )
                             }
                             Self::Agents => {
-                                let s = library.sessions.get(browser.session)?.agents.get(ix)?;
-                                let (name, content) = agent_row(s, p);
-                                (browser.harness, s, name, content, false)
+                                let root = library.sessions.get(browser.session)?;
+                                let (s, name, content) = browser.agent_row(root, ix, p)?;
+                                (browser.harness, s, name, content, cursor == ix)
                             }
                             Self::Candidates => {
                                 let col = statistics::candidate(browser, others, ix)?;
@@ -267,7 +276,7 @@ fn session_row(session: &Session, date: String, time: String, p: Palette) -> Div
         .child(
             row()
                 .gap_2()
-                .child(p.note(session.source()).flex_1().min_w_0().truncate())
+                .child(p.note(source(session)).flex_1().min_w_0().truncate())
                 .when(!session.changes.is_empty(), |r| {
                     r.child(p.note(edits(session.changes.len())).flex_shrink_0())
                 }),

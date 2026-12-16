@@ -93,7 +93,7 @@ impl Clock {
     }
 }
 
-fn union(mut spans: Vec<Span>) -> Vec<Span> {
+pub(super) fn union(mut spans: Vec<Span>) -> Vec<Span> {
     spans.sort_unstable_by_key(|s| s.start);
     let mut result: Vec<Span> = Vec::new();
     for span in spans {

@@ -52,6 +52,9 @@ pub(crate) struct Statistics {
     compactions_partial: bool,
     pub files: [Metric; 3],
     pub incomplete: bool,
+    pub ambiguous_usage: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    before_shutdown: Option<[Metric; 2]>,
     pub(super) records: usize,
     first: Option<String>,
     #[serde(skip)]
@@ -127,6 +130,8 @@ impl Statistics {
     }
 
     pub(super) fn usage(&mut self, input: Option<u64>, output: Option<u64>) {
+        self.restore_own_usage();
+        self.ambiguous_usage = false;
         self.timeline.usage(input, output);
         for (total, delta) in [(&mut self.input, input), (&mut self.output, output)] {
             if let Some(value) = delta {
@@ -134,6 +139,22 @@ impl Statistics {
             } else {
                 total.partial = true;
             }
+        }
+    }
+
+    pub(super) fn shutdown_usage(&mut self, input: Option<u64>, output: Option<u64>) {
+        self.before_shutdown
+            .get_or_insert([self.input, self.output]);
+        self.total_usage(input, output);
+    }
+
+    // Un dernier événement ou un export peut révéler des enfants après le
+    // bilan de session. Ne garder alors que les relevés attribuables au fil.
+    pub(super) fn restore_own_usage(&mut self) {
+        if let Some([input, output]) = self.before_shutdown.take() {
+            self.input = input;
+            self.output = output;
+            self.ambiguous_usage = input.value.is_none() && output.value.is_none();
         }
     }
 
@@ -147,7 +168,15 @@ impl Statistics {
         }
     }
 
-    pub(super) fn resolve_usage(&mut self) {
+    pub(super) fn resolve_usage(&mut self, has_children: bool) {
+        // Avec des descendants, seuls les chats rattachés au fil isolent
+        // sa consommation. Le total d’invocation peut les inclure.
+        if has_children {
+            self.ambiguous_usage = self.input.value.is_none()
+                && self.output.value.is_none()
+                && self.agent_totals.iter().any(|m| m.value.is_some());
+            return;
+        }
         // Les totaux d’invocation couvrent déjà les requêtes chat.
         for (metric, total) in [&mut self.input, &mut self.output]
             .into_iter()
@@ -194,6 +223,8 @@ impl Statistics {
     // commune, conserver une source par mesure et signaler la couverture incertaine.
     pub(super) fn supplement(&mut self, spans: Self) {
         self.include_start(&spans);
+        self.ambiguous_usage |=
+            spans.ambiguous_usage && self.input.value.is_none() && self.output.value.is_none();
         self.costs.supplement(spans.costs);
         if self.turns.value.is_none() && spans.turns.value.is_some() {
             self.turns = spans.turns;
