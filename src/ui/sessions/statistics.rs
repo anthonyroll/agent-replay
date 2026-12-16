@@ -607,6 +607,10 @@ pub(super) fn format_metric(metric: Metric, duration: bool) -> String {
     text
 }
 
+fn percentage(value: u64, base: u64) -> String {
+    format!("{:.1}", value as f64 * 100. / base as f64).replace('.', ",")
+}
+
 fn difference(base: Metric, other: Metric, duration: bool) -> Option<String> {
     if base.partial || other.partial {
         return None;
@@ -619,7 +623,7 @@ fn difference(base: Metric, other: Metric, duration: bool) -> Option<String> {
     let diff = a.abs_diff(b);
     let mut text = format!("{sign}{}", amount(diff, duration));
     if a != 0 {
-        let percent = format!("{:.1}", diff as f64 * 100. / a as f64).replace('.', ",");
+        let percent = percentage(diff, a);
         text.push_str(&format!(" · {sign}{percent} %"));
     }
     Some(text)

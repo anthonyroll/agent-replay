@@ -194,6 +194,7 @@ pub(super) fn summary(
         .rounded_md()
         .children(items.map(|(id, name, value)| {
             let mut item = if name == PEAK
+                && value.value.is_some()
                 && let Some(limit) = capacity
             {
                 display(

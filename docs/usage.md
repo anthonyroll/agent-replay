@@ -60,7 +60,7 @@ Un total partiel ne cumule que les valeurs observées de la catégorie. Quand se
 
 ## Index local
 
-Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils et des appels à rapprocher, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Sans identifiant d’appel, une empreinte permet de retrouver l’édition. L’index exclut les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
+Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils et des appels à rapprocher, les titres explicites, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Sans identifiant d’appel, une empreinte permet de retrouver l’édition. L’index exclut les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
 
 Au lancement et avec **Actualiser**, AgentReplay recherche les sources du périmètre courant et vérifie leurs métadonnées. Il relit en entier chaque journal ajouté ou modifié et réutilise les données des journaux inchangés. Si une écriture s’arrête au milieu d’une ligne, la prochaine actualisation prend en compte la ligne terminée. Les sources disparues, illisibles ou exclues ne contribuent plus aux sessions.
 
@@ -129,7 +129,7 @@ Avant de partager une capture, vérifie les diffs. Ils peuvent contenir du code 
 
 **Synthèse** présente la durée active, les tokens consommés, le pic de contexte et sa capacité connue, les compactages et les erreurs du fil ouvert. La timeline de la session inclut aussi l’activité des sous-agents. Clique sur la valeur des compactages pour retrouver leur état. Survole une mesure ou utilise Tab pour lire sa valeur exacte avec son unité. Les écarts sont calculés avant arrondi.
 
-**Mode détaillé** déplie les pistes et les mesures sous la timeline. Reviens au **Mode simple** pour les replier sans déplacer le curseur. Ce choix s’applique aux quatre bibliothèques et reste local. Dans **Couleurs**, choisis l’indicateur avec les flèches puis une teinte. **Neutre** retire ce choix pour le seul indicateur affiché. Les valeurs inconnues restent neutres.
+**Mode détaillé** déplie les pistes et les mesures sous la timeline. Chaque sous-agent a sa propre durée active et son compteur de tokens. Le cumul inclut le fil principal et tous ses descendants. Reviens au **Mode simple** pour les replier sans déplacer le curseur. Ce choix s’applique aux quatre bibliothèques et reste local. Dans **Couleurs**, choisis l’indicateur avec les flèches puis une teinte. **Neutre** retire ce choix pour le seul indicateur affiché. Les valeurs inconnues restent neutres.
 
 Le taux d’échec porte sur les appels terminés identifiés du fil. Le cache rapporte les entrées réutilisées aux entrées totales compatibles de Codex. L’application additionne les entrées et les sorties une seule fois. La fréquence indique le nombre de compactages pour cent tours. Si la base manque, est nulle ou incertaine, le taux reste indisponible. Les temps d’outils et d’attente regroupent séparément les intervalles attestés qui se chevauchent.
 

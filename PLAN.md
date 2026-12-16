@@ -78,16 +78,19 @@ Les travaux délégués ont couvert les taux, les intervalles par fil et le filt
 
 Les essais sur données fictives couvrent la navigation au clavier et à la souris, le retour au fil et à la période, les valeurs partielles, les deux thèmes et la reprise avec un index chaud. La réutilisation du cache exige des compteurs compatibles. La présence de RTK est réévaluée dans le PATH à chaque chargement, sans exécution.
 
+**Revue.** Le test de reprise vérifie qu’un renommage Copilot ou Claude Code étranger au fil ne change pas son titre. Les taux et les écarts partagent leur formatage. Les cumuls de l’arbre et de la synthèse utilisent le même calcul. Le parcours des trois sous-agents contrôle leurs mesures distinctes et le cumul partiel de 150 tokens. Le changement de mode modifie la densité des pistes en conservant la période et le curseur.
+
 **Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, avec deux binaires de test isolés en profil de développement sans symboles, hors compilation.
 
 | Version | Cinq démarrages à froid (ms) | Médiane | Cinq démarrages à chaud (ms) | Médiane |
 | --- | --- | ---: | --- | ---: |
 | `34b5738` | 894,1 · 910,6 · 825,0 · 885,8 · 902,2 | 894,1 | 406,5 · 978,6 · 904,2 · 885,3 · 892,6 | 892,6 |
-| Tâche 19 | 742,6 · 440,0 · 438,5 · 429,7 · 450,7 | 440,0 | 432,6 · 411,6 · 450,9 · 429,9 · 418,8 | 429,9 |
+| Tâche 19 avant revue | 742,6 · 440,0 · 438,5 · 429,7 · 450,7 | 440,0 | 432,6 · 411,6 · 450,9 · 429,9 · 418,8 | 429,9 |
+| Tâche 19 après revue | 882,5 · 434,8 · 428,2 · 434,8 · 421,7 | 434,8 | 452,3 · 422,1 · 426,7 · 422,2 · 433,6 | 426,7 |
 
-Dans les deux versions, chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+Sur les trois séries, chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
 
-**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import passe de 24,5 à 34,0 ms et le chargement de 866,8 à 913,4 ms. Le zoom passe de 26,4 à 28,7 ms, le déplacement de 25,7 à 31,5 ms et le pic mémoire de 102 864 à 103 064 Kio. Les variations de ces mesures isolées et des démarrages ne permettent pas de conclure à un gain ou à une régression durable.
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, entre `34b5738` et la version après revue, la première trame après import passe de 24,5 à 36,3 ms et le chargement de 866,8 à 923,0 ms. Le zoom passe de 26,4 à 33,4 ms, le déplacement de 25,7 à 33,3 ms et le pic mémoire de 102 864 à 103 332 Kio. Les variations de ces mesures isolées et des démarrages ne permettent pas de conclure à un gain ou à une régression durable.
 
 ### 16 décembre 2026 — Tâche 26, sous-agents en parallèle
 

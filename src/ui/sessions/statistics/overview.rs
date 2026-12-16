@@ -100,9 +100,8 @@ pub(in crate::ui::sessions) fn details(
         |id: &'static str, name: &'static str, pair: Option<(u64, u64)>, unit: &'static str| {
             let mut line = row().gap_2().py_1().child(p.note(name).flex_1());
             if let Some((n, d)) = pair {
-                let percent = format!("{:.1}", n as f64 * 100. / d as f64)
-                    .trim_end_matches(".0")
-                    .replace('.', ",");
+                let percent = super::percentage(n, d);
+                let percent = percent.trim_end_matches(",0");
                 let text = format!("{percent} % · {n} / {d} {unit}");
                 line = line.child(display(view, id, name, text.clone(), text, true));
             } else {
@@ -117,28 +116,7 @@ pub(in crate::ui::sessions) fn details(
     div().mt_3()
         .child(heading("Mesures du fil"))
         .child(row().gap_4().child(activity).child(edits))
-        .when(!session.agents.is_empty(), |d| {
-            let threads = std::iter::once(session).chain(&session.agents);
-            let mut total = metric(None, false);
-            let mut complete_scope = true;
-            for thread in threads {
-                let own = thread.stats.consumed_tokens();
-                if thread.stats.ambiguous_usage {
-                    complete_scope = false;
-                    break;
-                }
-                total.partial |= own.partial || own.value.is_none();
-                if let Some(n) = own.value {
-                    total.value = total.value.unwrap_or(0).checked_add(n);
-                    if total.value.is_none() { break; }
-                }
-            }
-            let value = if complete_scope { total } else { metric(None, false) };
-            d.child(row().gap_2().py_2()
-                .child(p.note(format!("Cumul des {} fils · tokens", session.agents.len()+1)).flex_1())
-                .child(reading(view, "all-threads-consumed", measures::CONSUMED, value)))
-                .child(p.note("Sous-agents présente les mesures de chaque fil et de ses descendants."))
-        })
+        .when(!session.agents.is_empty(), |d| d.child(threads(view, session, p)))
         .child(p.note("— Indisponible     * Total partiel").mt_2())
         .child(p.note("Durées des outils et attentes explicites sans chevauchement. Délai depuis le premier événement daté. Une relecture ne prouve pas une correction."))
         .child(heading("Taux du fil").mt_4())
@@ -147,6 +125,66 @@ pub(in crate::ui::sessions) fn details(
         .child(rate("compaction-rate", measures::FREQUENCY, frequency, "tours"))
         .child(p.note("Appels identifiés et dédupliqués, entrées incluant le cache, compactages pour 100 tours. Une base absente, nulle ou incertaine exclut le taux."))
         .child(costs(session, view, p))
+}
+
+fn threads(view: &AgentReplay, session: &crate::imports::Session, p: Palette) -> Div {
+    let trace = view.browsers().0.timeline.trace();
+    let total = super::super::agents::tokens_for(std::iter::once(session).chain(&session.agents));
+    let cell = || div().flex_1().min_w_0().text_right();
+    div()
+        .mt_3()
+        .when(view.indicators.detailed, |d| {
+            d.child(
+                row()
+                    .child(p.note("Sous-agents").flex_1())
+                    .child(cell().child(p.note(measures::ACTIVE)))
+                    .child(cell().child(p.note(measures::CONSUMED))),
+            )
+            .children(session.agents.iter().enumerate().map(|(i, agent)| {
+                let lane = trace.and_then(|t| t.lanes.get(&Some(i)));
+                let active =
+                    milliseconds(lane.and_then(|l| l.active), lane.is_some_and(|l| l.partial));
+                row()
+                    .py_1()
+                    .child(
+                        p.note(super::agent_label(agent))
+                            .flex_1()
+                            .min_w_0()
+                            .truncate(),
+                    )
+                    .child(cell().child(reading(
+                        view,
+                        format!("agent-active-{}", agent.id),
+                        measures::ACTIVE,
+                        active,
+                    )))
+                    .child(cell().child(reading(
+                        view,
+                        format!("agent-consumed-{}", agent.id),
+                        measures::CONSUMED,
+                        agent.stats.consumed_tokens(),
+                    )))
+            }))
+        })
+        .child(
+            row()
+                .gap_2()
+                .py_2()
+                .child(
+                    p.note(format!(
+                        "Cumul des {} fils · tokens",
+                        session.agents.len() + 1
+                    ))
+                    .flex_1(),
+                )
+                .child(reading(
+                    view,
+                    "all-threads-consumed",
+                    measures::CONSUMED,
+                    total.unwrap_or_default(),
+                )),
+        )
+        .child(p.note("Sous-agents présente les mesures de chaque fil et de ses descendants."))
 }
 
 fn line(label: &str, values: [String; 3], p: Palette) -> Div {

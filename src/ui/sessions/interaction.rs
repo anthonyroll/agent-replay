@@ -1061,6 +1061,29 @@ async fn parallel_tracks_share_the_session_clock(cx: &mut TestAppContext) {
     let handle = open_context(cx, 0, "tests/fixtures/parallel/events.jsonl").await;
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        window.click("detail-mode", cx);
+        assert_eq!(
+            window.find("summary-consumed").label(),
+            Some("Tokens consommés · 100 tokens")
+        );
+        assert_eq!(
+            window.find("agent-consumed-calcul").label(),
+            Some("Tokens consommés · 20 tokens")
+        );
+        assert_eq!(
+            window.find("agent-active-calcul").label(),
+            Some("Durée active · 600000 ms")
+        );
+        assert_eq!(
+            window.find("agent-consumed-revue").label(),
+            Some("Tokens consommés · Indisponible")
+        );
+        assert_eq!(
+            window.find("all-threads-consumed").label(),
+            Some("Tokens consommés · 150 tokens (partiel)")
+        );
+        window.click("detail-mode", cx);
+        assert!(window.try_find("agent-consumed-calcul").is_none());
         click_label(window, "Sous-agents (3)", cx);
         let rows = window
             .within("agent-list")
