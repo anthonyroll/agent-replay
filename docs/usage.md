@@ -274,7 +274,9 @@ Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1)
 
 ## Vérification
 
-À l’ouverture, à la réouverture et à chaque nouveau push sur une PR, [GitHub Actions](../.github/workflows/ci.yml) vérifie les liens et le sommaire des fiches, le formatage, la compilation, les tests Rust et Clippy sous Ubuntu 24.04. Un nouveau push annule l’exécution précédente de la même PR.
+À l’ouverture, à la réouverture et à chaque nouveau push sur une PR, le job obligatoire **Vérifications** de [GitHub Actions](../.github/workflows/ci.yml) contrôle les liens locaux, le sommaire des fiches et l’absence de journaux versionnés hors des données fictives. Un nouveau push annule l’exécution précédente de la même PR.
+
+Si la PR ne modifie que des fichiers `.md` à la racine ou sous `docs/`, ces contrôles suffisent. Toute autre modification, même celle d’un fichier comme `tests/fixtures/review/AGENTS.md`, déclenche aussi le formatage, la compilation, les tests Rust et GPUI et Clippy sous Ubuntu 24.04.
 
 Par défaut, l’agent transmet le lien de la PR dès sa publication et termine la session. Les vérifications continuent sur GitHub. Tu peux consulter le résultat plus tard dans la PR ou avec `gh pr checks <numéro>`, sans relancer la suite en local.
 

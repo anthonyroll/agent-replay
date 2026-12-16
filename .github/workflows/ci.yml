@@ -20,22 +20,37 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
+          fetch-depth: 2
           persist-credentials: false
+
+      - name: Détecter les PR de documentation seule
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Comparer la fusion à sa base sur toute la PR. En cas de doute, garder la suite complète.
+          if git diff --quiet --no-renames "$BASE_SHA" HEAD -- \
+            ':(top,glob,exclude)*.md' ':(top,glob,exclude)docs/**/*.md'; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Liens et sommaire des fiches
         shell: pwsh
         run: ./scripts/check-docs.ps1
 
       - name: Formatage
+        if: steps.changes.outputs.docs_only != 'true'
         run: cargo fmt --check
 
       - name: Dépendances Linux de GPUI
+        if: steps.changes.outputs.docs_only != 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends build-essential pkg-config \
             libfontconfig-dev libwayland-dev libxkbcommon-dev libegl1 libgl1-mesa-dri
 
       - uses: actions/cache@v5
+        if: steps.changes.outputs.docs_only != 'true'
         with:
           path: |
             ~/.cargo/registry/index
@@ -44,10 +59,13 @@ jobs:
           key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.toml', 'Cargo.lock') }}
 
       - name: Compilation
+        if: steps.changes.outputs.docs_only != 'true'
         run: cargo check --locked --quiet
 
       - name: Tests Rust et E2E GPUI
+        if: steps.changes.outputs.docs_only != 'true'
         run: cargo test --locked --quiet
 
       - name: Clippy
+        if: steps.changes.outputs.docs_only != 'true'
         run: cargo clippy --locked --quiet --all-targets -- -D warnings
