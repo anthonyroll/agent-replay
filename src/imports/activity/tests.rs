@@ -40,6 +40,39 @@ fn exchanges_keep_repeated_reads_and_intervening_actions_in_journal_order() {
 }
 
 #[test]
+fn exchanges_keep_the_model_change_on_an_intermediate_message() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let tr = conversation(vec![
+        json!({"type":"user.message","data":{"content":"Relis"}}),
+        json!({"type":"assistant.usage","data":{"model":"a"}}),
+        json!({"type":"assistant.message","data":{"phase":"commentary","content":"Je continue.","model":"b"}}),
+    ]);
+    assert_eq!(
+        tr.exchanges
+            .groups
+            .iter()
+            .map(|g| g.step)
+            .collect::<Vec<_>>(),
+        [Step::Request, Step::Model, Step::Message]
+    );
+}
+
+#[test]
+fn exchanges_do_not_promote_a_message_interrupted_by_an_error() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let tr = conversation(vec![
+        json!({"type":"user.message","data":{"content":"Relis"}}),
+        json!({"type":"assistant.turn_start","data":{"turnId":"t"}}),
+        json!({"type":"assistant.message","data":{"content":"Je continue."}}),
+        json!({"type":"session.error","data":{"error":"Interruption"}}),
+        json!({"type":"assistant.turn_end","data":{"turnId":"t"}}),
+    ]);
+    assert_eq!(tr.exchanges.groups[1].step, Step::Message);
+}
+
+#[test]
 fn exchanges_keep_explicit_model_changes_and_split_on_missing_requests() {
     use super::exchanges::Step;
     use serde_json::json;

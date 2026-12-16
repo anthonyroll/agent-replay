@@ -125,6 +125,14 @@ impl Line {
     fn label(self, tr: &Trace, agent: &str, zone: &TimeZone) -> String {
         let e = &tr.events[self.event];
         match self.content {
+            Content::Event(Step::Model) => e
+                .fact
+                .as_ref()
+                .and_then(|f| f.model.as_deref())
+                .map_or_else(
+                    || e.label.clone(),
+                    |model| format!("Changement de modèle · {model}"),
+                ),
             Content::Messages => "Messages intermédiaires".into(),
             Content::Before => "Avant la période · Vous".into(),
             Content::Agent(n) => format!(
@@ -289,11 +297,24 @@ impl History {
                     .map(agent_label)
                     .unwrap_or_else(|| browser.harness.label().to_owned());
                 let mut label = line.label(tr, &agent, zone);
+                // Les indices de piste restent ceux de la bibliothèque, même pour les descendants.
+                let parent = thread.and_then(|t| t.parent_id.as_deref());
+                let nested = parent.is_some_and(|id| id != root.id);
+                if matches!(line.content, Content::Agent(_)) && nested {
+                    if let Some(parent) = root.agents.iter().find(|a| Some(a.id.as_str()) == parent)
+                    {
+                        label.push_str(&format!(" · Parent · {}", agent_label(parent)));
+                    } else {
+                        label.push_str(" · Parent absent ou ambigu");
+                    }
+                }
                 let mut body = None;
                 let mut limit = 2;
                 if matches!(
                     line.content,
-                    Content::Event(_) | Content::Before | Content::Technical
+                    Content::Event(Step::Message | Step::Request | Step::Answer)
+                        | Content::Before
+                        | Content::Technical
                 ) && let Some(fact) = &e.fact
                 {
                     match &fact.kind {
@@ -321,7 +342,9 @@ impl History {
                         _ => {}
                     }
                 }
-                if e.agent.is_some() && !matches!(line.content, Content::Agent(_)) && body.is_none()
+                if e.agent.is_some()
+                    && !matches!(line.content, Content::Agent(_))
+                    && (body.is_none() || matches!(line.content, Content::Event(Step::Request)))
                 {
                     label = format!("{agent} · {label}");
                 }
@@ -335,7 +358,13 @@ impl History {
                         | Content::Group { .. }
                         | Content::Before
                 );
-                let selected = selectable && timeline.cursor == i;
+                let also_message = line.content == Content::Event(Step::Model)
+                    && h.rows.get(ix + 1).is_some_and(|next| next.event == i);
+                let selected = selectable && timeline.cursor == i && !also_message;
+                let command = matches!(
+                    line.content,
+                    Content::Event(Step::Action(ActionKind::Command))
+                );
                 let (mark, color) = line.marker(p);
                 let mut role = row().gap_1().min_w_0().h(rems(1.5));
                 if body.is_some() {
@@ -356,6 +385,9 @@ impl History {
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .when(command, |s| {
+                            s.font_family("JetBrains Mono").text_size(rems(0.875))
+                        })
                         .when(body.is_some(), |s| {
                             s.font_weight(FontWeight::SEMIBOLD).text_size(rems(0.9375))
                         })
@@ -379,6 +411,7 @@ impl History {
                     content = content.child(p.note(meta.clone()).truncate());
                 }
                 let id = match line.content {
+                    Content::Event(Step::Model) => format!("history-model-{i}"),
                     Content::Agent(_) => format!("history-branch-{i}"),
                     Content::Messages => format!("history-messages-{i}"),
                     Content::Exchange { .. } => format!("history-block-{i}"),
@@ -474,7 +507,10 @@ impl History {
                     .when(selected, |s| s.bg(p.selected))
                     .when(!selected && timeline.hover == Some(i), |s| s.bg(p.hover))
                     .child(rail)
-                    .when(e.agent.is_some(), |s| s.pl_1())
+                    .when(
+                        e.agent.is_some(),
+                        |s| if nested { s.pl_2() } else { s.pl_1() },
+                    )
                     .on_mouse_move(cx.listener(move |v, _, _, cx| {
                         let t = &mut v.current_browser().timeline;
                         if t.hover != Some(i) {
@@ -531,7 +567,12 @@ impl History {
                             .aria_label(day),
                     );
                 }
-                let block = block.child(entry);
+                let block = block
+                    .when(
+                        ix > 0 && line.content == Content::Event(Step::Request),
+                        |s| s.pt_1(),
+                    )
+                    .child(entry);
                 if !cx.reduce_motion()
                     && (selected && h.animated.is_none()
                         || line

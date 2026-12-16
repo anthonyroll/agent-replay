@@ -66,6 +66,9 @@ impl Exchanges {
                 .and_then(|f| f.technical_id.as_deref())
                 .map(|id| (e.agent, id));
             let turn = fact.and_then(|f| f.turn.as_deref());
+            if e.track == Track::Error {
+                thread.answer = None;
+            }
             if matches!(kind, Some(MissingRequest)) {
                 *thread = Thread::default();
                 history.partial = true;
@@ -75,7 +78,9 @@ impl Exchanges {
                 thread.exchange = Some(i);
                 thread.turn = turn;
                 thread.answer = None;
-            } else if matches!(kind, Some(TurnStart)) || turn.is_some() {
+            } else if !matches!(kind, Some(Result { .. }))
+                && (matches!(kind, Some(TurnStart)) || turn.is_some())
+            {
                 if thread.turn.is_some() && thread.turn != turn {
                     *thread = Thread::default();
                 }
@@ -166,6 +171,17 @@ impl Exchanges {
             steps[i] = Some((step, *thread.exchange.get_or_insert(i), thread.request));
         }
         for (i, entry) in steps.into_iter().enumerate() {
+            // Une ligne peut attester à la fois un changement de modèle et un message.
+            if events[i].fact.as_ref().is_some_and(|f| f.model.is_some())
+                && !matches!(entry, Some((Step::Model, ..)))
+            {
+                history.groups.push(Group {
+                    step: Step::Model,
+                    exchange: entry.map_or(i, |(_, exchange, _)| exchange),
+                    request: entry.and_then(|(_, _, request)| request),
+                    items: vec![i],
+                });
+            }
             let Some((step, exchange, request)) = entry else {
                 continue;
             };

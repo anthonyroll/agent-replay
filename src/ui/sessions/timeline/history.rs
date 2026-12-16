@@ -3,7 +3,7 @@ pub(super) use render::{description, summary};
 
 use super::{Timeline, Trace};
 use crate::imports::activity::{
-    exchanges::Step,
+    exchanges::{Group, Step},
     narrative::{ActionKind, FactKind},
 };
 use gpui_kit::{FocusHandle, ListAlignment, ListOffset, ListState, Window, px};
@@ -119,7 +119,65 @@ fn read_files(tr: &Trace, items: &[usize]) -> Option<usize> {
     Some(files.len())
 }
 
+fn group_counts(
+    groups: &[Group],
+    range: &Range<usize>,
+    selected: Option<usize>,
+) -> HashMap<usize, Counts> {
+    let mut counts = HashMap::<usize, Counts>::with_capacity(groups.len().min(4096));
+    for g in groups {
+        if !matches!(g.step, Step::Action(_) | Step::Message) {
+            continue;
+        }
+        let items = &g.items[within(&g.items, range)];
+        if items.is_empty() {
+            continue;
+        }
+        let count = counts.entry(g.exchange).or_default();
+        if matches!(g.step, Step::Action(_)) {
+            count.groups += 1;
+            if g.step == Step::Action(ActionKind::Edit) {
+                count.edits += items.len();
+            }
+        }
+        count.messages |= g.step == Step::Message;
+        count.reveal_messages |= g.step == Step::Message && selected == items.first().copied();
+        count.reveal |= selected.is_some_and(|i| items.binary_search(&i).is_ok());
+    }
+    counts
+}
+
 impl History {
+    fn branches(
+        &self,
+        tr: &Trace,
+        range: Range<usize>,
+        selected: Option<usize>,
+        rows: &mut Vec<Line>,
+    ) -> HashSet<usize> {
+        let mut lanes = HashMap::<usize, (usize, usize)>::new();
+        if !tr.lanes.is_empty() {
+            for i in range {
+                let e = &tr.events[i];
+                if let Some(agent) = e.agent {
+                    lanes.entry(agent).or_insert((i, 0)).1 +=
+                        usize::from(e.track == crate::imports::activity::Track::Error);
+                }
+            }
+        }
+        let mut opened = HashSet::new();
+        for (agent, (i, errors)) in lanes {
+            let key = Fold::Agent(agent);
+            let open = self.choices.get(&key) == Some(&true)
+                || selected.is_some_and(|n| tr.events[n].agent == Some(agent));
+            if open {
+                opened.insert(agent);
+            }
+            rows.push(Line::new(i, Content::Agent(errors)).fold(key, open));
+        }
+        opened
+    }
+
     // La liste virtualisée recrée uniquement les contrôles visibles à chaque trame.
     pub(super) fn keyboard_preview(&self, window: &Window) -> Option<usize> {
         self.visible_controls
@@ -138,48 +196,13 @@ impl History {
             return range.map(|i| Line::new(i, Content::Technical)).collect();
         }
         let selected = self.revealed.filter(|i| range.contains(i));
-        let mut lanes = HashMap::<usize, (usize, usize)>::new();
-        if !tr.lanes.is_empty() {
-            for i in range.clone() {
-                let e = &tr.events[i];
-                if let Some(agent) = e.agent {
-                    lanes.entry(agent).or_insert((i, 0)).1 +=
-                        usize::from(e.track == crate::imports::activity::Track::Error);
-                }
-            }
-        }
         let groups = &tr.exchanges.groups;
         let groups = &groups[groups.partition_point(|g| *g.items.last().unwrap() < range.start)
             ..groups.partition_point(|g| g.items[0] < range.end)];
-        let mut counts = HashMap::<usize, Counts>::with_capacity(groups.len().min(4096));
-        for g in groups {
-            if !matches!(g.step, Step::Action(_) | Step::Message) {
-                continue;
-            }
-            let items = &g.items[within(&g.items, &range)];
-            let count = counts.entry(g.exchange).or_default();
-            if matches!(g.step, Step::Action(_)) {
-                count.groups += 1;
-                if g.step == Step::Action(ActionKind::Edit) {
-                    count.edits += items.len();
-                }
-            }
-            count.messages |= g.step == Step::Message;
-            count.reveal_messages |= g.step == Step::Message && selected == items.first().copied();
-            count.reveal |= selected.is_some_and(|i| items.binary_search(&i).is_ok());
-        }
+        let mut counts = group_counts(groups, &range, selected);
         let mut rows = Vec::with_capacity(groups.len());
-        let mut opened = HashSet::new();
+        let opened = self.branches(tr, range.clone(), selected, &mut rows);
         let choice = |key, default| self.choices.get(&key).copied().unwrap_or(default);
-        for (agent, (i, errors)) in lanes {
-            let key = Fold::Agent(agent);
-            let open =
-                choice(key, false) || selected.is_some_and(|n| tr.events[n].agent == Some(agent));
-            if open {
-                opened.insert(agent);
-            }
-            rows.push(Line::new(i, Content::Agent(errors)).fold(key, open));
-        }
         let mut exchanges = HashSet::new();
         for g in groups {
             let items = &g.items[within(&g.items, &range)];
@@ -205,6 +228,7 @@ impl History {
                 let open = count.reveal || manual.unwrap_or((1..5).contains(&count.groups));
                 if !count.block_shown
                     && (g.request.is_some_and(|i| range.contains(&i))
+                        || manual.is_some()
                         || count.groups >= 5
                         || count.messages)
                 {
@@ -311,7 +335,7 @@ impl Timeline {
             h.rows = rows;
         }
         if scroll
-            && let Some(item_ix) = h.rows.iter().position(|r| {
+            && let Some(item_ix) = h.rows.iter().rposition(|r| {
                 r.event == self.cursor
                     && matches!(r.content, Content::Event(_) | Content::Technical)
             })

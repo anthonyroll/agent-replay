@@ -170,6 +170,146 @@ fn error_text(value: &Value) -> Option<String> {
         .map(str::to_owned)
 }
 
+fn tool_action(
+    source: &Value,
+    data: &Value,
+    item: Option<&Value>,
+    track: Track,
+) -> (FactKind, Option<String>) {
+    let name = first([
+        &source["name"],
+        &source["tool"],
+        &source["toolName"],
+        &data["name"],
+        &data["toolName"],
+    ])
+    .or_else(|| {
+        item.and_then(|item| match text(&item["type"])? {
+            "CommandExecution" | "command_execution" => Some("exec_command"),
+            "FileChange" | "file_change" => Some("edit"),
+            "WebSearch" | "web_search" => Some("web_search"),
+            "ImageView" | "image_view" => Some("view"),
+            _ => None,
+        })
+    })
+    .unwrap_or("Outil")
+    .to_owned();
+    let args = [
+        &source["input"],
+        &source["args"],
+        &source["arguments"],
+        &data["arguments"],
+    ]
+    .into_iter()
+    .find_map(arguments);
+    let target = args
+        .as_ref()
+        .and_then(target)
+        .or_else(|| item.and_then(target));
+    let operation = args.filter(nonempty).and_then(|args| {
+        // L'identité de l'opération ne sert qu'au rapprochement en mémoire.
+        let server = first([
+            &source["namespace"],
+            &source["server"],
+            &data["namespace"],
+            &data["mcpConfigServerName"],
+            &data["mcpServerName"],
+        ])
+        .unwrap_or_default();
+        let key = format!("{server:?}:{name:?}:{args}");
+        (key.len() <= 4096 && name != "Outil").then_some(key)
+    });
+    (
+        FactKind::Action {
+            nature: action_kind(&name, track),
+            name,
+            target,
+        },
+        operation,
+    )
+}
+
+fn tool_result(source: &Value, track: Track) -> FactKind {
+    let success = crate::imports::codex::status_failed(source)
+        .map(|b| !b)
+        .or_else(|| source["is_error"].as_bool().map(|b| !b))
+        .or_else(|| match text(&source["status"]) {
+            Some("ERROR") => Some(false),
+            Some("DONE") => Some(true),
+            _ => None,
+        })
+        .or_else(|| (track == Track::Error).then_some(false));
+    let error = error_text(&source["error"]);
+
+    FactKind::Result {
+        success,
+        blocked: false,
+        error,
+    }
+}
+
+fn message_or_skill(
+    kind: Kind,
+    event: &Value,
+    data: &Value,
+    track: Track,
+    ordinal: usize,
+) -> FactKind {
+    if ordinal != 0 {
+        return FactKind::Technical;
+    }
+    let event_type = text(&event["type"]);
+    let subtype = text(&data["type"]);
+    let content = match kind {
+        Kind::Copilot => message(&data["content"]),
+        Kind::Codex if event_type == Some("response_item") && subtype == Some("message") => {
+            message(&data["content"])
+        }
+        Kind::Codex
+            if event_type == Some("event_msg")
+                && matches!(subtype, Some("user_message" | "agent_message")) =>
+        {
+            message(&data["message"])
+        }
+        Kind::Claude => message(&data["content"]),
+        Kind::Antigravity => message(&event["text"]).or_else(|| message(&event["content"])),
+        _ => None,
+    };
+    let role = match kind {
+        Kind::Copilot if event_type == Some("user.message") => Some("user"),
+        Kind::Copilot if event_type == Some("assistant.message") => Some("assistant"),
+        Kind::Codex if subtype == Some("user_message") => Some("user"),
+        Kind::Codex if subtype == Some("agent_message") => Some("assistant"),
+        Kind::Codex if subtype == Some("message") => text(&data["role"]),
+        Kind::Claude => event_type,
+        Kind::Antigravity if event_type == Some("USER_INPUT") => Some("user"),
+        Kind::Antigravity if event_type == Some("PLANNER_RESPONSE") => Some("assistant"),
+        _ => None,
+    };
+    match (role, content) {
+        (Some("user"), Some(s)) => FactKind::User(s),
+        (Some("user"), None) => FactKind::MissingRequest,
+        (Some("assistant"), Some(s)) => FactKind::Assistant {
+            text: s,
+            can_end_turn: kind == Kind::Copilot
+                && data["phase"].is_null()
+                && data["isFinal"] != false
+                && data["toolRequests"].as_array().is_none_or(Vec::is_empty),
+            final_attested: data["phase"] == "final_answer"
+                || data["stop_reason"] == "end_turn"
+                || data["isFinal"] == true,
+        },
+        _ if track == Track::Skill => FactKind::Action {
+            nature: ActionKind::Skill,
+            name: first([&data["name"], &data["skill"]])
+                .unwrap_or("Skill")
+                .to_owned(),
+            target: None,
+        },
+        _ => FactKind::Technical,
+    }
+}
+
 impl Story {
     pub(super) fn observe(
         &mut self,
@@ -259,78 +399,16 @@ impl Story {
                 .or(item)
                 .or_else(|| data.get("invocation"))
                 .unwrap_or(data);
-            let name = first([
-                &source["name"],
-                &source["tool"],
-                &source["toolName"],
-                &data["name"],
-                &data["toolName"],
-            ])
-            .or_else(|| {
-                item.and_then(|item| match text(&item["type"])? {
-                    "CommandExecution" | "command_execution" => Some("exec_command"),
-                    "FileChange" | "file_change" => Some("edit"),
-                    "WebSearch" | "web_search" => Some("web_search"),
-                    "ImageView" | "image_view" => Some("view"),
-                    _ => None,
-                })
-            })
-            .unwrap_or("Outil")
-            .to_owned();
-            let args = [
-                &source["input"],
-                &source["args"],
-                &source["arguments"],
-                &data["arguments"],
-            ]
-            .into_iter()
-            .find_map(arguments);
-            let target = args
-                .as_ref()
-                .and_then(target)
-                .or_else(|| item.and_then(target));
-            if let Some(args) = args.filter(nonempty) {
-                // L'identité de l'opération ne sert qu'au rapprochement en mémoire.
-                let server = first([
-                    &source["namespace"],
-                    &source["server"],
-                    &data["namespace"],
-                    &data["mcpConfigServerName"],
-                    &data["mcpServerName"],
-                ])
-                .unwrap_or_default();
-                let key = format!("{server:?}:{name:?}:{args}");
-                if key.len() <= 4096 && name != "Outil" {
-                    if let Some(id) = &id {
-                        self.pending.insert(id.clone(), key.clone());
-                    }
-                    operation = Some(key);
-                }
+            let (action, key) = tool_action(source, data, item, sample.track);
+            if let (Some(id), Some(key)) = (&id, &key) {
+                self.pending.insert(id.clone(), key.clone());
             }
-            FactKind::Action {
-                nature: action_kind(&name, sample.track),
-                name,
-                target,
-            }
+            operation = key;
+            action
         } else if edge == Some(Edge::ToolEnd) {
             operation = id.as_ref().and_then(|id| self.pending.remove(id));
             let source = block.or(item).unwrap_or(data);
-            let success = crate::imports::codex::status_failed(source)
-                .map(|b| !b)
-                .or_else(|| source["is_error"].as_bool().map(|b| !b))
-                .or_else(|| match text(&source["status"]) {
-                    Some("ERROR") => Some(false),
-                    Some("DONE") => Some(true),
-                    _ => None,
-                })
-                .or_else(|| (sample.track == Track::Error).then_some(false));
-            let error = error_text(&source["error"]);
-
-            FactKind::Result {
-                success,
-                blocked: false,
-                error,
-            }
+            tool_result(source, sample.track)
         } else if kind == Kind::Copilot && event_type == Some("session.model_change") {
             FactKind::ModelChange
         } else if sample.track == Track::Compaction {
@@ -359,58 +437,7 @@ impl Story {
                 error: None,
             }
         } else {
-            let content = match kind {
-                Kind::Copilot => message(&data["content"]),
-                Kind::Codex
-                    if event_type == Some("response_item") && subtype == Some("message") =>
-                {
-                    message(&data["content"])
-                }
-                Kind::Codex
-                    if event_type == Some("event_msg")
-                        && matches!(subtype, Some("user_message" | "agent_message")) =>
-                {
-                    message(&data["message"])
-                }
-                Kind::Claude if ordinal == 0 => message(&data["content"]),
-                Kind::Antigravity => message(&event["text"]).or_else(|| message(&event["content"])),
-                _ => None,
-            };
-            let role = match kind {
-                Kind::Copilot if event_type == Some("user.message") => Some("user"),
-                Kind::Copilot if event_type == Some("assistant.message") => Some("assistant"),
-                Kind::Codex if subtype == Some("user_message") => Some("user"),
-                Kind::Codex if subtype == Some("agent_message") => Some("assistant"),
-                Kind::Codex if subtype == Some("message") => text(&data["role"]),
-                Kind::Claude => event_type,
-                Kind::Antigravity if event_type == Some("USER_INPUT") => Some("user"),
-                Kind::Antigravity if event_type == Some("PLANNER_RESPONSE") && ordinal == 0 => {
-                    Some("assistant")
-                }
-                _ => None,
-            };
-            match (role, content) {
-                (Some("user"), Some(s)) => FactKind::User(s),
-                (Some("user"), None) => FactKind::MissingRequest,
-                (Some("assistant"), Some(s)) => FactKind::Assistant {
-                    text: s,
-                    can_end_turn: kind == Kind::Copilot
-                        && data["phase"].is_null()
-                        && data["isFinal"] != false
-                        && data["toolRequests"].as_array().is_none_or(Vec::is_empty),
-                    final_attested: data["phase"] == "final_answer"
-                        || data["stop_reason"] == "end_turn"
-                        || data["isFinal"] == true,
-                },
-                _ if sample.track == Track::Skill => FactKind::Action {
-                    nature: ActionKind::Skill,
-                    name: first([&data["name"], &data["skill"]])
-                        .unwrap_or("Skill")
-                        .to_owned(),
-                    target: None,
-                },
-                _ => FactKind::Technical,
-            }
+            message_or_skill(kind, event, data, sample.track, ordinal)
         };
         let model = if model_changed && ordinal == 0 {
             match kind {

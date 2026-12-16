@@ -1333,6 +1333,21 @@ async fn agent_totals_cover_only_the_selected_branch(cx: &mut TestAppContext) {
         });
         window.render_frame(cx);
         click_label(window, "Codex", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let nested = (0..2)
+            .map(|i| window.find(format!("branch-{i}")))
+            .find(|row| row.label().unwrap().contains("tests"))
+            .unwrap();
+        assert!(
+            nested.label().unwrap().contains("Parent · calcul"),
+            "{:?}",
+            nested.label()
+        );
+        assert_eq!(nested.expanded(), Some(false));
         click_label(window, "Sous-agents (2)", cx);
         assert!(window.try_find("agent-track-exclu").is_none());
         assert!(

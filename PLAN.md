@@ -103,9 +103,11 @@ La première médiane à chaud dépasse de 12 ms la cible d’une seconde. Un se
 
 Chaque import à froid lit 8 782 octets. L’accueil à chaud et **Actualiser** relisent zéro octet. Ouvrir le diff Codex demande 299 octets. Sur une copie instrumentée, après deux secondes de stabilisation dans la synthèse Codex, cinq secondes au repos donnent zéro rendu, zéro import et zéro octet relu.
 
-Sur 60 000 événements avec pauses et chevauchements à 820 × 480, la première trame passe de 33,6 à 34,5 ms, la session chargée de 887 à 1 171 ms, le zoom de 30,1 à 43,0 ms et le déplacement de 32,8 à 42,9 ms. Le pic mémoire passe de 99 856 à 123 640 Kio. Les actions restent disponibles pendant le chargement. Sur 50 004 événements déjà chargés, le [test GPUI](src/ui/sessions/interaction.rs) atteint le compactage en 44,8 ms puis identifie la lecture précédente en 43,4 ms. Ces mesures automatisées excluent le temps de lecture humaine.
+**Revue.** Les branches imbriquées indiquent le nom du parent attesté. Une erreur qui interrompt le tour empêche de présenter le dernier message intermédiaire comme réponse finale. Un changement de modèle reste visible même s’il accompagne un message replié. Les mesures de démarrage et de repos précèdent ces corrections.
 
-**Vérification.** Les 70 parcours GPUI passent, dont les essais à 820 × 480 en clair et sombre, au clavier et à la souris. Le contrôle `-Ui` valide les liens, le formatage, la compilation, les 222 tests, Clippy et les deux essais WSLg séparés. Les avertissements Mesa n’ont pas interrompu les essais.
+**Grandes sessions après revue.** Sur 60 000 événements avec pauses et chevauchements à 820 × 480, la première trame passe de 38,0 à 37,4 ms, la session chargée de 913 à 1 223 ms, le zoom de 33,5 à 45,9 ms et le déplacement de 34,9 à 46,0 ms. Le pic mémoire passe de 99 504 à 119 524 Kio. Les actions restent disponibles pendant le chargement. Sur 50 004 événements déjà chargés, le [test GPUI](src/ui/sessions/interaction.rs) atteint le compactage en 32,1 ms puis identifie la lecture précédente en 32,5 ms. Ces mesures automatisées excluent le temps de lecture humaine.
+
+**Vérification.** Les 70 parcours GPUI passent, dont les essais à 820 × 480 en clair et sombre, au clavier et à la souris. Le contrôle `-Ui` valide les liens, le formatage, la compilation, les 224 tests, Clippy et les deux essais WSLg séparés. Les avertissements Mesa n’ont pas interrompu les essais.
 
 ### 16 décembre 2026 — Charte graphique et historique des échanges (#40)
 
