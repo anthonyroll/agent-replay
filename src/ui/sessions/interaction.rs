@@ -48,6 +48,12 @@ async fn context_tracks_the_last_observation_not_consumption(cx: &mut TestAppCon
         let handle = open_context(cx, interface, "tests/fixtures/context/events.jsonl").await;
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
+            assert!(window.try_find("context-current").is_none());
+            if mouse {
+                window.click("timeline-expand", cx);
+            } else {
+                window.press("d", cx);
+            }
             assert!(
                 window
                     .find("context-current")
@@ -64,9 +70,7 @@ async fn context_tracks_the_last_observation_not_consumption(cx: &mut TestAppCon
             }
             let current = window.find("context-current").label().unwrap().to_owned();
             assert!(
-                current.contains("10:00:01")
-                    && current.contains("85 000")
-                    && current.contains("85 %"),
+                current.contains("10:00") && current.contains("85 000") && current.contains("85 %"),
                 "{current}"
             );
             if mouse {
@@ -280,11 +284,17 @@ async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppCo
             let group = window.find("exchange-1");
             assert_eq!(group.expanded(), Some(false));
             assert!(
-                group.label().unwrap().contains("5 groupes"),
+                group
+                    .label()
+                    .unwrap()
+                    .contains("4 lectures · 1 recherche · 1 commande"),
                 "{:?}",
                 group.label()
             );
-            assert!(window.try_find("group-4").is_none());
+            assert!(window.try_find("category-4").is_none());
+            let date = window.find("timeline-summary").label().unwrap().to_owned();
+            assert!(date.starts_with("25 oct. 2026 · "), "{date}");
+            assert!(!date.contains("00:30") && !date.contains("+00:00"));
             let short = window.find("history-1").bounds().size.height;
             assert_eq!(short, px(66.));
             activate(window, cx, mouse, "exchange-1");
@@ -311,10 +321,10 @@ async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppCo
             }
             assert!(
                 window
-                    .find("group-4")
+                    .find("category-4")
                     .label()
                     .unwrap()
-                    .contains("2 lectures · 1 fichier")
+                    .contains("4 lectures · 1 fichier")
             );
             assert_eq!(window.find("history-4").selected(), Some(true));
             window.press("end", cx);
@@ -335,7 +345,9 @@ async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
-async fn history_four_groups_stay_open_and_hover_only_previews(cx: &mut TestAppContext) {
+async fn history_categories_preserve_detailed_groups_and_hover_only_previews(
+    cx: &mut TestAppContext,
+) {
     let dir = crate::imports::Fixtures::new();
     let path = dir.0.join("events.jsonl");
     std::fs::write(&path,r#"{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"quatre"}}
@@ -348,6 +360,17 @@ async fn history_four_groups_stay_open_and_hover_only_previews(cx: &mut TestAppC
     let handle = open_context(cx, 1, path.to_str().unwrap()).await;
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        assert_eq!(window.find("exchange-1").expanded(), Some(false));
+        assert!(
+            window
+                .find("exchange-1")
+                .label()
+                .unwrap()
+                .contains("2 lectures · 1 recherche · 1 commande")
+        );
+        assert!(window.try_find("history-2").is_none());
+        window.click("detail-mode", cx);
+        window.click("timeline-expand", cx);
         assert_eq!(window.find("exchange-1").expanded(), Some(true));
         assert!(
             window
@@ -356,6 +379,9 @@ async fn history_four_groups_stay_open_and_hover_only_previews(cx: &mut TestAppC
                 .unwrap()
                 .contains("4 groupes")
         );
+        window.click("detail-mode", cx);
+        window.click("exchange-1", cx);
+        window.click("category-2", cx);
         let before = window.find("history-1").bounds();
         window.hover("history-2", cx);
         assert!(
@@ -414,6 +440,67 @@ async fn history_four_groups_stay_open_and_hover_only_previews(cx: &mut TestAppC
 }
 
 #[gpui_kit::test]
+async fn history_groups_distinct_failures_per_exchange_and_keeps_blocked_actions_visible(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let log = r#"{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"erreurs"}}
+{"type":"user.message","timestamp":"2026-12-10T09:00:00Z","data":{"content":"Vérifie le prix."}}
+{"type":"session.error","timestamp":"2026-12-10T09:00:01Z","data":{"error":"prix absent"}}
+{"type":"permission.completed","timestamp":"2026-12-10T09:00:02Z","data":{"result":"denied","blocked":true}}
+{"type":"session.error","timestamp":"2026-12-10T09:00:03Z","data":{"error":"devise absente"}}
+{"type":"user.message","timestamp":"2026-12-10T09:00:04Z","data":{"content":"Relance."}}
+{"type":"session.error","timestamp":"2026-12-10T09:00:05Z","data":{"error":"prix absent"}}"#;
+    std::fs::write(&path, log).unwrap();
+    let handle = open_context(cx, 0, path.to_str().unwrap()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("category-2").label(),
+            Some("Déplier · 2 erreurs")
+        );
+        assert!(window.try_find("history-2").is_none());
+        assert!(window.try_find("history-4").is_none());
+        assert!(
+            window
+                .find("history-3")
+                .label()
+                .unwrap()
+                .contains("permission refusée")
+        );
+        window.click("category-2", cx);
+        assert!(
+            window
+                .find("history-2")
+                .label()
+                .unwrap()
+                .contains("prix absent")
+        );
+        assert!(
+            window
+                .find("history-4")
+                .label()
+                .unwrap()
+                .contains("devise absente")
+        );
+        assert_eq!(
+            window.find("history-2").bounds().bottom(),
+            window.find("history-4").bounds().top()
+        );
+        window.click("category-2", cx);
+        window.click("timeline-next", cx);
+        for _ in 0..3 {
+            window.press("right", cx);
+        }
+        assert_eq!(window.find("history-4").selected(), Some(true));
+        window.press("end", cx);
+        assert_eq!(window.find("history-6").selected(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn history_preserves_local_instants_and_the_period_after_a_diff(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
     let path = dir.0.join("events.jsonl");
@@ -452,6 +539,12 @@ async fn history_preserves_local_instants_and_the_period_after_a_diff(cx: &mut T
                     .contains("25 oct.")
             );
             window.click("timeline-compaction", cx);
+            let simple = window.find("timeline-summary").label().unwrap().to_owned();
+            assert!(
+                simple.starts_with("24 oct. 2026 · ") && simple.contains("02:01 · Compactage"),
+                "{simple}"
+            );
+            window.click("detail-mode", cx);
             assert!(
                 window
                     .find("timeline-summary")
@@ -459,6 +552,8 @@ async fn history_preserves_local_instants_and_the_period_after_a_diff(cx: &mut T
                     .unwrap()
                     .contains("02:01:00 +01:00")
             );
+            window.click("detail-mode", cx);
+            window.click("timeline-compaction", cx);
             window.press("=", cx);
             for _ in 0..3 {
                 window.press("left", cx);
@@ -865,10 +960,13 @@ async fn timeline_preserves_missing_times_and_partial_harness_coverage(cx: &mut 
             window.press("end", cx);
             let summary = window.find("timeline-summary").label().unwrap().to_owned();
             if harness == Harness::Codex {
-                assert!(summary.contains("Sans date · n° 3"), "{summary}");
+                assert!(
+                    summary.contains("Sans date") && !summary.contains("n° 3"),
+                    "{summary}"
+                );
                 assert_eq!(window.find("timeline-start").disabled(), Some(true));
             } else {
-                assert!(summary.contains("2026-12-10"));
+                assert!(summary.contains("10 déc. 2026"), "{summary}");
             }
             window.press("t", cx);
             assert_eq!(
@@ -917,7 +1015,7 @@ async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppCo
             window.pointer_move(compact, None, cx);
             let hover = window.find("timeline-summary").label().unwrap().to_owned();
             assert!(
-                hover.contains("14:13:15") && hover.contains("Compactage"),
+                hover.contains("14:13 · Compactage") && !hover.contains("+00:00"),
                 "{hover}"
             );
             if pointer {
@@ -960,7 +1058,7 @@ async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppCo
                         .find("timeline-summary")
                         .label()
                         .unwrap()
-                        .contains("14:13:30")
+                        .contains("14:13 ·")
                 );
                 window.click("timeline-scale", cx);
                 window.double_click("timeline-plot", cx);
@@ -1426,7 +1524,7 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
                     .find("timeline-summary")
                     .label()
                     .unwrap()
-                    .contains("10:03:00")
+                    .contains("10:03 ·")
             );
             window.click("timeline-plus", cx);
             click_label(window, "Sous-agents (3)", cx);
@@ -1447,7 +1545,7 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
             window.render_frame(cx);
             let summary = window.find("timeline-summary").label().unwrap().to_string();
             assert!(
-                summary.contains("10:03:00") && summary.contains("edit"),
+                summary.contains("10:03 ·") && summary.contains("edit"),
                 "{summary}"
             );
             window.click("detail-mode", cx);
@@ -1460,6 +1558,8 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
                 window.find("timeline-summary").label(),
                 Some(summary.as_str())
             );
+            assert!(window.try_find("context-current").is_none());
+            window.click("timeline-expand", cx);
             assert!(
                 window
                     .find("context-current")
@@ -1467,6 +1567,7 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
                     .unwrap()
                     .contains("850")
             );
+            window.click("timeline-expand", cx);
             assert!(
                 window
                     .find("thread-tokens")
@@ -1530,7 +1631,7 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
                     .find("timeline-summary")
                     .label()
                     .unwrap()
-                    .contains("10:03:00")
+                    .contains("10:03 ·")
             );
         })
         .unwrap();

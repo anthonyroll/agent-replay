@@ -268,6 +268,35 @@ impl Timeline {
         let preview = self.hover.or(self.history.keyboard_preview(window));
         let focus = preview.unwrap_or(self.cursor);
         let selected = tr.events.get(focus).filter(|_| visible.contains(&focus));
+        let precise =
+            view.indicators.detailed || self.history.journal || self.context_back.is_some();
+        let summary = if precise {
+            selected
+                .map(|e| super::history::summary(e, zone, true))
+                .unwrap_or_else(|| "Aucun événement dans cet intervalle".into())
+        } else {
+            let start = session
+                .started_at
+                .parse::<jiff::Timestamp>()
+                .ok()
+                .map(|stamp| stamp.as_nanosecond())
+                .or(tr.events[0].at);
+            let date = time::session_date(start, jiff::Timestamp::now().as_nanosecond(), zone);
+            match selected {
+                Some(e) if self.detail && preview.is_none() => {
+                    format!(
+                        "{date} · {} · {}",
+                        session.source(),
+                        super::history::summary(e, zone, false)
+                    )
+                }
+                Some(e) if preview.is_some() || self.history.revealed.is_some() => {
+                    format!("{date} · {}", super::history::summary(e, zone, false))
+                }
+                None => format!("{date} · Aucun événement dans cet intervalle"),
+                _ => date,
+            }
+        };
         let dated = &tr.events[visible.start..visible.end.min(tr.dated)];
         if let (Some(first), Some(last)) = (dated.first(), dated.last()) {
             region = region.child(
@@ -342,19 +371,15 @@ impl Timeline {
                     )),
             )
             .child(
-                div().truncate().flex_shrink_0().child(
-                    p.status(
-                        "timeline-summary",
-                        selected
-                            .map(|e| super::history::summary(e, zone))
-                            .unwrap_or_else(|| "Aucun événement dans cet intervalle".into()),
-                    ),
-                ),
+                div()
+                    .truncate()
+                    .flex_shrink_0()
+                    .child(p.status("timeline-summary", summary)),
             );
-        if selected.is_some() {
+        if selected.is_some() && (precise || expanded) {
             region = region.child(div().flex_shrink_0().truncate().child(p.status(
                 "context-current",
-                super::inspection::current(tr, focus, &view.time_zone),
+                super::inspection::current(tr, focus, zone, precise),
             )));
         }
         if let Some(first) = &self.reference {
@@ -387,6 +412,7 @@ impl Timeline {
             );
         }
         if self.detail
+            && precise
             && let Some(e) = self.selected()
         {
             let span = e

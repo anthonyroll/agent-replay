@@ -69,6 +69,23 @@ pub(super) fn day(at: i128, zone: &TimeZone) -> String {
     )
 }
 
+pub(super) fn session_date(start: Option<i128>, now: i128, zone: &TimeZone) -> String {
+    let Some(start) = start else {
+        return "Date inconnue".into();
+    };
+    let date = day(start, zone);
+    let minutes = (now - start).abs() / 60_000_000_000;
+    let age = match minutes {
+        0 => return format!("{date} · à l’instant"),
+        1..60 => format!("{minutes} min"),
+        60..1440 => format!("{} h", minutes / 60),
+        1440..2880 => "1 jour".into(),
+        _ => format!("{} jours", minutes / 1440),
+    };
+    let direction = if start > now { "dans" } else { "il y a" };
+    format!("{date} · {direction} {age}")
+}
+
 pub(super) fn precise(at: i128, zone: &TimeZone) -> String {
     zoned(at, zone).map_or_else(
         || "Date inconnue".into(),
@@ -86,6 +103,29 @@ pub(super) fn stamp(event: &crate::imports::activity::Event, zone: &TimeZone) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn session_age_uses_elapsed_time_and_the_local_start_date() {
+        let zone = TimeZone::get("Europe/Paris").unwrap();
+        let start = "2026-03-28T23:30:00Z"
+            .parse::<jiff::Timestamp>()
+            .unwrap()
+            .as_nanosecond();
+        for (minutes, age) in [
+            (0, "à l’instant"),
+            (59, "il y a 59 min"),
+            (120, "il y a 2 h"),
+            (1440, "il y a 1 jour"),
+            (2880, "il y a 2 jours"),
+            (-60, "dans 1 h"),
+        ] {
+            assert_eq!(
+                session_date(Some(start), start + minutes * 60_000_000_000, &zone),
+                format!("29 mars 2026 · {age}")
+            );
+        }
+        assert_eq!(session_date(None, start, &zone), "Date inconnue");
+    }
 
     #[test]
     fn timeline_dates_preserve_local_day_offset_and_fraction() {
