@@ -178,4 +178,42 @@ mod tests {
         assert_eq!(periods[1].repeats, None);
         assert_eq!(periods[1].attempts, None);
     }
+
+    #[test]
+    fn compares_only_shared_observations_and_preserves_a_measured_zero() {
+        let mut before = turn(1);
+        before.tokens = None;
+        let mut after = turn(2);
+        after.elapsed_ms = None;
+        assert!(compare(&[before], &[after]).is_none());
+
+        let mut a = Turn::default();
+        let mut b = Turn::default();
+        a.tools.push(Some("read".into()));
+        b.tools.push(Some("read".into()));
+        let [left, right] = compare(&[a], &[b]).unwrap();
+        assert_eq!((left.repeats, right.repeats), (Some(0), Some(0)));
+        assert_eq!((left.elapsed_ms, right.tokens), (None, None));
+    }
+
+    #[test]
+    fn an_overflow_only_invalidates_the_affected_measure() {
+        let mut first = turn(1);
+        first.tokens = Some(u64::MAX);
+        let [left, right] = compare(&[first, turn(2)], &[turn(3), turn(4)]).unwrap();
+        assert_eq!((left.tokens, right.tokens), (None, Some(40)));
+        assert_eq!((left.elapsed_ms, right.elapsed_ms), (Some(20), Some(20)));
+    }
+
+    #[test]
+    fn counts_repeats_and_attempts_across_turns_until_the_first_confirmed_edit() {
+        let mut first = turn(1);
+        first.tools = vec![Some("read".into()), Some("write".into())];
+        first.edits = vec![Some(false), Some(false)];
+        let mut next = turn(2);
+        next.tools = vec![Some("read".into()), Some("read".into())];
+        next.edits = vec![Some(true), None];
+        let [left, _] = compare(&[first, next], &[turn(3), turn(4)]).unwrap();
+        assert_eq!((left.repeats, left.attempts), (Some(2), Some(3)));
+    }
 }

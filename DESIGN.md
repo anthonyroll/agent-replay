@@ -83,25 +83,15 @@ Cette charte guide d’abord la [timeline et l’historique](docs/specs/35-histo
 
 ## Colors
 
-Le [thème GPUI](src/ui/theme.rs) fournit les couleurs à l’exécution. Les valeurs de référence figurent en tête de ce fichier. Choisir la variante du thème de l’interface, indépendamment du thème du code.
-
-| Rôle | Sombre | Clair | Emploi |
-| --- | --- | --- | --- |
-| Fond et panneau | `#191a1d` / `#151619` | `#ffffff` / `#f7f8fa` | Lecture et navigation latérale |
-| Texte et texte secondaire | `#f2f2f3` / `#b1b3bb` | `#191b21` / `#555c69` | Action, puis heure et provenance |
-| Filet | `#383a40` | `#dcdfe5` | Séparation discrète, jamais seul indice d’état |
-| Survol et sélection | `#24262b` / `#303238` | `#f1f3f6` / `#e6e9ef` | Fond temporaire et position persistante |
-| Focus | `#c3ceeb` | `#33476f` | Contour intérieur visible même sur la sélection |
+Le [thème GPUI](src/ui/theme.rs) détermine les couleurs de l’interface indépendamment de celles du code. Garder la provenance et l’heure au second plan. Le filet sépare les groupes sans porter seul un état. Distinguer le survol temporaire, la sélection persistante et le contour de focus.
 
 ### Repères de la timeline et de l’historique
 
-| Accent | Sombre | Clair | Quand l’utiliser |
-| --- | --- | --- | --- |
-| Bleu | `#93c5fd` | `#184f9d` | Curseur et repère de l’action sélectionnée |
-| Violet | `#d8b4fe` | `#6b21a8` | Losange d’un compactage ou étape importante du contexte |
-| Vert | `#86efac` | `#16603b` | Coche d’une réussite significative ou d’une résolution attestée |
-| Orange | `#fdba74` | `#94380e` | Avertissement qui réclame une attention |
-| Rouge | `#ffc4c6` | `#87232e` | Croix d’une erreur ou d’un blocage |
+- Bleu pour le curseur et l’action sélectionnée.
+- Losange violet pour un compactage ou une étape importante du contexte.
+- Coche verte pour une réussite significative ou une résolution attestée.
+- Orange pour un avertissement qui réclame une attention.
+- Croix rouge pour une erreur ou un blocage.
 
 La couleur porte sur le repère. Le texte garde son contraste. Une erreur sélectionnée conserve sa croix rouge sur le fond de sélection, avec le curseur bleu à côté. Une lecture ordinaire reste neutre. Les indicateurs de synthèse conservent leurs couleurs personnalisées ou leur état neutre.
 
@@ -149,7 +139,6 @@ Un point ouvre une prise de parole. Le trait vertical relie les étapes, une bif
 ### Do
 
 - Rendre chaque signal compréhensible en monochrome et accessible au clavier.
-- Vérifier un contraste de texte d’au moins 4,5 pour 1 sur les fonds réellement peints des deux thèmes.
 - Préserver le curseur, le focus et le zoom lorsque le lecteur revient d’un détail.
 
 ### Don't

@@ -8,7 +8,6 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 
 | Tâche | Fiche | Prérequis | Issue GitHub |
 | ---: | --- | --- | --- |
-| 35 | [Lire les échanges et les actions sous la timeline](35-historique-session.spec.md) | 19, 24, 25, 26 | [#40](https://github.com/anthonyroll/agent-replay/issues/40) |
 | 28 | [Rechercher dans les sessions avec Ctrl+K](28-recherche.spec.md) | 19, 27 | [#22](https://github.com/anthonyroll/agent-replay/issues/22) |
 | 29 | [Examiner les consignes et les écarts observés](29-audit-regles.spec.md) | 13.1, 25 | [#23](https://github.com/anthonyroll/agent-replay/issues/23) |
 | 30 | [Repérer les optimisations possibles](30-optimisation.spec.md) | 19, 27, 29 | [#24](https://github.com/anthonyroll/agent-replay/issues/24) |
@@ -40,18 +39,6 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 | 19 | [Lire les statistiques et retrouver une session par son titre](19-statistiques-et-sessions.spec.md) | 5 bis, 25, 26 | [#20](https://github.com/anthonyroll/agent-replay/issues/20) |
 | 23 | [Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](23-sources-wsl-windows.spec.md) | 12 | [#12](https://github.com/anthonyroll/agent-replay/issues/12) |
 | 27 | [Parcourir les projets et filtrer leurs sessions](27-projets.spec.md) | 23, 26 | [#21](https://github.com/anthonyroll/agent-replay/issues/21) |
+| 35 | [Lire les échanges et les actions sous la timeline](35-historique-session.spec.md) | 19, 24, 25, 26 | [#40](https://github.com/anthonyroll/agent-replay/issues/40) |
 
-Les cases des fiches définissent les critères à rejouer. Le statut de livraison figure dans ce sommaire et dans GitHub. Les tâches 1 à 9, dont la fiche individuelle 5 bis, sont récapitulées dans le [plan](../../PLAN.md#statistiques-et-comparaison-de-sessions).
-
-## Vérification commune
-
-Les [critères de performance](../../PRODUCT.md#performance-et-vérification) et la [politique de l’index](../adr/0001-index-sans-contenu.md) s’appliquent aux dix chantiers. Reprendre le [protocole de mesure](../usage.md#vérification). Chaque fiche ouverte précise le parcours à couvrir dans les [E2E GPUI](../../src/ui/sessions/interaction.rs), exclusivement sur données fictives.
-
-| Acquis | Parcours de non-régression |
-| --- | --- |
-| 10, 11 et 12 | Ouvrir à froid puis à chaud, sélectionner un diff, modifier une copie fictive, actualiser et vider le cache. Comparer les résultats à un import complet. |
-| 13 et 13.1 | Ouvrir explicitement une session, choisir une règle, changer d’édition puis revenir. Une détection locale ne prouve pas sa transmission. |
-| 14 | Comparer trois fils, changer le rapport A/B/C et vérifier que les résultats restent liés au bon snapshot. |
-| 20 | Parcourir les quatre bibliothèques et tester les états installé sans session, journaux seuls et import restreint. |
-| 24, 25, 26 et 19 | Depuis Synthèse, sélectionner un compactage sur la piste d’un sous-agent, consulter les contributions connues et revenir au même instant sans perdre le zoom. |
-| 23 et 27 | Vérifier la provenance Windows ou WSL, filtrer par projet, date et harness, ouvrir une session puis revenir aux mêmes résultats sans perdre la sélection. |
+La [fiche individuelle 5 bis](../../PLAN.md#statistiques-et-comparaison-de-sessions) précède la tâche 19. Les [mesures de référence](../../PLAN.md#mesures-de-référence) suivent le [protocole local](../usage.md#vérification).
