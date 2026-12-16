@@ -186,7 +186,7 @@ impl AgentReplay {
             cx.notify();
         } else if matches!(self.page, Page::Harness(_)) && self.current_browser().dismiss_timeline()
         {
-            window.focus(&self.detail_focus, cx);
+            self.focus_timeline(window, cx);
             self.selection_changed(cx);
         } else if matches!(self.page, Page::Harness(_))
             && self.current_browser().statistics_key("escape")

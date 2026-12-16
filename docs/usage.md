@@ -8,7 +8,7 @@ Dans chaque bibliothèque, **Rechercher un titre** filtre les noms sans tenir co
 
 Le lecteur accepte les titres déclarés dans les métadonnées et les renommages du même fil ([Codex](https://github.com/openai/codex/issues/21344), [Copilot CLI](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/streaming-events.md), [Claude Code](https://github.com/anthropics/claude-code/issues/88603)). Un renommage vide ou invalide conserve le dernier titre valide. Pour Codex, si `thread_name` est inexploitable, le lecteur utilise `title`. Pour Antigravity, les étapes reconnues ne fournissent pas de titre de session vérifiable. Aucun message, nom de fichier ou index externe ne sert à le deviner. L’index local conserve le titre explicite. L’identifiant reste accessible dans **Contexte** et apparaît sous le titre dans la liste si le fil a des éditions.
 
-L’accueil, les listes, les éditions et les statistiques suivent le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil et la liste des sessions indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ». La timeline conserve les heures en UTC.
+L’application suit le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil, la liste des sessions et la timeline indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ».
 
 L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Synthèse**. Les fils retirés quittent la comparaison.
 
@@ -32,17 +32,25 @@ Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une 
 
 Les pistes et la liste suivent le même intervalle. **Pistes** (D) déplie les outils, skills, appels MCP et sous-agents. La courbe utilise les relevés d’occupation disponibles. Survole un repère ou parcours les événements avec les flèches. Un clic ou Entrée ouvre le détail ou le diff. **← Timeline** ou Échap revient au même zoom. Les événements sans date restent accessibles par leur position dans la vue **Tout**.
 
+Dans l’historique, retrouve ta demande sous **Vous**, puis les actions et la réponse finale si le journal la confirme. **Lire la suite** développe le texte sur place. Les chevrons ouvrent les groupes et les messages intermédiaires sans déplacer le curseur. À partir de cinq groupes, le bloc d’actions est replié à l’ouverture. Les erreurs, compactages et changements de modèle restent visibles. Chaque sous-agent a sa propre branche et ses erreurs restent accessibles quand elle est repliée.
+
+Pour comprendre un compactage, clique sur **◇ Compactage** puis remonte le fil avec ←. Survole une ligne ou utilise Tab pour lire l’heure précise avec son décalage sans changer la sélection. Une date sépare les journées locales. Si la demande précède l’intervalle, **Avant la période** la rappelle sans l’inclure dans les comptes. Clique sur une édition pour ouvrir son diff puis appuie sur Échap pour retrouver ta position.
+
+**Historique partiel** indique qu’une information manque. Le **Mode détaillé** ajoute notamment les outils, identifiants, mesures et sources disponibles. **Voir le journal technique** affiche aussi les événements inconnus et les mises à jour de compteurs. Le texte des échanges reste en mémoire pendant la consultation, hors index, préférences et export.
+
 | Action | Souris | Clavier |
 | --- | --- | --- |
 | Zoomer sur une cible | Double clic ou Ctrl+molette | + et − |
 | Déplacer la vue | Glisser sur les pistes ou cliquer sur ‹ et › | Page précédente et Page suivante |
 | Retrouver toute la session | Tout | 0 |
+| Rejoindre le compactage suivant | ◇ Compactage | M |
+| Alterner entre échanges et journal technique | Voir le journal technique ou Voir les échanges | J |
 | Passer du temps actif au temps réel et inversement | Temps réel ou Temps actif | T |
 | Délimiter une période | Début puis flèches ou repère de fin | Espace puis flèches |
 | Retenir A et choisir B | Comparer puis Début sur la seconde période | C puis Espace et flèches |
 | Annuler la sélection | Annuler | Échap |
 
-Une période **[début, fin[** inclut le début et exclut la fin, en UTC. Les compteurs portent sur les événements datés. Aucun coût global n’est réparti entre les périodes. La comparaison de périodes reste indépendante du protocole A/B/C de **Statistiques**.
+Une période **[début, fin[** inclut le début et exclut la fin. Les compteurs portent sur les événements datés. Les durées suivent les instants d’origine, même lors d’un changement d’heure. Aucun coût global n’est réparti entre les périodes. La comparaison de périodes reste indépendante du protocole A/B/C de **Statistiques**.
 
 Les temps de travail des fils se recouvrent parfois. Chaque seconde compte une fois, même si deux outils tournent ensemble. Les repères de pause conservent les bornes des attentes de validation attestées et des interruptions entre tours. Un outil actif reste compté. Une durée partielle ne couvre que les intervalles établis. Quand aucune paire de bornes n’est exploitable, le temps actif reste inconnu. Un silence du journal ne prouve aucune pause.
 
@@ -50,7 +58,7 @@ La timeline relit à la demande les journaux du fil et de ses sous-agents. Pour 
 
 ### Sous-agents en parallèle
 
-Ouvre **Sous-agents** dans la session. Chaque ligne associe un agent à sa piste sur l’axe de la timeline, avec le même zoom et le même curseur. Les heures sont en UTC. Les barres indiquent les intervalles actifs attestés. Une ligne sans barre peut contenir des événements datés sans durée mesurable.
+Ouvre **Sous-agents** dans la session. Chaque ligne associe un agent à sa piste sur l’axe de la timeline, avec le même zoom et le même curseur. Les barres indiquent les intervalles actifs attestés. Une ligne sans barre peut contenir des événements datés sans durée mesurable.
 
 Clique sur une piste ou sélectionne une ligne avec ↑ et ↓ puis appuie sur Entrée. Tu retrouves le contexte, les outils, les erreurs et les modifications du fil. **← Sous-agents** revient à l’arbre. Ouvre **Fil principal** pour retrouver la position initiale de la timeline. Utilise **Replier** et **Déplier** ou les flèches ← et → pour masquer ou afficher une branche.
 

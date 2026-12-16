@@ -12,6 +12,7 @@ struct Mark {
     x: f32,
     lane: usize,
     index: usize,
+    highlight: bool,
     count: usize,
     height: Option<f32>,
     segment: usize,
@@ -38,6 +39,7 @@ impl Timeline {
         expanded: bool,
         p: Palette,
         cx: &Context<AgentReplay>,
+        preview: Option<usize>,
     ) -> Div {
         use Track::*;
         let mut lanes = vec![
@@ -94,10 +96,16 @@ impl Timeline {
                 let n = indices[start..stop]
                     .partition_point(|&i| self.x(tr, &tr.events[i]) < next)
                     .max(1);
+                let bucket = &indices[start..start + n];
+                let target = match bucket.binary_search(&self.cursor) {
+                    Ok(current) if n > 1 => bucket[(current + 1) % n],
+                    _ => index,
+                };
                 marks.push(Mark {
                     x: x as f32,
                     lane,
-                    index,
+                    index: target,
+                    highlight: preview.is_some_and(|i| bucket.binary_search(&i).is_ok()),
                     count: n,
                     height: if track == Context {
                         tr.events[index].context.as_ref().map(|r| {
@@ -119,12 +127,14 @@ impl Timeline {
         let cursor = self
             .selected_x()
             .map(|pos| ((pos - self.viewport_start) / self.width()) as f32);
-        let anchor = self.anchor.and_then(|at| {
+        let coordinate = |at| {
             let i = tr.events[..tr.dated].partition_point(|e| e.at < Some(at));
             tr.events.get(i).map(|event| {
                 ((self.x(tr, event) - self.viewport_start) / self.width()).clamp(0., 1.) as f32
             })
-        });
+        };
+        let anchor = self.anchor.and_then(coordinate);
+        let end = self.period_end.and_then(coordinate).or(cursor);
         let marks = Rc::new(marks);
         let painted = marks.clone();
         let hovered = marks.clone();
@@ -220,12 +230,18 @@ impl Timeline {
                     move |b, _, window, _| {
                         let h = b.size.height / count as f32;
                         let x = |f: f32| b.left() + (b.size.width - px(4.)) * f + px(2.);
-                        if let Some((a, c)) = anchor.zip(cursor) {
+                        if let Some((a, c)) = anchor.zip(end) {
                             let from = x(a.min(c).max(0.));
                             let to = x(a.max(c).min(1.));
                             window.paint_quad(fill(
                                 Bounds::new(point(from, b.top()), size(to - from, b.size.height)),
                                 p.selected,
+                            ));
+                        }
+                        if let Some(pos) = cursor.filter(|x| (0. ..=1.).contains(x)) {
+                            window.paint_quad(fill(
+                                Bounds::new(point(x(pos), b.top()), size(px(1.), b.size.height)),
+                                p.blue,
                             ));
                         }
                         for lane in 0..count {
@@ -250,31 +266,57 @@ impl Timeline {
                                     segment = Some(mark.segment);
                                 }
                             }
-                            let (w, height) = if lanes[mark.lane].0 == Break {
-                                (px(2.), h * 0.9)
-                            } else if mark.count > 1 {
-                                (px(5.), h * 0.72)
-                            } else {
-                                (px(3.), px(5.))
+                            let track = lanes[mark.lane].0;
+                            let color = match track {
+                                Error => p.red,
+                                Compaction | Context => p.purple,
+                                _ => p.text,
                             };
-                            window.paint_quad(fill(
-                                Bounds::new(
-                                    point(x(mark.x) - w * 0.5, y - height * 0.5),
-                                    size(w, height),
-                                ),
-                                p.text,
-                            ));
+                            if mark.highlight {
+                                window.paint_quad(fill(
+                                    Bounds::new(point(x(mark.x) - px(5.), top), size(px(10.), h)),
+                                    p.selected,
+                                ));
+                            }
+                            if track == Error || track == Compaction {
+                                let mut shape = PathBuilder::stroke(px(2.));
+                                let center = x(mark.x);
+                                if track == Error {
+                                    shape.move_to(point(center - px(3.), y - px(3.)));
+                                    shape.line_to(point(center + px(3.), y + px(3.)));
+                                    shape.move_to(point(center + px(3.), y - px(3.)));
+                                    shape.line_to(point(center - px(3.), y + px(3.)));
+                                } else {
+                                    shape.move_to(point(center, y - px(4.)));
+                                    shape.line_to(point(center + px(3.), y));
+                                    shape.line_to(point(center, y + px(4.)));
+                                    shape.line_to(point(center - px(3.), y));
+                                    shape.line_to(point(center, y - px(4.)));
+                                }
+                                if let Ok(path) = shape.build() {
+                                    window.paint_path(path, color);
+                                }
+                            } else {
+                                let (w, height) = if lanes[mark.lane].0 == Break {
+                                    (px(2.), h * 0.9)
+                                } else if mark.count > 1 {
+                                    (px(5.), h * 0.72)
+                                } else {
+                                    (px(3.), px(5.))
+                                };
+                                window.paint_quad(fill(
+                                    Bounds::new(
+                                        point(x(mark.x) - w * 0.5, y - height * 0.5),
+                                        size(w, height),
+                                    ),
+                                    color,
+                                ));
+                            }
                         }
                         if segment.is_some()
                             && let Ok(path) = curve.build()
                         {
-                            window.paint_path(path, p.focus);
-                        }
-                        if let Some(pos) = cursor.filter(|x| (0. ..=1.).contains(x)) {
-                            window.paint_quad(fill(
-                                Bounds::new(point(x(pos), b.top()), size(px(1.), b.size.height)),
-                                p.focus,
-                            ));
+                            window.paint_path(path, p.purple);
                         }
                     },
                 )

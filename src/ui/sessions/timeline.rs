@@ -1,3 +1,4 @@
+mod history;
 mod inspection;
 mod plot;
 mod view;
@@ -5,7 +6,7 @@ pub(super) use view::duration;
 
 use super::{AgentReplay, Browser, Library, Palette, Session, row};
 use crate::imports::activity::{Event, Nanos, Period, Trace};
-use gpui_kit::{Context, ScrollStrategy, UniformListScrollHandle, Window, prelude::*};
+use gpui_kit::{Context, Window, prelude::*};
 use std::{
     ops::Range,
     sync::{
@@ -32,8 +33,10 @@ pub(super) struct Timeline {
     hover: Option<usize>,
     detail: bool,
     anchor: Option<Nanos>,
+    period_end: Option<Nanos>,
+    history_focus: Option<gpui_kit::FocusHandle>,
     reference: Option<Period>,
-    scroll: UniformListScrollHandle,
+    history: history::History,
     drag: Option<(f64, f64)>,
 }
 
@@ -42,6 +45,19 @@ impl Drop for Timeline {
         if let Some(cancelled) = &self.pending {
             cancelled.store(true, Ordering::Relaxed);
         }
+    }
+}
+
+impl AgentReplay {
+    pub(in crate::ui) fn focus_timeline(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = self
+            .browsers()
+            .0
+            .timeline
+            .history_focus
+            .as_ref()
+            .unwrap_or(&self.detail_focus);
+        window.focus(handle, cx);
     }
 }
 
@@ -94,7 +110,6 @@ impl Browser {
             self.change = self.parent_change;
         }
         self.reviewing = false;
-        self.timeline.reveal();
     }
 
     pub(super) fn sync_timeline(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
@@ -160,6 +175,9 @@ impl Browser {
                             );
                     }
                     timeline.pan(timeline.viewport_start);
+                    if target.is_some() {
+                        timeline.reveal();
+                    }
                     cx.notify();
                 }
             });
@@ -178,6 +196,8 @@ enum Action {
     Back,
     Rules(usize),
     Inventory,
+    Journal,
+    Compaction,
     Expand,
     Scale,
     All,
@@ -201,6 +221,18 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
     let len = t.trace.as_ref().map_or(0, |tr| tr.events.len());
     match action {
         Action::Inventory => t.inventory = !t.inventory,
+        Action::Journal => t.toggle_journal(),
+        Action::Compaction => {
+            if let Some(tr) = &t.trace {
+                let markers = &tr.tracks[crate::imports::activity::Track::Compaction as usize];
+                if let Some(&next) = markers
+                    .get(markers.partition_point(|&i| i <= t.cursor))
+                    .or_else(|| markers.first())
+                {
+                    t.select(next);
+                }
+            }
+        }
         Action::Expand => t.expanded = Some(!t.expanded.unwrap_or(detailed)),
         Action::Scale => {
             t.elapsed = !t.elapsed;
@@ -250,12 +282,15 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
         }
         Action::Start => {
             t.anchor = t.selected().and_then(|e| e.at);
+            t.period_end = None;
+            t.refresh_history(false);
             t.detail = false;
         }
         Action::Compare => {
             if let Some(period) = t.period() {
                 t.reference = Some(period);
                 t.anchor = None;
+                t.refresh_history(false);
             }
         }
         Action::Step(n) => t.select(t.cursor.saturating_add_signed(n).min(len - 1)),
@@ -402,16 +437,6 @@ impl Timeline {
         Some(self.x(self.trace.as_ref()?, event))
     }
 
-    fn reveal(&self) {
-        if let Some(tr) = &self.trace {
-            let range = self.visible(tr);
-            if range.contains(&self.cursor) {
-                self.scroll
-                    .scroll_to_item(self.cursor - range.start, ScrollStrategy::Nearest);
-            }
-        }
-    }
-
     fn zoom(&mut self, delta: i8, target: f64) {
         self.zoom_level = self.zoom_level.saturating_add_signed(delta).min(24);
         self.pan(target - self.width() / 2.);
@@ -437,11 +462,20 @@ impl Timeline {
                 self.cursor = self.cursor.clamp(range.start, range.end - 1);
             }
         }
-        self.reveal();
+        if self.history.revealed.is_some() {
+            self.reveal();
+        } else {
+            self.refresh_history(false);
+        }
     }
 
     fn select(&mut self, i: usize) {
+        self.period_end = None;
+        self.history_focus = None;
         self.cursor = i;
+        if self.trace.is_none() {
+            return;
+        }
         if self.inspection.is_some() && self.context_back.is_none() {
             self.inspect();
         }
@@ -458,20 +492,24 @@ impl Timeline {
     }
 
     fn clear(&mut self) {
+        self.period_end = None;
         self.anchor = None;
         self.reference = None;
         self.detail = false;
+        self.refresh_history(false);
     }
 
     fn period(&self) -> Option<Period> {
         let trace = self.trace.as_ref()?;
         let a = self.anchor?;
-        let b = self.selected()?.at?;
+        let b = self.period_end.or(self.selected()?.at)?;
         (a != b).then(|| trace.period(a.min(b)..a.max(b)))
     }
 
     fn key(&self, key: &str) -> Option<Action> {
         Some(match key {
+            "j" => Action::Journal,
+            "m" => Action::Compaction,
             "left" | "up" => Action::Step(-1),
             "right" | "down" => Action::Step(1),
             "home" => Action::First,

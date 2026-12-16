@@ -54,12 +54,26 @@ pub(super) struct Palette {
     pub(super) hover: Hsla,
     pub(super) selected: Hsla,
     pub(super) focus: Hsla,
+    pub(super) blue: Hsla,
+    pub(super) purple: Hsla,
+    pub(super) green: Hsla,
+    pub(super) orange: Hsla,
+    pub(super) red: Hsla,
 }
 
 impl Palette {
     pub(super) fn current(cx: &App) -> Self {
         let theme = cx.theme();
+        let appearance = Appearance {
+            interface: usize::from(theme.mode == ThemeMode::Light),
+            ..Default::default()
+        };
         Self {
+            blue: Tint::Blue.color(appearance),
+            purple: Tint::Purple.color(appearance),
+            green: Tint::Green.color(appearance),
+            orange: Tint::Orange.color(appearance),
+            red: color(CODE[appearance.interface].del),
             bg: theme.background,
             panel: theme.sidebar,
             text: theme.foreground,
@@ -281,6 +295,10 @@ mod tests {
                     check(rgb(t.tab_foreground), bg);
                     check(rgb(t.tab_active_foreground), bg);
                     check(rgb(t.ring), bg);
+                    let p = Palette::current(cx);
+                    for signal in [p.blue, p.purple, p.green, p.orange, p.red] {
+                        check(rgb(signal), bg);
+                    }
                     for tint in [Tint::Blue, Tint::Purple, Tint::Green, Tint::Orange] {
                         check(rgb(tint.color(Appearance { interface, code: 0 })), bg);
                     }

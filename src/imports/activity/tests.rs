@@ -1,5 +1,145 @@
 use crate::imports::{Harness, Sources};
 
+fn conversation(lines: Vec<serde_json::Value>) -> super::Trace {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let mut log = String::from(
+        r#"{"type":"session.start","timestamp":"2026-12-10T12:00:00Z","data":{"sessionId":"histoire"}}"#,
+    );
+    for mut line in lines {
+        line["timestamp"] = "2026-12-10T12:00:01Z".into();
+        log.push('\n');
+        log.push_str(&line.to_string());
+    }
+    std::fs::write(&path, log).unwrap();
+    let lib = Sources::parse(["--copilot".into(), path.display().to_string()].into_iter())
+        .unwrap()
+        .load(Harness::Copilot);
+    lib.activity_request(&lib.sessions[0]).read().unwrap()
+}
+
+#[test]
+fn exchanges_keep_repeated_reads_and_intervening_actions_in_journal_order() {
+    use serde_json::json;
+    let mut log = vec![json!({"type":"user.message","data":{"content":"Vérifie le prix"}})];
+    for (i, name) in std::iter::repeat_n("view", 30)
+        .chain(["edit", "view"])
+        .enumerate()
+    {
+        log.push(json!({"type":"tool.execution_start","data":{"toolCallId":i.to_string(),"toolName":name,"arguments":{"path":"prix.rs"}}}));
+        log.push(json!({"type":"tool.execution_complete","data":{"toolCallId":i.to_string(),"success":true}}));
+    }
+    let tr = conversation(log);
+    let groups = &tr.exchanges.groups;
+    assert_eq!(
+        groups.iter().map(|g| g.items.len()).collect::<Vec<_>>(),
+        [1, 30, 1, 1]
+    );
+    assert_eq!(groups[1].request, Some(1));
+    assert_eq!(groups[1].items[29], 60);
+}
+
+#[test]
+fn exchanges_keep_explicit_model_changes_and_split_on_missing_requests() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let tr = conversation(vec![
+        json!({"type":"user.message","data":{"content":"Première"}}),
+        json!({"type":"session.model_change","data":{}}),
+        json!({"type":"user.message","data":{}}),
+        json!({"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"view"}}),
+    ]);
+    assert_eq!(tr.exchanges.groups[1].step, Step::Model);
+    assert_eq!(tr.exchanges.groups.last().unwrap().request, None);
+    assert!(tr.exchanges.partial);
+}
+
+#[test]
+fn exchanges_keep_a_late_failure_with_its_call_and_never_resolve_it_in_another_turn() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let tr = conversation(vec![
+        json!({"type":"user.message","data":{"content":"Première"}}),
+        json!({"type":"tool.execution_start","data":{"toolCallId":"a","toolName":"view","arguments":{"path":"a.rs"}}}),
+        json!({"type":"user.message","data":{"content":"Deuxième"}}),
+        json!({"type":"tool.execution_complete","data":{"toolCallId":"a","success":false,"error":"absent"}}),
+        json!({"type":"tool.execution_start","data":{"toolCallId":"b","toolName":"view","arguments":{"path":"a.rs"}}}),
+        json!({"type":"tool.execution_complete","data":{"toolCallId":"b","success":true}}),
+    ]);
+    let groups = &tr.exchanges.groups;
+    assert_eq!(
+        groups
+            .iter()
+            .find(|g| g.step == Step::Failure)
+            .unwrap()
+            .request,
+        Some(1)
+    );
+    assert!(!groups.iter().any(|g| g.step == Step::Recovery));
+}
+
+#[test]
+fn exchanges_keep_the_source_order_across_simultaneous_threads() {
+    use serde_json::json;
+    let trace = conversation(vec![
+        json!({"type":"session.error","agentId":"enfant","data":{"error":"Enfant"}}),
+        json!({"type":"session.error","data":{"error":"Parent"}}),
+    ]);
+    assert_eq!(
+        trace.events.iter().map(|e| e.agent).collect::<Vec<_>>(),
+        [None, Some(0), None]
+    );
+}
+
+#[test]
+fn exchanges_require_a_final_signal_and_keep_only_confirmed_blockages() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let trace = conversation(vec![
+        json!({"type":"user.message","data":{"content":"Relis"}}),
+        json!({"type":"assistant.turn_start","data":{"turnId":"t"}}),
+        json!({"type":"permission.completed","data":{"result":"denied"}}),
+        json!({"type":"permission.completed","data":{"result":"denied","blocked":true}}),
+        json!({"type":"assistant.message","data":{"content":"En cours","phase":"commentary"}}),
+        json!({"type":"assistant.turn_end","data":{"turnId":"t"}}),
+        json!({"type":"assistant.message","data":{"content":"Sans tour"}}),
+    ]);
+    assert_eq!(
+        trace
+            .exchanges
+            .groups
+            .iter()
+            .map(|g| g.step)
+            .collect::<Vec<_>>(),
+        [Step::Request, Step::Failure, Step::Message, Step::Message]
+    );
+    assert!(trace.exchanges.partial);
+    assert_eq!(trace.exchanges.groups.last().unwrap().request, None);
+}
+
+#[test]
+fn exchanges_keep_every_attempt_and_only_confirm_a_linked_recovery() {
+    use super::exchanges::Step;
+    use serde_json::json;
+    let mut log = vec![json!({"type":"user.message","data":{"content":"Teste le filtre"}})];
+    for i in 0..17 {
+        let cmd = if i == 15 { "autre" } else { "filtre" };
+        log.push(json!({"type":"tool.execution_start","data":{"toolCallId":i.to_string(),"toolName":"bash","arguments":{"command":cmd}}}));
+        log.push(json!({"type":"tool.execution_complete","data":{"toolCallId":i.to_string(),"success":i>=15,"error":if i<15 {Some("absent")} else {None}}}));
+    }
+    let tr = conversation(log);
+    let groups = &tr.exchanges.groups;
+    assert_eq!(groups[1].step, Step::Failure);
+    assert_eq!(groups[1].items.len(), 15);
+    assert_eq!(groups[1].items[14], 31);
+    assert_eq!(groups.last().unwrap().step, Step::Recovery);
+    assert_eq!(groups.last().unwrap().items, [35]);
+    assert_eq!(
+        groups.iter().filter(|g| g.step == Step::Recovery).count(),
+        1
+    );
+}
+
 #[test]
 fn context_observations_stop_at_compactions_and_model_changes_within_each_thread() {
     let library = Sources::parse(
@@ -326,4 +466,23 @@ fn cli_marks_a_failed_test_as_an_error_and_keeps_its_duration() {
         .unwrap();
     assert_eq!(trace.period(trace.first..trace.last).errors, 1);
     assert_eq!(trace.active(), Some(10_000_000_000));
+    use super::{
+        exchanges::Step,
+        narrative::{ActionKind, FactKind},
+    };
+    let failure = trace
+        .exchanges
+        .groups
+        .iter()
+        .find(|g| g.step == Step::Failure)
+        .unwrap()
+        .items[0];
+    let call = trace.exchanges.calls[&failure];
+    assert!(matches!(
+        trace.events[call].fact.as_ref().unwrap().kind,
+        FactKind::Action {
+            nature: ActionKind::Command,
+            ..
+        }
+    ));
 }

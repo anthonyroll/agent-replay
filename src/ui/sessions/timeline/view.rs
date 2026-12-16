@@ -1,15 +1,13 @@
 use super::super::context;
-use super::{Action, AgentReplay, Event, Nanos, Palette, Period, Session, Timeline, act, row};
-use crate::imports::activity::date;
+use super::{Action, AgentReplay, Nanos, Palette, Period, Session, Timeline, act, row};
+use crate::ui::time;
 use gpui_kit::{
     Context, Div, KeyDownEvent, Role, TestSupportExt,
-    base::Button,
-    component::{Disableable, Sizable, scroll::ScrollableElement},
+    component::{Disableable, Sizable},
     div,
     prelude::*,
-    rems, uniform_list,
 };
-use std::ops::Range;
+use jiff::tz::TimeZone;
 
 pub(in crate::ui::sessions) fn duration(ns: Option<Nanos>) -> String {
     let Some(ns) = ns else {
@@ -28,23 +26,18 @@ pub(in crate::ui::sessions) fn duration(ns: Option<Nanos>) -> String {
     format!("{} h {:02} min {:02} s", s / 3600, s / 60 % 60, s % 60)
 }
 
-fn summary(e: &Event) -> String {
-    if e.track == crate::imports::activity::Track::Break {
-        return e.label.clone();
-    }
-    let thread = e
-        .agent
-        .map_or(String::new(), |i| format!(" · Agent {}", i + 1));
-    format!("{} · {}{thread}", e.stamp(), e.label)
-}
-
-fn stats(name: &str, period: &Period, partial: bool) -> String {
-    let a = date(period.bounds.start);
-    let b = date(period.bounds.end);
-    let b = if a.get(..10) == b.get(..10) {
-        b.get(11..).unwrap_or(&b)
-    } else {
-        &b
+fn stats(name: &str, period: &Period, partial: bool, zone: &TimeZone) -> String {
+    let a = time::precise(period.bounds.start, zone);
+    let b = time::precise(period.bounds.end, zone);
+    let a_offset = a.rsplit_once(' ');
+    let b_offset = b.rsplit_once(' ');
+    let (a, b) = match (a_offset, b_offset) {
+        (Some((a, offset)), Some((end, other)))
+            if offset == other && a.get(..10) == end.get(..10) =>
+        {
+            (a, b.get(11..).unwrap_or(&b))
+        }
+        _ => (a.as_str(), b.as_str()),
     };
     format!(
         "{name} [{a}, {b}[ · {}{} · {} éd. · {} err. · {} compact.",
@@ -64,6 +57,7 @@ impl Timeline {
         key: String,
         cx: &Context<AgentReplay>,
         p: Palette,
+        window: &gpui_kit::Window,
     ) -> Div {
         use Action::*;
         let button = |id: &'static str, text: &'static str, tip: &'static str, action: Action| {
@@ -89,6 +83,7 @@ impl Timeline {
                     context(session, p).pb_6(),
                 )));
         }
+        let zone = &view.time_zone;
         let trace = self.trace.as_ref();
         if self.context_back.is_none()
             && let Some(panel) = &self.inspection
@@ -107,7 +102,7 @@ impl Timeline {
             None => "Source modifiée ou illisible. Actualisez la bibliothèque.".into(),
             Some(t) if t.events.is_empty() => "Aucun événement disponible dans le journal.".into(),
             Some(t) => format!(
-                "Actif {}{}{} · ×{zoom}",
+                "Actif {}{}{} · ×{zoom}{}",
                 duration(t.active()),
                 if t.partial && t.active().is_some() {
                     " (partiel)"
@@ -118,6 +113,11 @@ impl Timeline {
                     format!(" · écoulé {}", duration((t.dated > 1).then(|| t.elapsed())))
                 } else {
                     String::new()
+                },
+                if t.exchanges.partial || t.partial {
+                    " · Historique partiel"
+                } else {
+                    ""
                 }
             ),
         };
@@ -132,6 +132,20 @@ impl Timeline {
                             .min_w_0()
                             .truncate()
                             .child(p.status("timeline-duration", status)),
+                    )
+                    .when(
+                        trace.is_some_and(|t| {
+                            !t.tracks[crate::imports::activity::Track::Compaction as usize]
+                                .is_empty()
+                        }),
+                        |bar| {
+                            bar.child(button(
+                                "timeline-compaction",
+                                "◇ Compactage",
+                                "Rejoindre le compactage suivant (M)",
+                                Compaction,
+                            ))
+                        },
                     )
                     .child(if self.context_back.is_some() {
                         button(
@@ -187,6 +201,24 @@ impl Timeline {
                         Zoom(1),
                     ))
                     .child(button("timeline-all", "Tout", "Toute la session (0)", All))
+                    .when(
+                        trace.is_some_and(|t| !t.events.is_empty())
+                            && (view.indicators.detailed
+                                || self.history.journal
+                                || self.history.empty()),
+                        |bar| {
+                            bar.child(button(
+                                "history-journal",
+                                if self.history.journal {
+                                    "Voir les échanges"
+                                } else {
+                                    "Voir le journal technique"
+                                },
+                                "Basculer entre historique et événements techniques (J)",
+                                Journal,
+                            ))
+                        },
+                    )
                     .child(
                         button(
                             "timeline-rewind",
@@ -221,6 +253,8 @@ impl Timeline {
             .focus_visible(move |s| s.border_color(p.focus))
             .on_key_down(cx.listener(|view, event: &KeyDownEvent, window, cx| {
                 if event.keystroke.modifiers == Default::default()
+                    && (view.detail_focus.is_focused(window)
+                        || !matches!(event.keystroke.key.as_str(), "enter" | "space"))
                     && let Some(action) = view.current_browser().timeline.key(&event.keystroke.key)
                 {
                     cx.stop_propagation();
@@ -231,7 +265,8 @@ impl Timeline {
             return body.child(region);
         };
         let visible = self.visible(tr);
-        let focus = self.hover.unwrap_or(self.cursor);
+        let preview = self.hover.or(self.history.keyboard_preview(window));
+        let focus = preview.unwrap_or(self.cursor);
         let selected = tr.events.get(focus).filter(|_| visible.contains(&focus));
         let dated = &tr.events[visible.start..visible.end.min(tr.dated)];
         if let (Some(first), Some(last)) = (dated.first(), dated.last()) {
@@ -240,12 +275,21 @@ impl Timeline {
                     .justify_between()
                     .flex_shrink_0()
                     .child(p.note(if self.elapsed { "Réel" } else { "Actif" }))
-                    .child(p.note(first.stamp()))
-                    .child(p.note(last.stamp())),
+                    .child(p.note(time::label(zone)).truncate())
+                    .child(p.note(time::clock(first.at.unwrap(), zone)))
+                    .child(p.note({
+                        let end = last.at.unwrap();
+                        let hour = time::clock(end, zone);
+                        if time::day(first.at.unwrap(), zone) != time::day(end, zone) {
+                            format!("{} · {hour}", time::day(end, zone))
+                        } else {
+                            hour
+                        }
+                    })),
             );
         }
         region = region
-            .child(self.plot(tr, expanded, p, cx))
+            .child(self.plot(tr, expanded, p, cx, preview))
             .child(
                 row()
                     .gap_1()
@@ -302,24 +346,23 @@ impl Timeline {
                     p.status(
                         "timeline-summary",
                         selected
-                            .map(summary)
+                            .map(|e| super::history::summary(e, zone))
                             .unwrap_or_else(|| "Aucun événement dans cet intervalle".into()),
                     ),
                 ),
             );
         if selected.is_some() {
-            region = region.child(
-                div()
-                    .flex_shrink_0()
-                    .truncate()
-                    .child(p.status("context-current", super::inspection::current(tr, focus))),
-            );
+            region = region.child(div().flex_shrink_0().truncate().child(p.status(
+                "context-current",
+                super::inspection::current(tr, focus, &view.time_zone),
+            )));
         }
         if let Some(first) = &self.reference {
             region = region.child(
                 div()
                     .flex_shrink_0()
-                    .child(p.status("timeline-a", stats("A", first, tr.partial))),
+                    .truncate()
+                    .child(p.status("timeline-a", stats("A", first, tr.partial, zone))),
             );
         }
         if let Some(period) = &period {
@@ -331,13 +374,14 @@ impl Timeline {
             region = region.child(
                 div()
                     .flex_shrink_0()
-                    .child(p.status("timeline-period", stats(name, period, tr.partial))),
+                    .truncate()
+                    .child(p.status("timeline-period", stats(name, period, tr.partial, zone))),
             );
         } else if let Some(start) = self.anchor {
             region = region.child(
                 p.note(format!(
                     "Début inclus {} · déplacez la fin exclue avec les flèches",
-                    date(start)
+                    time::precise(start, zone)
                 ))
                 .truncate(),
             );
@@ -351,8 +395,8 @@ impl Timeline {
                 .map(|s| {
                     format!(
                         " · {} → {} · {}",
-                        date(s.start),
-                        date(s.end),
+                        time::precise(s.start, zone),
+                        time::precise(s.end, zone),
                         duration(Some(s.end - s.start))
                     )
                 })
@@ -363,80 +407,8 @@ impl Timeline {
                     session.source(),
                     e.position
                 )))
-                .child(p.note(e.label.clone()));
+                .child(p.note(super::history::description(e, zone)).truncate());
         }
-        let start = visible.start;
-        let list = uniform_list(
-            format!("timeline-{key}"),
-            visible.len(),
-            cx.processor(move |view, indices: Range<usize>, _, cx| {
-                let timeline = &view.browsers().0.timeline;
-                indices
-                    .filter_map(|row_ix| {
-                        let i = start + row_ix;
-                        let event = timeline.trace.as_ref()?.events.get(i)?;
-                        let label = summary(event);
-                        let highlight = timeline.cursor == i;
-                        let id = format!(
-                            "event-{:?}-{}-{:?}-{i}",
-                            event.agent, event.position, event.track
-                        );
-                        Some(
-                            div().h(rems(1.625)).child(
-                                Button::new(id)
-                                    .role(Role::ListBoxOption)
-                                    .accessibility_label(label.clone())
-                                    .aria_selected(highlight)
-                                    .focusable(false)
-                                    .size_full()
-                                    .when(highlight, |s| s.bg(p.selected))
-                                    .hover(move |s| s.bg(p.hover))
-                                    .child(
-                                        div()
-                                            .px_2()
-                                            .text_size(rems(0.8125))
-                                            .line_height(rems(1.625))
-                                            .truncate()
-                                            .child(label),
-                                    )
-                                    .on_mouse_move(cx.listener(move |view, _, _, cx| {
-                                        let t = &mut view.current_browser().timeline;
-                                        if t.hover != Some(i) {
-                                            t.hover = Some(i);
-                                            cx.notify();
-                                        }
-                                    }))
-                                    .on_click(cx.listener(move |view, _, window, cx| {
-                                        act(view, Select(i), window, cx);
-                                        act(view, Open, window, cx);
-                                    })),
-                            ),
-                        )
-                    })
-                    .collect()
-            }),
-        )
-        .track_scroll(&self.scroll)
-        .size_full();
-        body.child(
-            region.child(
-                div()
-                    .id("timeline-events")
-                    .test_support()
-                    .role(Role::ListBox)
-                    .aria_label("Événements visibles")
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .on_hover(cx.listener(|view, inside, _, cx| {
-                        if !inside {
-                            view.current_browser().timeline.hover = None;
-                            cx.notify();
-                        }
-                    }))
-                    .child(list)
-                    .vertical_scrollbar(&self.scroll),
-            ),
-        )
+        body.child(region.child(self.history.render(key, p, cx)))
     }
 }

@@ -310,7 +310,8 @@ impl Threads {
                             }
                             Self::Agents => {
                                 let root = library.sessions.get(browser.session)?;
-                                let (s, name, content) = browser.agent_row(root, ix, p)?;
+                                let (s, name, content) =
+                                    browser.agent_row(root, ix, p, &view.time_zone)?;
                                 (browser.harness, s, name, content, cursor == ix)
                             }
                             Self::Candidates => {
