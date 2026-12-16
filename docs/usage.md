@@ -101,7 +101,9 @@ Le format des [étapes Antigravity](https://harnessnotes.com/session-transcripts
 
 ## Retrouver une modification
 
-**Contexte** indique les modèles, les outils, les skills et les serveurs MCP mentionnés dans le journal. **Sous-agents** ouvre les fils enfants avec leurs propres modifications et statistiques.
+L’en-tête indique le modèle du fil ouvert. Si le journal en mentionne plusieurs, il les affiche tous. Dans **Contexte**, ouvre **Inventaire** pour retrouver les modèles, les outils, les skills et les serveurs MCP.
+
+Dans **Sous-agents**, le modèle figure sous le nom de chaque agent. La liste donne un aperçu des fichiers modifiés, les tokens consommés (entrées et sorties du fil) et le nombre d’éditions. Un tiret indique une consommation inconnue et un astérisque un total partiel. Ouvre un sous-agent pour consulter ses modifications et ses statistiques.
 
 Dans **Modifications**, passe d’une édition à l’autre pour lire les diffs. **Appel** situe le début de l’édition. **Confirmation** indique que le lecteur n’a pu rattacher que le résultat. Selon le journal, tu verras aussi le tour, l’heure, le modèle, l’outil, le dernier volume de contexte connu et les skills invoqués dans ce tour depuis le dernier compactage.
 

@@ -635,13 +635,70 @@ async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
         window.render_frame(cx);
         click_label(window, "Accueil", cx);
         open_recent(window, cx, "recent-claude", "Claude Code");
-        click_label(window, "Sous-agents (1)", cx);
         assert_eq!(
-            window
-                .within("agent-list")
-                .find_all_by_role(Role::ListBoxOption)
-                .len(),
-            1
+            window.find("session-model").label(),
+            Some("Modèle · claude-test")
+        );
+        click_label(window, "Sous-agents (1)", cx);
+        let rows = window
+            .within("agent-list")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(rows.len(), 1);
+        let label = rows[0].label().unwrap().to_owned();
+        assert!(
+            label.contains("claude-aux · test.rs · 10 tokens · 1 édition"),
+            "{label}"
+        );
+        let name = window.find("agent-name").bounds();
+        let model = window.find("agent-model").bounds();
+        assert_eq!(model.left(), name.left());
+        assert!(model.top() >= name.bottom());
+        assert!(model.bottom() <= rows[0].bounds().bottom());
+        click_label(window, &label, cx);
+        assert_eq!(
+            window.find("session-model").label(),
+            Some("Modèle · claude-aux")
+        );
+        window.click("agents-back", cx);
+        assert_eq!(
+            window.find("session-model").label(),
+            Some("Modèle · claude-test")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn session_header_follows_the_selected_thread(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 1).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            let sessions = &mut view.codex.library.as_mut().unwrap().sessions;
+            sessions[1].models.insert("autre-modèle".into());
+        });
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("session-model").label(),
+            Some("Modèle · gpt-5.4")
+        );
+        let rows = window
+            .within("session-list")
+            .find_all_by_role(Role::ListBoxOption);
+        let label = rows[1].label().unwrap().to_owned();
+        click_label(window, &label, cx);
+        assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
+        let model = window.find("session-model");
+        assert!(model.visible());
+        assert_eq!(model.label(), Some("Modèles · autre-modèle, gpt-5.4-mini"));
+        assert!(model.bounds().bottom() <= window.find("timeline-duration").bounds().top());
+        let rows = window
+            .within("session-list")
+            .find_all_by_role(Role::ListBoxOption);
+        let label = rows[2].label().unwrap().to_owned();
+        click_label(window, &label, cx);
+        assert_eq!(
+            window.find("session-model").label(),
+            Some("Modèle non renseigné")
         );
     })
     .unwrap();
@@ -1239,7 +1296,11 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
             Some("Aucun résultat")
         );
         click_label(window, "Sous-agents (2)", cx);
-        click_label(window, "Ouvrir le sous-agent Calcul · demo-calcul", cx);
+        click_label(
+            window,
+            "Ouvrir le sous-agent Calcul · demo-calcul · gpt-5.4-mini · taxe.rs, taxe_test.rs · — tokens · 2 éditions",
+            cx,
+        );
         click_label(window, "Modifications", cx);
         reopen(window, cx);
     })
@@ -1253,7 +1314,11 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
             Some("Aucun résultat")
         );
         window.click("agents-back", cx);
-        click_label(window, "Ouvrir le sous-agent Tests · demo-tests", cx);
+        click_label(
+            window,
+            "Ouvrir le sous-agent Tests · demo-tests · gpt-5.4 · panier.rs · — tokens · 1 édition",
+            cx,
+        );
         click_label(window, "Modifications", cx);
         reopen(window, cx);
     })
