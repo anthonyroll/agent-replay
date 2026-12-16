@@ -1,3 +1,4 @@
+mod agents;
 #[cfg(test)]
 mod interaction;
 mod list;
@@ -43,6 +44,7 @@ pub(super) struct Browser {
     reviewing: bool,
     comparison: statistics::Comparison,
     timeline: timeline::Timeline,
+    tree: agents::Tree,
     scroll: UniformListScrollHandle,
     detail_scroll: UniformListScrollHandle,
     cursor: usize,
@@ -78,6 +80,7 @@ impl Browser {
             reviewing: false,
             comparison: statistics::Comparison::default(),
             timeline: timeline::Timeline::default(),
+            tree: agents::Tree::default(),
             scroll: UniformListScrollHandle::new(),
             detail_scroll: UniformListScrollHandle::new(),
             cursor: 0,
@@ -169,10 +172,11 @@ impl Browser {
             .as_ref()
             .and_then(|lib| lib.sessions.get(self.session));
         let index = old.and_then(|selected| {
-            library
-                .sessions
-                .iter()
-                .position(|s| s.id == selected.id && s.origin == selected.origin)
+            library.sessions.iter().position(|s| {
+                s.id == selected.id
+                    && s.origin == selected.origin
+                    && s.parent_id == selected.parent_id
+            })
         });
         let root = index.and_then(|i| library.sessions.get(i));
         if !self
@@ -216,13 +220,24 @@ impl Browser {
         }
         self.session = index.unwrap_or(0);
         self.agent = agent;
-        if self.section == 3 {
-            self.cursor = old
-                .and_then(|s| s.agents.get(self.cursor))
-                .and_then(|previous| root?.agents.iter().position(|a| a.id == previous.id))
-                .unwrap_or_default();
+        if self.section == 3
+            && let Some(root) = root
+        {
+            let selected = self
+                .tree
+                .agent(self.cursor)
+                .and_then(|i| old?.agents.get(i))
+                .and_then(|previous| root.agents.iter().position(|a| a.id == previous.id));
+            self.tree = agents::Tree::new(root);
+            self.cursor = self.tree.position(selected);
             self.detail_scroll
                 .scroll_to_item(self.cursor, ScrollStrategy::Nearest);
+        } else if self.agent.is_some()
+            && let Some(root) = root
+        {
+            self.tree = agents::Tree::new(root);
+        } else {
+            self.tree = agents::Tree::default();
         }
         self.threads = library
             .sessions
@@ -261,6 +276,7 @@ impl Browser {
         if self.session != index || self.agent.is_some() {
             self.comparison = statistics::Comparison::default();
             self.timeline = timeline::Timeline::default();
+            self.tree = agents::Tree::default();
         } else if !latest {
             return;
         }
@@ -358,6 +374,15 @@ impl Browser {
         }
         if let Some(root) = sessions.get(self.session) {
             let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
+            if root.origin == crate::imports::Origin::Agent {
+                let parent = root.parent_id.as_deref().unwrap_or("inconnu");
+                detail = detail.child(div().px_4().pt_2().truncate().flex_shrink_0().child(
+                    p.status(
+                        "orphan-scope",
+                        format!("Orphelin · Fil seul · Parent absent ou ambigu ({parent})"),
+                    ),
+                ));
+            }
             if self.agent.is_some() && !self.timeline.in_diff {
                 detail = detail.child(
                     row()
@@ -371,17 +396,13 @@ impl Browser {
                                 .track_focus(&view.back_focus)
                                 .on_click(cx.listener(|view, _, window, cx| {
                                     let b = view.current_browser();
-                                    b.cursor = b.agent.take().unwrap_or_default();
-                                    b.section = 3;
-                                    b.comparison = statistics::Comparison::default();
-                                    b.change = b.parent_change;
-                                    b.detail_scroll
-                                        .scroll_to_item(b.cursor, ScrollStrategy::Nearest);
+                                    b.back_to_agents();
                                     window.focus(&view.detail_focus, cx);
                                     view.selection_changed(cx);
                                 })),
                         )
-                        .child(heading(agent_label(session)).flex_1().truncate()),
+                        .child(heading(agent_label(session)).flex_1().min_w_0().truncate())
+                        .child(self.thread_header(root, cx, p)),
                 );
             }
             detail = detail.child(
@@ -407,7 +428,9 @@ impl Browser {
                             |v, i, _| {
                                 let browser = v.current_browser();
                                 browser.reset_cursor();
-                                if i == 0 && browser.timeline.in_diff {
+                                if i == 3 {
+                                    browser.open_agents();
+                                } else if i == 0 && browser.timeline.in_diff {
                                     browser.return_to_timeline();
                                 } else {
                                     browser.timeline.in_diff = false;
@@ -430,7 +453,7 @@ impl Browser {
             let key = format!("{}:{}", list::identity(self.harness, session), self.section);
             detail = match self.section {
                 1 => detail.child(self.changes(session, cx, view, width - panel, rem)),
-                3 => detail.child(agents(session, view, cx, p)),
+                3 => detail.child(self.agents(session, view, cx, p)),
                 2 if self.comparison.choosing => {
                     detail.child(self.comparison.picker(view, session, cx, p))
                 }
@@ -648,69 +671,6 @@ fn agent_label(agent: &Session) -> String {
         .unwrap_or_else(|| format!("Agent {}", agent.id.rsplit('-').next().unwrap_or_default()))
 }
 
-fn agents(session: &Session, view: &AgentReplay, cx: &Context<AgentReplay>, p: Palette) -> Div {
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h_0()
-        .child(
-            row()
-                .px_5()
-                .border_x_1()
-                .border_color(gpui_kit::transparent_black())
-                .py_2()
-                .gap_3()
-                .child(p.note("Sous-agent").flex_1())
-                .child(p.note("Modèle").flex_1())
-                .child(p.note("Éditions").w(rems(5.5))),
-        )
-        .child(Threads::Agents.render(view, session.agents.len(), cx))
-}
-
-fn agent_row(agent: &Session, p: Palette) -> Div {
-    let files = agent
-        .changes
-        .iter()
-        .map(|change| change.label.as_str())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .take(4)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let models = if agent.models.is_empty() {
-        "Non renseigné".to_owned()
-    } else {
-        agent
-            .models
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
-    };
-    row()
-        .h(rems(3.5))
-        .px_3()
-        .gap_3()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().child(agent_label(agent)))
-                .when(!files.is_empty(), |name| {
-                    name.child(p.note(files).truncate())
-                }),
-        )
-        .child(p.note(models).flex_1().min_w_0().truncate())
-        .child(
-            row()
-                .w(rems(5.5))
-                .justify_between()
-                .child(agent.changes.len().to_string())
-                .child(p.note("›")),
-        )
-}
-
 fn context(session: &Session, p: Palette) -> Div {
     div()
         .px_6()
@@ -869,13 +829,14 @@ mod tests {
         let load = || sources.clone().load(Harness::Codex);
         let mut browser = Browser::new(Harness::Codex);
         browser.replace_library(load());
-        browser.section = 3;
+        browser.open_agents();
+        browser.cursor = 1;
         let mut reordered = load();
         reordered.sessions[0].agents.reverse();
         browser.replace_library(reordered);
-        assert_eq!(browser.cursor, 1);
+        assert_eq!(browser.cursor, 2);
         browser.replace_library(load());
-        assert_eq!(browser.cursor, 0);
+        assert_eq!(browser.cursor, 1);
         browser.agent = Some(1);
         browser.section = 1;
         browser.change = 1;

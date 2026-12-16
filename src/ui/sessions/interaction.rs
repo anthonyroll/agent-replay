@@ -618,6 +618,453 @@ async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+async fn agent_export_cannot_link_a_missing_parent_to_the_session(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let file = dir.0.join("spans.jsonl");
+    std::fs::write(&file, r#"{"traceId":"t","spanId":"root","name":"invoke_agent","attributes":{"gen_ai.conversation.id":"parent"}}
+{"traceId":"t","spanId":"x","parentSpanId":"missing","name":"invoke_agent","startTime":[1796803200,0],"endTime":[1796803260,0],"attributes":{"gen_ai.usage.input_tokens":30,"gen_ai.usage.output_tokens":0}}
+"#).unwrap();
+    let sources =
+        Sources::parse(["--otel".into(), file.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.copilot.replace_library(sources.load(Harness::Copilot))
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        assert!(
+            window
+                .find("orphan-scope")
+                .label()
+                .unwrap()
+                .contains("missing")
+        );
+        assert_eq!(
+            window
+                .within("session-list")
+                .find_all_by_role(Role::ListBoxOption)
+                .len(),
+            2
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("1 min 00 s")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn agent_usage_excludes_a_shutdown_total_even_before_the_last_child_event(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    std::fs::write(&path, r#"{"type":"session.start","data":{"sessionId":"parent"}}
+{"type":"assistant.usage","data":{"inputTokens":90,"outputTokens":10}}
+{"type":"session.shutdown","data":{"modelMetrics":{"m":{"usage":{"inputTokens":110,"outputTokens":10}}}}}
+{"type":"assistant.usage","agentId":"calcul","data":{"inputTokens":20,"outputTokens":0}}
+"#).unwrap();
+    let handle = open_context(cx, 1, path.to_str().unwrap()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Sous-agents (1)", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("100 tokens")
+        );
+        window.click("agents-total", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("120 tokens")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn agent_invocation_totals_do_not_duplicate_child_usage(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let file = dir.0.join("spans.jsonl");
+    std::fs::write(&file, r#"{"traceId":"t","spanId":"root","name":"invoke_agent","attributes":{"gen_ai.conversation.id":"parent","gen_ai.usage.input_tokens":150,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"a","parentSpanId":"root","name":"invoke_agent","attributes":{"gen_ai.usage.input_tokens":50,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"chat","parentSpanId":"a","name":"chat","attributes":{"gen_ai.usage.input_tokens":20,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"b","parentSpanId":"a","name":"invoke_agent","attributes":{"gen_ai.usage.input_tokens":30,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"tool","parentSpanId":"b","name":"execute_tool","attributes":{"gen_ai.tool.call.id":"appel"}}
+{"traceId":"t","spanId":"tool","parentSpanId":"b","name":"execute_tool","attributes":{"gen_ai.tool.call.id":"appel"}}
+"#).unwrap();
+    let sources =
+        Sources::parse(["--otel".into(), file.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.copilot.replace_library(sources.load(Harness::Copilot))
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        click_label(window, "Sous-agents (2)", cx);
+        window.press("tab", cx);
+        window.press("c", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("indéterminé")
+        );
+        assert!(
+            window
+                .find("agent-track-t-a")
+                .label()
+                .unwrap()
+                .contains("1 enfant")
+        );
+        window.press("down", cx);
+        let total = window.find("agents-measures").label().unwrap().to_string();
+        assert!(
+            total.contains("50 tokens") && total.contains("1 appel"),
+            "{total}"
+        );
+        window.press("c", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("20 tokens")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn agent_with_no_unique_parent_stays_independent(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for (i, (id, parent)) in [
+        ("a", ""),
+        ("b", ""),
+        ("double", "a"),
+        ("double", "b"),
+        ("petit", "double"),
+        ("seul", "absent"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let link = if parent.is_empty() {
+            String::new()
+        } else {
+            format!(r#","thread_source":"subagent","parent_thread_id":"{parent}""#)
+        };
+        std::fs::write(
+            dir.0.join(format!("rollout-{i}.jsonl")),
+            format!(r#"{{"type":"session_meta","payload":{{"id":"{id}"{link}}}}}"#),
+        )
+        .unwrap();
+    }
+    let sources =
+        Sources::parse(["--codex".into(), dir.0.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.codex.replace_library(sources.load(Harness::Codex))
+        });
+        window.render_frame(cx);
+        click_label(window, "Codex", cx);
+        let rows = window
+            .within("session-list")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(
+            view.read(cx).codex.library.as_ref().unwrap().sessions.len(),
+            6
+        );
+        let label = rows[0].label().unwrap().to_string();
+        click_label(window, &label, cx);
+        window.press("end", cx);
+        let orphan = window.find("orphan-scope").label().unwrap().to_string();
+        assert!(
+            orphan.contains("Orphelin") && orphan.contains("absent") && orphan.contains("Fil seul"),
+            "{orphan}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn agent_totals_cover_only_the_selected_branch(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let mut args = Vec::new();
+    for (id, parent, tokens) in [
+        ("parent", "", 100),
+        ("calcul", "parent", 20),
+        ("tests", "calcul", 30),
+        ("calcul", "parent", 20),
+        ("exclu", "parent", 999),
+    ] {
+        let link = if parent.is_empty() {
+            r#""source":"cli""#.to_owned()
+        } else {
+            format!(
+                r#""thread_source":"subagent","parent_thread_id":"{parent}","agent_nickname":"{id}""#
+            )
+        };
+        let file = dir.0.join(format!("rollout-{}.jsonl", args.len()));
+        std::fs::write(
+            &file,
+            format!(
+                r#"{{"type":"session_meta","payload":{{"id":"{id}",{link}}}}}
+{{"type":"turn.completed","usage":{{"input_tokens":{tokens},"output_tokens":0}}}}
+"#
+            ),
+        )
+        .unwrap();
+        if id != "exclu" {
+            args.extend(["--codex".to_owned(), file.display().to_string()]);
+        }
+    }
+    let sources = Sources::parse(args.into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.codex.replace_library(sources.load(Harness::Codex))
+        });
+        window.render_frame(cx);
+        click_label(window, "Codex", cx);
+        click_label(window, "Sous-agents (2)", cx);
+        assert!(window.try_find("agent-track-exclu").is_none());
+        assert!(
+            window
+                .find("agent-track-calcul")
+                .label()
+                .unwrap()
+                .contains("1 enfant")
+        );
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("100 tokens")
+        );
+        window.press("tab", cx);
+        assert_eq!(window.find("agent-list").focused(), Some(true));
+        window.press("left", cx);
+        assert!(window.try_find("agent-track-tests").is_none());
+        window.press("right", cx);
+        assert!(window.find("agent-track-tests").visible());
+        window.press("c", cx);
+        let total = window.find("agents-measures").label().unwrap().to_owned();
+        assert!(
+            total.contains("150 tokens") && !total.contains("partiel"),
+            "{total}"
+        );
+        let scope = window.find("agents-scope").label().unwrap().to_owned();
+        assert!(
+            scope.contains("calcul") && scope.contains("tests"),
+            "{scope}"
+        );
+        window.press("down", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("50 tokens")
+        );
+        window.press("c", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("20 tokens")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut TestAppContext) {
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
+        let handle = open_context(cx, interface, "tests/fixtures/parallel/events.jsonl").await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            for _ in 0..8 {
+                if mouse {
+                    window.click("timeline-next", cx);
+                } else {
+                    window.press("right", cx);
+                }
+            }
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("10:03:00")
+            );
+            window.click("timeline-plus", cx);
+            click_label(window, "Sous-agents (3)", cx);
+            let rows = window
+                .within("agent-list")
+                .find_all_by_role(Role::ListBoxOption);
+            assert_eq!(rows[1].selected(), Some(true));
+            if mouse {
+                window.click("agent-track-calcul", cx);
+            } else {
+                window.press("tab", cx);
+                window.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let summary = window.find("timeline-summary").label().unwrap().to_string();
+            assert!(
+                summary.contains("10:03:00") && summary.contains("edit"),
+                "{summary}"
+            );
+            assert!(
+                window
+                    .find("context-current")
+                    .label()
+                    .unwrap()
+                    .contains("850")
+            );
+            assert!(
+                window
+                    .find("thread-tokens")
+                    .label()
+                    .unwrap()
+                    .contains("20 tokens")
+            );
+            activate(window, cx, mouse, "thread-total");
+            assert!(
+                window
+                    .find("thread-tokens")
+                    .label()
+                    .unwrap()
+                    .contains("Cumul")
+            );
+            if mouse {
+                window.click("timeline-next", cx);
+            } else {
+                for _ in 0..15 {
+                    if window.find("timeline").focused() == Some(true) {
+                        break;
+                    }
+                    window.press("tab", cx);
+                }
+                window.press("right", cx);
+            }
+            let edit = window.find("timeline-summary").label().unwrap().to_string();
+            assert!(edit.contains("prix.rs"), "{edit}, souris={mouse}");
+            if mouse {
+                window.click("timeline-open", cx);
+            } else {
+                window.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_by_label("Lignes du diff").visible());
+            if mouse {
+                window.click("timeline-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            activate(window, cx, mouse, "agents-back");
+            if mouse {
+                window.click("agent-track-atelier", cx);
+            } else {
+                window.press("home", cx);
+                window.press("enter", cx);
+            }
+            assert!(
+                window
+                    .find("timeline-duration")
+                    .label()
+                    .unwrap()
+                    .contains("×2")
+            );
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("10:03:00")
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn parallel_tracks_share_the_session_clock(cx: &mut TestAppContext) {
+    let handle = open_context(cx, 0, "tests/fixtures/parallel/events.jsonl").await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Sous-agents (3)", cx);
+        let rows = window
+            .within("agent-list")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(rows.len(), 4);
+        assert_eq!(rows[0].selected(), Some(true));
+        let mut previous = None;
+        let quads = window.painted_quads();
+        let color = super::Palette::current(cx).muted;
+        for id in ["calcul", "tests", "revue"] {
+            let lane = window.find(format!("agent-track-{id}"));
+            assert!(lane.visible());
+            assert!(lane.label().unwrap().contains("10 min 00 s"));
+            let bounds = lane.bounds();
+            let center = bounds.center().scale(window.scale_factor());
+            let bar = quads
+                .iter()
+                .find(|q| q.bounds.contains(&center) && q.background.as_solid() == Some(color))
+                .expect("activité visible sur la piste");
+            let edges = (bar.bounds.left(), bar.bounds.right());
+            assert!(
+                bar.bounds.size.width.0
+                    > f32::from(bounds.size.width) * window.scale_factor() * 0.95
+            );
+            assert_eq!(edges, previous.unwrap_or(edges));
+            previous = Some(edges);
+        }
+        let times = window.find("agents-duration").label().unwrap().to_owned();
+        assert!(
+            times.contains("Union 10 min 00 s") && times.contains("Cumul des fils 30 min 00 s"),
+            "{times}"
+        );
+        window.click("agents-total", cx);
+        let tokens = window.find("agents-measures").label().unwrap().to_owned();
+        assert!(
+            tokens.contains("150 tokens") && tokens.contains("partiel"),
+            "{tokens}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
     let sources = Sources::parse(
         ["--claude", "tests/fixtures/claude"]
@@ -641,7 +1088,7 @@ async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
                 .within("agent-list")
                 .find_all_by_role(Role::ListBoxOption)
                 .len(),
-            1
+            2
         );
     })
     .unwrap();

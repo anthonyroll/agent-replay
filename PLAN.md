@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**16 décembre 2026. Étape suivante après intégration · [26. Suivre les sous-agents en parallèle](docs/specs/26-sous-agents.spec.md) ([#19](https://github.com/anthonyroll/agent-replay/issues/19)).** Conserver la sélection du fil et de l’instant en passant de l’arbre aux pistes. Distinguer les mesures du fil des cumuls.
+**16 décembre 2026. Étape suivante après intégration · [19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md) ([#20](https://github.com/anthonyroll/agent-replay/issues/20)).** Conserver la distinction entre la session, le fil sélectionné et ses descendants dans la synthèse.
 
-**Point de départ.** La branche `codex-feat/18-contexte` intègre `main` à `30162d7` et ajoute la [répartition du contexte](docs/usage.md#répartition-du-contexte) à la timeline pour [#18](https://github.com/anthonyroll/agent-replay/issues/18). Les historiques sont calculés à l’ouverture du fil, hors index. La fiche 29 prolongera la revue des règles existante.
+**Point de départ.** La branche `codex-feat/19-sous-agents` part de `origin/main` à `b1d95f6`, qui inclut la [répartition du contexte](docs/usage.md#répartition-du-contexte). Elle ajoute les [pistes des sous-agents](docs/usage.md#sous-agents-en-parallèle) pour [#19](https://github.com/anthonyroll/agent-replay/issues/19). L’index local passe au format 4 pour les rattachements OpenTelemetry et le périmètre des compteurs. Les intervalles restent hors index.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,23 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Tâche 26, sous-agents en parallèle
+
+Après les lectures déléguées des imports et de la navigation, l’agent principal a intégré l’arbre à la liste virtualisée. Les relations ordonnent les lignes sans modifier les indices utilisés par les éditions. Les pistes suivent le zoom et l’axe de la session. Le retour depuis un fil restaure la timeline du parent.
+
+Les [parcours GPUI](src/ui/sessions/interaction.rs) couvrent les trois pistes simultanées de la [session fictive](tests/fixtures/parallel/events.jsonl), les durées par union et par somme, les cumuls imbriqués, les doublons, les sources exclues et les orphelins. Un bilan Copilot ou une invocation OpenTelemetry ne s’ajoute pas aux compteurs qu’il peut déjà inclure. Les valeurs manquantes rendent le cumul partiel. Si le périmètre est ambigu, le cumul reste indéterminé.
+
+**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, hors compilation. Les deux binaires de test ont été copiés séparément pour éviter la réutilisation d’un autre worktree.
+
+| Version | Cinq démarrages à froid (ms) | Médiane | Cinq démarrages à chaud (ms) | Médiane |
+| --- | --- | ---: | --- | ---: |
+| `b1d95f6` | 953,3 · 1 456,4 · 450,6 · 493,5 · 445,0 | 493,5 | 464,2 · 914,7 · 480,8 · 415,8 · 439,6 | 464,2 |
+| Tâche 26 | 901,6 · 445,0 · 532,4 · 479,0 · 492,1 | 492,1 | 428,8 · 413,4 · 404,0 · 464,2 · 538,3 | 428,8 |
+
+Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 29,5 ms avant et 28,6 ms après. La timeline est prête en 963,9 et 914,5 ms. Le zoom prend 28,2 et 30,1 ms, le déplacement 27,9 et 28,6 ms. Le pic mémoire du processus de test passe de 102 208 à 102 196 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
 
 ### 16 décembre 2026 — Tâche 25, contexte au curseur
 
