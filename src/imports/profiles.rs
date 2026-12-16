@@ -22,6 +22,10 @@ impl Systems {
         Self(self.0 | other.0)
     }
 
+    pub(super) fn contains(self, system: Self) -> bool {
+        self.0 & system.0 == system.0
+    }
+
     pub(crate) fn known(self) -> Option<&'static str> {
         match Self(self.0 & !Self::UNKNOWN.0) {
             Self::WSL => Some("WSL"),

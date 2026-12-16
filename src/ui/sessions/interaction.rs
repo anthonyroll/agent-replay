@@ -2465,7 +2465,8 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
     let dir = crate::imports::Fixtures::new();
     let codex = dir.0.join(".codex");
     std::fs::create_dir_all(codex.join("sessions")).unwrap();
-    let copilot = dir.0.join("events.jsonl");
+    let copilot = dir.0.join("copilot");
+    std::fs::create_dir(&copilot).unwrap();
     std::fs::write(
         codex.join("sessions/rollout-fictif.jsonl"),
         r#"{"type":"session_meta","payload":{"id":"a","title":"Ancien titre"}}"#,
@@ -2477,11 +2478,21 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
     )
     .unwrap();
     std::fs::write(
-        &copilot,
-        format!(
-            r#"{{"type":"session.start","data":{{"sessionId":"a","title":"{other}"}}}}
-{{"type":"session.title_changed","data":{{}}}}"#
-        ),
+        copilot.join("events.jsonl"),
+        r#"{"type":"session.start","data":{"sessionId":"a"}}
+{"type":"session.title_changed","data":{}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        copilot.join("workspace.yaml"),
+        format!("id: a\nsummary: {other}\n"),
+    )
+    .unwrap();
+    let claude = dir.0.join("a.jsonl");
+    std::fs::write(
+        &claude,
+        r#"{"type":"user","sessionId":"a"}
+{"type":"ai-title","sessionId":"a","aiTitle":"Vérifier les livraisons"}"#,
     )
     .unwrap();
     let sources = Sources::parse(
@@ -2490,6 +2501,8 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
             codex.to_str().unwrap(),
             "--copilot",
             copilot.to_str().unwrap(),
+            "--claude",
+            claude.to_str().unwrap(),
         ]
         .map(str::to_owned)
         .into_iter(),
@@ -2566,6 +2579,15 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
             assert!(window.find_by_label(other).visible());
             click_label(window, "Copilot CLI", cx);
             assert_eq!(window.find("session-title").label(), Some(other));
+            view.update(cx, |v, _| {
+                v.browser(Harness::Claude)
+                    .replace_library(sources.clone().load(Harness::Claude));
+            });
+            click_label(window, "Claude Code", cx);
+            assert_eq!(
+                window.find("session-title").label(),
+                Some("Vérifier les livraisons")
+            );
         })
         .unwrap();
     }

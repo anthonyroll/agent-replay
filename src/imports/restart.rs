@@ -253,6 +253,66 @@ fn codex_profile_title_follows_renames_even_with_a_warm_cache() {
 }
 
 #[test]
+fn directory_titles_follow_renames_without_expanding_explicit_file_scope() {
+    let dir = Fixtures::new();
+    let cache = dir.0.join("cache");
+    for (flag, harness, name, data, sidecar, first, renamed, foreign, fallback) in [
+        (
+            "--copilot",
+            Harness::Copilot,
+            "events.jsonl",
+            r#"{"type":"session.start","data":{"sessionId":"a"}}"#,
+            "workspace.yaml",
+            "id: a\nsummary: 'L''ancien titre'\n",
+            "summary: \"Nouveau titre\"\nid: a\n",
+            "id: b\nsummary: Intrus\n",
+            None,
+        ),
+        (
+            "--claude",
+            Harness::Claude,
+            "a.jsonl",
+            r#"{"type":"user","sessionId":"a"}
+{"type":"ai-title","sessionId":"a","aiTitle":"Automatique"}"#,
+            "a/custom-title.json",
+            r#"{"customTitle":"L'ancien titre"}"#,
+            r#"{"sessionId":"a","customTitle":"Nouveau titre"}"#,
+            r#"{"sessionId":"b","customTitle":"Intrus"}"#,
+            Some("Automatique"),
+        ),
+    ] {
+        let folder = dir.0.join(flag);
+        let journal = folder.join(name);
+        let sidecar = folder.join(sidecar);
+        fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
+        fs::write(&journal, data).unwrap();
+        fs::write(&sidecar, first).unwrap();
+        let open = |path: &Path| {
+            Sources::parse([flag.into(), path.display().to_string()].into_iter())
+                .unwrap()
+                .open_in(harness, Some(&cache))
+        };
+        assert_eq!(
+            open(&folder).sessions[0].title.as_deref(),
+            Some("L'ancien titre")
+        );
+        fs::write(&sidecar, renamed).unwrap();
+        let warm = open(&folder);
+        assert_eq!(warm.cache, CacheStatus::Restored);
+        assert_eq!(warm.sessions[0].title.as_deref(), Some("Nouveau titre"));
+        assert_eq!(open(&journal).sessions[0].title.as_deref(), fallback);
+        fs::write(&sidecar, foreign).unwrap();
+        assert_eq!(open(&folder).sessions[0].title.as_deref(), fallback);
+        fs::write(&sidecar, renamed).unwrap();
+        let outside = folder.with_extension("outside");
+        fs::rename(&sidecar, &outside).unwrap();
+        assert_eq!(open(&folder).sessions[0].title.as_deref(), fallback);
+        std::os::unix::fs::symlink(outside, sidecar).unwrap();
+        assert_eq!(open(&folder).sessions[0].title.as_deref(), fallback);
+    }
+}
+
+#[test]
 fn only_explicit_session_titles_survive_a_warm_index() {
     for (flag, harness, data) in [
         (
@@ -289,6 +349,24 @@ fn only_explicit_session_titles_survive_a_warm_index() {
 {"type":"user.message","data":{"content":"PROMPT_PRIVE","title":"TITRE_PRIVE"}}"#,
         ),
         (
+            "--copilot",
+            Harness::Copilot,
+            r#"{"type":"session.start","data":{"sessionId":"a"}}
+{"type":"tool.execution_start","data":{"toolCallId":"1","toolName":"rename_session","arguments":{"title":"Résumé"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"1","success":true}}
+{"type":"tool.execution_start","data":{"toolCallId":"2","toolName":"rename_session","arguments":{"title":"TITRE_PRIVE"}}}
+{"type":"tool.execution_complete","data":{"toolCallId":"2","success":false}}"#,
+        ),
+        (
+            "--claude",
+            Harness::Claude,
+            r#"{"type":"ai-title","sessionId":"a","aiTitle":"Ancien titre"}
+{"type":"ai-title","sessionId":"a","aiTitle":"Résumé"}
+{"type":"ai-title","sessionId":"other","aiTitle":"TITRE_PRIVE"}
+{"type":"user","sessionId":"a"}
+{"type":"ai-title","sessionId":"a","isSidechain":true,"aiTitle":"TITRE_PRIVE"}"#,
+        ),
+        (
             "--claude",
             Harness::Claude,
             r#"{"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}
@@ -300,6 +378,8 @@ fn only_explicit_session_titles_survive_a_warm_index() {
             "--claude",
             Harness::Claude,
             r#"{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
+{"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}
+{"type":"ai-title","sessionId":"a","aiTitle":"Automatique"}
 {"type":"user","sessionId":"a","message":{"content":"PROMPT_PRIVE"}}"#,
         ),
     ] {
