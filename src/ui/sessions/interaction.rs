@@ -1450,6 +1450,7 @@ async fn project_fixture(
             v.preferences = Some(dir.join("appearance.json"));
             v.time_zone = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
             v.sources = sources.clone();
+            v.sources.test_cache = Some(dir.join("cache"));
             for harness in Harness::ALL {
                 v.browser(harness)
                     .replace_library(sources.clone().load(harness));
@@ -1511,22 +1512,26 @@ async fn projects_keep_conflicting_roots_unassigned_and_order_by_local_activity(
     .unwrap();
 }
 
+fn filter_copilot_day(handle: AnyWindowHandle, cx: &mut TestAppContext) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "/a/atelier", cx);
+        for input in ["projects-from", "projects-until"] {
+            window.click(input, cx);
+            window.input("2026-12-10", cx);
+        }
+        click_label(window, "Copilot", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
 #[gpui_kit::test]
 async fn projects_combine_local_days_harness_and_root_including_overlaps(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
     for interface in [0, 1] {
         let handle = project_fixture(cx, interface, &dir.0).await;
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            click_label(window, "/a/atelier", cx);
-            for input in ["projects-from", "projects-until"] {
-                window.click(input, cx);
-                window.input("2026-12-10", cx);
-            }
-            click_label(window, "Copilot", cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
+        filter_copilot_day(handle, cx);
         cx.update_window(handle, |_, window, cx| {
             window.render_frame(cx);
             let rows = project_rows(window);
@@ -1556,17 +1561,7 @@ async fn projects_restore_filters_after_opening_an_agent_and_its_rules(cx: &mut 
     let dir = crate::imports::Fixtures::new();
     for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
         let handle = project_fixture(cx, interface, &dir.0).await;
-        cx.update_window(handle, |_, window, cx| {
-            window.render_frame(cx);
-            click_label(window, "/a/atelier", cx);
-            for input in ["projects-from", "projects-until"] {
-                window.click(input, cx);
-                window.input("2026-12-10", cx);
-            }
-            click_label(window, "Copilot", cx);
-        })
-        .unwrap();
-        cx.run_until_parked();
+        filter_copilot_day(handle, cx);
         let initial = cx
             .update_window(handle, |_, window, cx| {
                 window.render_frame(cx);
@@ -1697,6 +1692,13 @@ async fn projects_restore_the_scrolled_row_by_keyboard(cx: &mut TestAppContext) 
             }
             window.press("tab", cx);
         }
+        let first = project_rows(window).remove(0);
+        window.press("pagedown", cx);
+        assert!(
+            window
+                .try_find_by_label(&first)
+                .is_none_or(|row| row.selected() == Some(false))
+        );
         window.press("end", cx);
         let rows = project_rows(window);
         let last = rows.last().unwrap();
@@ -1742,6 +1744,103 @@ async fn projects_report_unknown_dates_without_counting_them_as_matches(cx: &mut
         );
         window.click("projects-clear", cx);
         assert_eq!(window.find("projects-count").label(), Some("Sessions (4)"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn projects_follow_the_opened_session_when_activity_reorders_the_list(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let handle = project_fixture(cx, 0, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let first = project_rows(window).remove(0);
+        assert!(first.contains("later"));
+        click_label(window, &first, cx);
+        std::fs::write(dir.0.join("rollout-incoming.jsonl"),
+            r#"{"type":"session_meta","payload":{"id":"incoming","source":"cli","timestamp":"2026-12-12T10:00:00Z","cwd":"/a/atelier"}}"#).unwrap();
+        window.press("ctrl-r",cx);
+    }).unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("projects-back", cx);
+        let rows = window
+            .within("project-sessions")
+            .find_all_by_role(Role::ListBoxOption);
+        assert!(rows[0].label().unwrap().contains("incoming"));
+        assert!(rows[1].label().unwrap().contains("later"));
+        assert_eq!(rows[1].selected(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn projects_filter_the_observed_interval_even_without_a_start_timestamp(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    std::fs::write(
+        dir.0.join("rollout-observed.jsonl"),
+        r#"{"type":"session_meta","payload":{"id":"observed","source":"cli","cwd":"/b/atelier"}}
+{"type":"event_msg","timestamp":"2026-12-09T08:00:00Z","payload":{"type":"task_started"}}
+{"type":"event_msg","timestamp":"2026-12-11T08:00:00Z","payload":{"type":"task_complete"}}"#,
+    )
+    .unwrap();
+    let handle = project_fixture(cx, 1, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "/b/atelier", cx);
+        window.click("projects-until", cx);
+        window.input("2026-12-10", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("projects-count").label(), Some("Sessions (1)"));
+        let row = project_rows(window).remove(0);
+        assert!(
+            row.contains("observed") && row.contains("9 déc. 2026") && row.contains("11 déc. 2026"),
+            "{row}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn projects_expose_the_full_root_when_paths_share_a_long_prefix(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let prefix = "/home/fixture/Documents/travail/clients/";
+    for id in ["nord", "sud"] {
+        let cwd = format!("{prefix}{id}/atelier");
+        let record = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":cwd}});
+        std::fs::write(
+            dir.0.join(format!("rollout-{id}.jsonl")),
+            record.to_string(),
+        )
+        .unwrap();
+    }
+    let handle = project_fixture(cx, 1, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Sans projet", cx);
+        window.press("end", cx);
+        assert_eq!(
+            window.find("project-path").label(),
+            Some(format!("{prefix}sud/atelier").as_str())
+        );
+        window.press("up", cx);
+        assert_eq!(
+            window.find("project-path").label(),
+            Some(format!("{prefix}nord/atelier").as_str())
+        );
+        window.press("enter", cx);
+        let rows = project_rows(window);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains("nord"));
     })
     .unwrap();
 }

@@ -6,7 +6,6 @@ use crate::ui::Page;
 use gpui_kit::{
     Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy,
     TestSupportExt, UniformListScrollHandle, Window,
-    base::Button,
     component::{
         Disableable, Sizable,
         input::{Input, InputEvent, InputState},
@@ -42,6 +41,31 @@ impl Project {
             Self::Unassigned => root.is_none(),
             Self::Root(path) => Some(path.as_str()) == root,
         }
+    }
+
+    fn preview(&self, p: Palette) -> Option<Div> {
+        let Self::Root(path) = self else { return None };
+        if path.chars().count() <= 22 {
+            return None;
+        }
+        let text = path.replace('/', "/\u{200b}").replace('\\', "\\\u{200b}");
+        let content = p
+            .note(text)
+            .px_2()
+            .id("project-path")
+            .test_support()
+            .role(Role::Status)
+            .aria_label(path.clone());
+        Some(
+            div()
+                .h(rems(4.))
+                .flex_shrink_0()
+                .child(crate::ui::reader::document(
+                    format!("project-preview-{path}"),
+                    "Chemin du projet",
+                    div().child(content),
+                )),
+        )
     }
 }
 
@@ -92,7 +116,7 @@ impl Filters {
         let Some(last) = time::local(s.activity_at(), zone) else {
             return false;
         };
-        let first = time::local(&s.started_at, zone).unwrap_or(last);
+        let first = time::local(s.first_activity_at(), zone).unwrap_or(last);
         self.from.is_none_or(|from| last.date() >= from)
             && self.until.is_none_or(|until| first.date() <= until)
     }
@@ -146,7 +170,11 @@ impl AgentReplay {
             self.projects.as_mut().unwrap().leave_session();
             self.page = Page::Projects;
         }
-        window.focus(&self.detail_focus, cx);
+        if self.page == Page::Projects && self.projects.as_ref().unwrap().rows.is_empty() {
+            window.focus(&self.list_focus, cx);
+        } else {
+            window.focus(&self.detail_focus, cx);
+        }
         self.selection_changed(cx);
     }
 
@@ -200,14 +228,10 @@ impl AgentReplay {
             return;
         };
         let browsers = self.all_browsers();
-        let mut roots: BTreeSet<_> = browsers
-            .iter()
-            .filter_map(|b| b.library.as_ref())
-            .flat_map(|lib| &lib.sessions)
-            .flat_map(|s| s.roots.keys().map(String::as_str))
-            .collect();
+        let mut roots = BTreeSet::new();
         for b in browsers {
             for s in b.library.as_ref().into_iter().flat_map(|lib| &lib.sessions) {
+                roots.extend(s.roots.keys().map(String::as_str));
                 if let Some(path) = projects.links.root(b.harness, s) {
                     roots.insert(path);
                 }
@@ -236,6 +260,17 @@ impl AgentReplay {
             if session.is_none_or(|s| list::identity(current.harness, s) != *id) {
                 projects.leave_session();
                 self.page = Page::Projects;
+            } else if let Some(ix) = projects
+                .rows
+                .iter()
+                .position(|row| *row == (current.harness, current.session))
+                && projects.sessions.cursor != ix
+            {
+                projects.sessions.cursor = ix;
+                projects
+                    .sessions
+                    .scroll
+                    .scroll_to_item(ix, ScrollStrategy::Nearest);
             }
         }
         self.projects = Some(projects);
@@ -309,8 +344,10 @@ impl Projects {
                                 cx.notify();
                             })),
                     )
-                    .when(self.assigning.is_some(), |panel| {
-                        panel.child(Pane::Assignment.render(view, self.choices.len(), cx))
+                    .when_some(self.assigning.as_ref(), |panel, pos| {
+                        panel
+                            .child(Pane::Assignment.render(view, self.choices.len(), cx))
+                            .children(self.choices[pos.cursor].preview(p))
                     })
             })
     }
@@ -384,6 +421,7 @@ impl Projects {
                         ),
                     )
                     .child(Pane::Roots.render(view, self.choices.len(), cx))
+                    .children(self.choices[self.roots.cursor].preview(p))
                     .when(self.undated > 0, |panel| {
                         panel.child(div().px_4().child(p.status(
                             "projects-undated",
@@ -461,7 +499,7 @@ impl Projects {
         let (harness, index) = self.rows[ix];
         let s = &library(view.all_browsers(), harness)[index];
         let (day, at) = time::activity(s.activity_at(), &view.time_zone);
-        let (first, start) = time::activity(&s.started_at, &view.time_zone);
+        let (first, start) = time::activity(s.first_activity_at(), &view.time_zone);
         let period = if first == day && start == at {
             format!("{day} {at}")
         } else {
@@ -619,6 +657,10 @@ impl Pane {
                                 } else {
                                     project.label().to_owned()
                                 };
+                                let shown = match name.char_indices().rev().nth(21) {
+                                    Some((start, _)) if start > 0 => format!("…{}", &name[start..]),
+                                    _ => name.clone(),
+                                };
                                 let content = div()
                                     .px_2()
                                     .py_2()
@@ -628,7 +670,7 @@ impl Pane {
                                     } else {
                                         FontWeight::NORMAL
                                     })
-                                    .child(name.clone());
+                                    .child(shown);
                                 (format!("root-{name}"), name, content, selected)
                             }
                             Self::Sessions => {
@@ -636,29 +678,16 @@ impl Pane {
                                 (id, label, content, active)
                             }
                         };
-                        let button = Button::new(id)
-                            .role(Role::ListBoxOption)
-                            .accessibility_label(label)
-                            .aria_selected(selected)
-                            .aria_position_in_set(ix + 1)
-                            .aria_size_of_set(count)
-                            .when(active, |b| b.aria_active_descendant())
-                            .focusable(false)
-                            .w_full()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(if focused && active {
-                                p.focus
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .when(selected, |b| b.bg(p.selected))
-                            .when(!selected, |b| b.hover(|s| s.bg(p.hover)))
-                            .active(|s| s.bg(p.selected))
-                            .child(content.w_full().line_height(rems(1.25)))
-                            .on_click(cx.listener(move |view, _, window, cx| {
-                                self.activate(ix, view, window, cx)
-                            }));
+                        let button = list::Item {
+                            id,
+                            label,
+                            content,
+                            selected,
+                        }
+                        .button(ix, count, cursor, focused, p)
+                        .on_click(cx.listener(
+                            move |view, _, window, cx| self.activate(ix, view, window, cx),
+                        ));
                         div().px_2().py_0p5().child(button)
                     })
                     .collect()
@@ -687,20 +716,17 @@ impl Pane {
                         if event.keystroke.modifiers != Default::default() {
                             return;
                         }
-                        let pos = self.position(view.projects.as_mut().unwrap());
-                        let next = match event.keystroke.key.as_str() {
-                            "up" => cursor.saturating_sub(1),
-                            "down" => (cursor + 1).min(count - 1),
-                            "home" => 0,
-                            "end" => count - 1,
-                            "enter" | "space" => {
-                                cx.stop_propagation();
-                                if !event.is_held {
-                                    self.activate(cursor, view, window, cx);
-                                }
-                                return;
+                        let key = event.keystroke.key.as_str();
+                        if matches!(key, "enter" | "space") {
+                            cx.stop_propagation();
+                            if !event.is_held {
+                                self.activate(cursor, view, window, cx);
                             }
-                            _ => return,
+                            return;
+                        }
+                        let pos = self.position(view.projects.as_mut().unwrap());
+                        let Some(next) = list::destination(key, &pos.scroll, cursor, count) else {
+                            return;
                         };
                         cx.stop_propagation();
                         pos.cursor = next;

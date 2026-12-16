@@ -76,7 +76,7 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 **Objectif et plan.** Retrouver un fil sur plusieurs jours et harness sans confondre deux racines homonymes. Vérifier d’abord les métadonnées et le tri dans les parcours GPUI, puis les filtres et le retour depuis un agent, enfin la correction locale et l’actualisation après retrait d’une copie. Reprendre les mesures sur données fictives et vérifier Rust et WSLg sans capture.
 
-**Responsabilités.** Deux lectures séparées ont couvert les imports et la navigation. L’agent principal prend en charge les décisions, le code, les essais et l’intégration. La revue des conventions et celle de la fiche suivront le commit.
+**Responsabilités.** Deux lectures séparées ont couvert les imports et la navigation. L’agent principal a pris en charge les décisions, le code, les essais et l’intégration. La revue des conventions et celle de la fiche ont porté sur `509bf31` et `4841e6c`. Le test délégué des chemins Windows a été repris et vérifié avec un journal par session.
 
 **Décisions.** Comparer les racines complètes sans accéder au dépôt. Deux copies contradictoires laissent le fil dans **Sans projet**. Un rattachement manuel modifie uniquement l’état de travail local. Conserver la liste et ses positions pendant la lecture. Filtrer par journées civiles inclusives dans le fuseau affiché et signaler les fils sans date écartés. Le parcours des copies WSL et Windows vérifie le retrait puis le retour de la copie sous filtre après correction.
 
@@ -84,12 +84,20 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 | Démarrage en ms | 1 | 2 | 3 | 4 | 5 | Médiane |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| À froid | 952,7 | 438,5 | 416,1 | 411,5 | 412,2 | 416,1 |
-| À chaud | 420,9 | 417,7 | 430,9 | 417,8 | 401,4 | 417,8 |
+| À froid avant revue | 952,7 | 438,5 | 416,1 | 411,5 | 412,2 | 416,1 |
+| À chaud avant revue | 420,9 | 417,7 | 430,9 | 417,8 | 401,4 | 417,8 |
+| À froid après revue | 680,4 | 779,2 | 946,0 | 935,6 | 881,3 | 881,3 |
+| À chaud après revue | 424,2 | 883,3 | 917,1 | 937,5 | 938,8 | 917,1 |
 
-**Grande session.** Sur deux copies temporaires, même parcours GPUI à 820 × 480 avec 25 000 tours fictifs Copilot, chevauchements et pauses. Sur `41d00b5` puis avec Projets, l’ouverture de la synthèse depuis l’accueil a pris 1 490,8 puis 998,2 ms, le zoom 41,9 puis 40,3 ms et le déplacement 41,0 puis 36,8 ms. Pics mémoire du processus de test de 81 568 puis 84 032 Kio. Une mesure par version ne permet pas de conclure à un gain.
+Le contrôle isolé `-Ui` a aussi relevé un démarrage à froid de 1 796,5 ms, dont 1 611,4 ms avant l’import. Dans la dernière série, l’import à chaud dure de 81,5 à 84,3 ms. Un contrôle alterné à chaud a donné 504,7 ms avant revue, 431,0 et 702,8 ms après revue puis 911,1 ms avant revue. Les deux binaires présentent des variations avant l’import. Leur cause reste indéterminée.
+
+**Grande session.** Sur deux copies temporaires, même parcours GPUI à 820 × 480 avec 50 000 événements fictifs Copilot, soit 25 000 débuts et 25 000 fins de tour avec chevauchements et pauses. Sur `41d00b5` puis avec Projets avant revue, l’ouverture de la synthèse depuis l’accueil a pris 1 490,8 puis 998,2 ms, le zoom 41,9 puis 40,3 ms et le déplacement 41,0 puis 36,8 ms. Pics mémoire du processus de test de 81 568 puis 84 032 Kio. Une mesure par version ne permet pas de conclure à un gain.
 
 **Repos.** Une copie instrumentée sous WSLg a ouvert Projets sur les quatre bibliothèques fictives. Après deux secondes de stabilisation, les compteurs ont relevé zéro rendu, import ou octet de journal lu pendant quatre secondes.
+
+**Revue et corrections.** Le filtre tient compte de la première activité attestée, même si l’en-tête est sans date. Après un reclassement pendant la lecture, le retour suit la session ouverte. Les listes partagent la navigation par page et les états de sélection. Les chemins longs disposent d’un aperçu complet et le préfixe de lecteur Windows est reconnu. Le test de largeur protège l’onglet Démos à 820 px avec les quatre harness installés.
+
+**Vérifications.** Les 202 tests réussis incluent les 63 parcours GPUI. Les deux essais WSLg passent séparément malgré les diagnostics Mesa/EGL. Le formatage, la compilation, Clippy et les 243 liens locaux et ancres ont été vérifiés. Tous les essais utilisent des données fictives, sans capture.
 
 ### 16 décembre 2026 — Tâche 23, profils Windows et WSL
 

@@ -75,6 +75,77 @@ pub(super) fn identity(harness: Harness, session: &Session) -> String {
     )
 }
 
+pub(super) fn destination(
+    key: &str,
+    scroll: &UniformListScrollHandle,
+    ix: usize,
+    count: usize,
+) -> Option<usize> {
+    let page = || {
+        let state = scroll.0.borrow();
+        state
+            .last_item_size
+            .map(|size| (state.base_handle.bounds().size.height / size.item.height) as usize)
+            .unwrap_or(1)
+            .max(1)
+    };
+    Some(match key {
+        "up" => ix.saturating_sub(1),
+        "down" => (ix + 1).min(count - 1),
+        "home" => 0,
+        "end" => count - 1,
+        "pageup" => ix.saturating_sub(page()),
+        "pagedown" => ix.saturating_add(page()).min(count - 1),
+        _ => return None,
+    })
+}
+
+pub(super) struct Item {
+    pub id: String,
+    pub label: String,
+    pub selected: bool,
+    pub content: Div,
+}
+
+impl Item {
+    pub(super) fn button(
+        self,
+        ix: usize,
+        count: usize,
+        cursor: usize,
+        focused: bool,
+        p: Palette,
+    ) -> Button {
+        let Self {
+            id,
+            label: name,
+            content,
+            selected,
+        } = self;
+        let active = cursor == ix;
+        Button::new(id)
+            .role(Role::ListBoxOption)
+            .accessibility_label(name)
+            .aria_selected(selected)
+            .aria_position_in_set(ix + 1)
+            .aria_size_of_set(count)
+            .when(active, |b| b.aria_active_descendant())
+            .focusable(false)
+            .w_full()
+            .rounded_md()
+            .border_1()
+            .border_color(if focused && active {
+                p.focus
+            } else {
+                gpui_kit::transparent_black()
+            })
+            .when(selected, |b| b.bg(p.selected))
+            .when(!selected, |b| b.hover(|s| s.bg(p.hover)))
+            .active(|s| s.bg(p.selected))
+            .child(content.w_full().line_height(rems(1.25)))
+    }
+}
+
 impl Threads {
     fn id(self) -> &'static str {
         match self {
@@ -166,29 +237,16 @@ impl Threads {
         }
         let scroll = self.scroll(browser);
         let ix = self.cursor(browser).min(count - 1);
-        let page = || {
-            let state = scroll.0.borrow();
-            state
-                .last_item_size
-                .map(|size| (state.base_handle.bounds().size.height / size.item.height) as usize)
-                .unwrap_or(1)
-                .max(1)
-        };
-        let next = match event.keystroke.key.as_str() {
-            "up" => ix.saturating_sub(1),
-            "down" => (ix + 1).min(count - 1),
-            "home" => 0,
-            "end" => count - 1,
-            "pageup" => ix.saturating_sub(page()),
-            "pagedown" => ix.saturating_add(page()).min(count - 1),
-            "enter" | "space" => {
-                cx.stop_propagation();
-                if !event.is_held {
-                    self.activate(ix, view, window, cx);
-                }
-                return;
+        let key = event.keystroke.key.as_str();
+        if matches!(key, "enter" | "space") {
+            cx.stop_propagation();
+            if !event.is_held {
+                self.activate(ix, view, window, cx);
             }
-            _ => return,
+            return;
+        }
+        let Some(next) = destination(key, scroll, ix, count) else {
+            return;
         };
         cx.stop_propagation();
         scroll.scroll_to_item(next, ScrollStrategy::Nearest);
@@ -260,35 +318,23 @@ impl Threads {
                                 col.presentation(&browser.comparison, &view.time_zone, p)
                             }
                         };
-                        let active = cursor == ix;
-                        let button = Button::new(identity(harness, session))
-                            .role(Role::ListBoxOption)
-                            .accessibility_label(name)
-                            .aria_selected(selected)
-                            .aria_position_in_set(ix + 1)
-                            .aria_size_of_set(count)
-                            .when(active, |b| b.aria_active_descendant())
-                            .focusable(false)
-                            .w_full()
-                            .rounded_md()
-                            .border_1()
-                            .border_color(if focused && active {
-                                p.focus
-                            } else {
-                                gpui_kit::transparent_black()
-                            })
-                            .when(selected, |b| b.bg(p.selected))
-                            .when(!selected, |b| b.hover(|s| s.bg(p.hover)))
-                            .active(|s| s.bg(p.selected))
-                            .child(content.w_full().line_height(rems(1.25)))
-                            .on_click(cx.listener(move |view, event, window, cx| {
+                        let button = Item {
+                            id: identity(harness, session),
+                            label: name,
+                            content,
+                            selected,
+                        }
+                        .button(ix, count, cursor, focused, p)
+                        .on_click(cx.listener(
+                            move |view, event, window, cx| {
                                 self.activate(ix, view, window, cx);
                                 if self == Self::Sessions
                                     && matches!(event, gpui_kit::ClickEvent::Mouse(_))
                                 {
                                     view.review.detect(&view.sources, cx);
                                 }
-                            }));
+                            },
+                        ));
                         Some(div().px_2().py_0p5().child(button))
                     })
                     .collect()

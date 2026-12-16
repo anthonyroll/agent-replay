@@ -31,12 +31,12 @@ impl Links {
     pub(super) fn label(&self, harness: Harness, s: &Session) -> String {
         if let Some(value) = self.overrides.get(&list::identity(harness, s)) {
             return format!(
-                "{} · rattachement manuel",
+                "Rattachement manuel · {}",
                 value.as_deref().unwrap_or("Sans projet")
             );
         }
         match super::root(s) {
-            Some(path) => format!("{path} · {}", s.roots[path].field()),
+            Some(path) => format!("{} · {path}", s.roots[path].field()),
             None if s.roots.is_empty() => "Sans projet · racine inconnue".into(),
             None => "Sans projet · rattachement ambigu".into(),
         }
