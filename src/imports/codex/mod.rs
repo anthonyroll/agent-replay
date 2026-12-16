@@ -98,12 +98,20 @@ pub(super) fn group_agents(library: &mut Library) {
             .and_modify(|slot| *slot = None)
             .or_insert(Some(index));
     }
-    let parents: BTreeMap<_, _> = agents
-        .iter()
-        .filter_map(|s| Some((s.id.clone(), s.parent_id.clone()?)))
-        .collect();
+    // Deux parents déclarés pour le même identifiant rendent aussi la
+    // filiation de ses descendants ambiguë. Ne pas choisir le dernier lu.
+    let mut parents = BTreeMap::new();
+    for agent in &agents {
+        let parent = (!by_id.contains_key(&agent.id))
+            .then(|| agent.parent_id.clone())
+            .flatten();
+        parents
+            .entry(agent.id.clone())
+            .and_modify(|slot| *slot = None)
+            .or_insert(parent);
+    }
     for agent in agents {
-        let mut parent = agent.parent_id.as_ref();
+        let mut parent = parents[&agent.id].as_ref();
         let mut seen = BTreeSet::new();
         while let Some(id) = parent
             && let Some(next) = parents.get(id)
@@ -112,7 +120,7 @@ pub(super) fn group_agents(library: &mut Library) {
                 parent = None;
                 break;
             }
-            parent = Some(next);
+            parent = next.as_ref();
         }
         if let Some(index) = parent.and_then(|id| by_id.get(id)).copied().flatten() {
             roots[index].record_activity_utc(&agent.last_event_at);

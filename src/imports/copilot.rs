@@ -116,7 +116,7 @@ impl Reader {
                     .usage(data["inputTokens"].as_u64(), data["outputTokens"].as_u64());
                 session.stats.costs.billing(data["billedTokens"].as_u64());
             }
-            "session.shutdown" if session.agents.is_empty() => {
+            "session.shutdown" => {
                 // Certains journaux ne conservent que le cumul de fin de session.
                 if let Some(models) = data["modelMetrics"].as_object().filter(|m| !m.is_empty()) {
                     let sum = |field: &str| {
@@ -128,7 +128,7 @@ impl Reader {
                     let output = sum("outputTokens");
                     if input.is_some() || output.is_some() {
                         session.models.extend(models.keys().cloned());
-                        session.stats.total_usage(input, output);
+                        session.stats.shutdown_usage(input, output);
                     }
                 }
             }
