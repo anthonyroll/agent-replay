@@ -2,6 +2,12 @@
 
 La [recherche globale](28-recherche.spec.md) doit conserver la fiche ouverte lorsque le filtre masque sa ligne et distinguer les homonymes par leur identité de fil. Une estimation RTK reste distincte des tokens facturés.
 
+## Titres de session
+
+L’accueil, la liste, la recherche et la fiche utilisent le même titre. Pour Codex, reprendre le dernier `thread_name` valide de [l’index des noms](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/session_index.rs) du profil autorisé, par identifiant exact du fil. À défaut, conserver le titre explicite du journal, puis le repère par date. Ne jamais déduire un titre du premier message.
+
+Au démarrage et à l’actualisation, prendre en compte un renommage ou le retrait de l’index même si le journal n’a pas changé. Ne pas importer de session depuis cet index seul. Garder les profils Windows et WSL séparés et respecter les chemins fournis explicitement.
+
 ## Synthèse
 
 En mode simple, afficher dans la session uniquement ces cinq indicateurs de tête. Garder les détails consultables à la demande. L’accueil reste [minimal](34-navigation.spec.md).

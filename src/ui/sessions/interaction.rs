@@ -2463,11 +2463,17 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
     let title = "Rapprocher les paiements des commandes et vérifier les remboursements partiels du mois de décembre";
     let other = "Paniers en attente";
     let dir = crate::imports::Fixtures::new();
-    let codex = dir.0.join("rollout-fictif.jsonl");
+    let codex = dir.0.join(".codex");
+    std::fs::create_dir_all(codex.join("sessions")).unwrap();
     let copilot = dir.0.join("events.jsonl");
     std::fs::write(
-        &codex,
-        format!(r#"{{"type":"session_meta","payload":{{"id":"a","thread_name":null,"title":"{title}"}}}}"#),
+        codex.join("sessions/rollout-fictif.jsonl"),
+        r#"{"type":"session_meta","payload":{"id":"a","title":"Ancien titre"}}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        codex.join("session_index.jsonl"),
+        format!(r#"{{"id":"a","thread_name":"{title}"}}"#),
     )
     .unwrap();
     std::fs::write(
