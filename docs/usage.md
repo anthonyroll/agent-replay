@@ -254,7 +254,9 @@ Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1)
 
 ## Vérification
 
-À l’ouverture, à la réouverture et à chaque nouveau push sur une PR, [GitHub Actions](../.github/workflows/ci.yml) vérifie les liens et le sommaire des fiches, le formatage, la compilation, les tests Rust et Clippy sous Ubuntu 24.04. Un nouveau push annule l’exécution précédente de la même PR. Consulte le résultat du dernier commit dans la PR ou avec `gh pr checks <numéro>`. Inutile de relancer la suite en local.
+À l’ouverture, à la réouverture et à chaque nouveau push sur une PR, [GitHub Actions](../.github/workflows/ci.yml) vérifie les liens et le sommaire des fiches, le formatage, la compilation, les tests Rust et Clippy sous Ubuntu 24.04. Un nouveau push annule l’exécution précédente de la même PR.
+
+Par défaut, l’agent transmet le lien de la PR dès sa publication et termine la session. Les vérifications continuent sur GitHub. Tu peux consulter le résultat plus tard dans la PR ou avec `gh pr checks <numéro>`, sans relancer la suite en local.
 
 Les [tests E2E GPUI](../src/ui/sessions/interaction.rs) font partie des tests Rust. Ils simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les onglets des quatre bibliothèques, les éditions, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
 
