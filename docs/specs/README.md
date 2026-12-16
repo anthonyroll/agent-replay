@@ -1,6 +1,6 @@
 # Spécifications d’AgentReplay
 
-[Vision produit](../../PRODUCT.md) · [Plan par chantier](../../PLAN.md#ordre-validé) · [Glossaire](../../GLOSSARY.md)
+[Vision produit](../../PRODUCT.md) · [Charte graphique](../../DESIGN.md) · [Plan par chantier](../../PLAN.md#ordre-validé) · [Glossaire](../../GLOSSARY.md)
 
 Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux tâches du plan, la dernière colonne aux issues. Les liens fonctionnels vers une vue future ne bloquent pas les travaux qui peuvent commencer indépendamment.
 
@@ -8,12 +8,7 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 
 | Tâche | Fiche | Prérequis | Issue GitHub |
 | ---: | --- | --- | --- |
-| 24 | [Parcourir une session en temps actif](24-timeline.spec.md) | 12, 20 | [#17](https://github.com/anthonyroll/agent-replay/issues/17) |
-| 25 | [Explorer le contexte à un instant donné](25-contexte.spec.md) | 24 | [#18](https://github.com/anthonyroll/agent-replay/issues/18) |
-| 26 | [Suivre les sous-agents en parallèle](26-sous-agents.spec.md) | 24 | [#19](https://github.com/anthonyroll/agent-replay/issues/19) |
-| 19 | [Lire les statistiques et retrouver une session par son titre](19-statistiques-et-sessions.spec.md) | 5 bis, 25, 26 | [#20](https://github.com/anthonyroll/agent-replay/issues/20) |
-| 23 | [Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](23-sources-wsl-windows.spec.md) | 12 | [#12](https://github.com/anthonyroll/agent-replay/issues/12) |
-| 27 | [Parcourir les projets et filtrer leurs sessions](27-projets.spec.md) | 23, 26 | [#21](https://github.com/anthonyroll/agent-replay/issues/21) |
+| 35 | [Lire les échanges et les actions sous la timeline](35-historique-session.spec.md) | 19, 24, 25, 26 | [#40](https://github.com/anthonyroll/agent-replay/issues/40) |
 | 28 | [Rechercher dans les sessions avec Ctrl+K](28-recherche.spec.md) | 19, 27 | [#22](https://github.com/anthonyroll/agent-replay/issues/22) |
 | 29 | [Examiner les consignes et les écarts observés](29-audit-regles.spec.md) | 13.1, 25 | [#23](https://github.com/anthonyroll/agent-replay/issues/23) |
 | 30 | [Repérer les optimisations possibles](30-optimisation.spec.md) | 19, 27, 29 | [#24](https://github.com/anthonyroll/agent-replay/issues/24) |
@@ -39,6 +34,12 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 | 13.1 | [Détecter les consignes à l’ouverture du détail d’une session](13-regles-et-controles.spec.md#131-détecter-les-consignes-à-louverture-du-détail-dune-session) | 13 | [#13](https://github.com/anthonyroll/agent-replay/issues/13) |
 | 14 | [Comparer trois exécutions d’une tâche à conditions identiques](14-trois-executions.spec.md) | 13 | [#5](https://github.com/anthonyroll/agent-replay/issues/5) |
 | 20 | [Lire les sessions de Claude Code et de Google Antigravity](20-claude-code-antigravity.spec.md) | Aucun | [#9](https://github.com/anthonyroll/agent-replay/issues/9) |
+| 24 | [Parcourir une session en temps actif](24-timeline.spec.md) | 12, 20 | [#17](https://github.com/anthonyroll/agent-replay/issues/17) |
+| 25 | [Explorer le contexte à un instant donné](25-contexte.spec.md) | 24 | [#18](https://github.com/anthonyroll/agent-replay/issues/18) |
+| 26 | [Suivre les sous-agents en parallèle](26-sous-agents.spec.md) | 24 | [#19](https://github.com/anthonyroll/agent-replay/issues/19) |
+| 19 | [Lire les statistiques et retrouver une session par son titre](19-statistiques-et-sessions.spec.md) | 5 bis, 25, 26 | [#20](https://github.com/anthonyroll/agent-replay/issues/20) |
+| 23 | [Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](23-sources-wsl-windows.spec.md) | 12 | [#12](https://github.com/anthonyroll/agent-replay/issues/12) |
+| 27 | [Parcourir les projets et filtrer leurs sessions](27-projets.spec.md) | 23, 26 | [#21](https://github.com/anthonyroll/agent-replay/issues/21) |
 
 Les cases des fiches définissent les critères à rejouer. Le statut de livraison figure dans ce sommaire et dans GitHub. Les tâches 1 à 9, dont la fiche individuelle 5 bis, sont récapitulées dans le [plan](../../PLAN.md#statistiques-et-comparaison-de-sessions).
 
@@ -52,3 +53,5 @@ Les [critères de performance](../../PRODUCT.md#performance-et-vérification) et
 | 13 et 13.1 | Ouvrir explicitement une session, choisir une règle, changer d’édition puis revenir. Une détection locale ne prouve pas sa transmission. |
 | 14 | Comparer trois fils, changer le rapport A/B/C et vérifier que les résultats restent liés au bon snapshot. |
 | 20 | Parcourir les quatre bibliothèques et tester les états installé sans session, journaux seuls et import restreint. |
+| 24, 25, 26 et 19 | Depuis Synthèse, sélectionner un compactage sur la piste d’un sous-agent, consulter les contributions connues et revenir au même instant sans perdre le zoom. |
+| 23 et 27 | Vérifier la provenance Windows ou WSL, filtrer par projet, date et harness, ouvrir une session puis revenir aux mêmes résultats sans perdre la sélection. |

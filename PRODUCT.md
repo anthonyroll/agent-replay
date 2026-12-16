@@ -15,7 +15,7 @@ Codex Desktop et CLI partagent une bibliothèque. Copilot CLI, Claude Code et An
 Sur un projet fictif, deux heures séparent la première et la dernière intervention. Un outil renvoie un résultat volumineux avant un compactage. Une modification ultérieure touche un fichier visé par une consigne. Le lecteur veut savoir ce qui est établi.
 
 1. **Retrouver.** L’accueil montre la dernière nouveauté par harness et les épingles. Depuis **Projets**, filtrer les sessions par date et par harness. **Ctrl+K** retrouve aussi un fichier ou une erreur.
-2. **Situer.** Ouvrir la **Synthèse** de la session. La [timeline](docs/specs/24-timeline.spec.md) montre le temps actif, avec des repères aux interruptions. Les [sous-agents](docs/specs/26-sous-agents.spec.md) ont des pistes distinctes.
+2. **Situer.** Ouvrir la **Synthèse** de la session. La [timeline](docs/specs/24-timeline.spec.md) montre le temps actif, avec des repères aux interruptions. L’[historique des échanges](docs/specs/35-historique-session.spec.md) relie chaque demande aux actions et à la réponse connues. Les [sous-agents](docs/specs/26-sous-agents.spec.md) ont des pistes et des branches distinctes.
 3. **Comprendre.** Déplacer le curseur avant puis après le compactage. L’[exploration du contexte](docs/specs/25-contexte.spec.md) distingue l’occupation de la fenêtre, la consommation cumulée et les contributions documentées. Passer d’une catégorie à l’événement qui la justifie.
 4. **Vérifier.** Depuis le diff, examiner la [règle](docs/specs/29-audit-regles.spec.md), sa transmission éventuelle et le contrôle du bon snapshot. Revenir au même instant sans perdre le zoom. Une baisse du nombre de tokens ne révèle pas le texte perdu.
 5. **Décider.** Ouvrir [Optimisation](docs/specs/30-optimisation.spec.md), voir les sessions concernées et la couverture de chaque mesure. Après une modification volontaire de configuration, [comparer les périodes](docs/specs/31-avant-apres.spec.md). Une variation ne démontre pas sa cause.
@@ -29,13 +29,13 @@ La barre latérale reste compacte dans les deux modes. Son état ouvert ou repli
 | Vue | Mode simple par défaut | Mode détaillé sur demande |
 | --- | --- | --- |
 | Accueil | Nouveautés, épingles, recherche, trois points d’attention au plus | Période, activité globale, statistiques, évolution et direct si activé |
-| Session | Timeline, durée active, tokens consommés, pic de contexte, compactages et erreurs | Pistes dépliées, chiffres exacts, coûts, outils et métadonnées |
+| Session | Timeline, historique par demande, durée active, tokens consommés, pic de contexte, compactages et erreurs | Même historique enrichi, pistes dépliées, chiffres exacts, coûts, outils, métadonnées et journal technique sur demande |
 | Agent | Arbre et position dans la session | Détail individuel et cumuls explicitement séparés |
 | Comparaison | Libre ou avant/après | Également le protocole A/B/C existant |
 
 Le mode détaillé change la densité. Le mode simple conserve le curseur, les preuves et les détails à la demande. L’**affichage simplifié** masque les panneaux d’une session pour la lecture. Il est indépendant du mode détaillé et de la fenêtre (fenêtrée, maximisée ou plein écran).
 
-Conserver GPUI Kit, les thèmes indépendants de l’interface et du code et les indicateurs neutres par défaut. Réserver la couleur choisie par l’utilisateur à un rôle complémentaire. Les animations discrètes respectent la réduction des mouvements et ne retardent jamais une action.
+Appliquer la [charte graphique](DESIGN.md) d’abord à la timeline et à l’historique, puis aux autres vues au fil de leurs évolutions. Conserver GPUI Kit, les thèmes indépendants de l’interface et du code et les indicateurs neutres par défaut. Les accents du fil complètent les formes et libellés sans écraser les couleurs choisies par l’utilisateur. Les animations discrètes respectent la réduction des mouvements et ne retardent jamais une action.
 
 ## Ce que les données autorisent à conclure
 

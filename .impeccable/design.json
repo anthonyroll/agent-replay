@@ -1,0 +1,489 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T13:13:50Z",
+  "title": "Design System: AgentReplay",
+  "extensions": {
+    "colorMeta": {
+      "bg-dark": {
+        "role": "neutral",
+        "displayName": "Fond de lecture · sombre",
+        "canonical": "#191a1d",
+        "tonalRamp": [
+          "oklch(15% 0.0021 271.1)",
+          "oklch(26% 0.0036 271.1)",
+          "oklch(38% 0.0048 271.1)",
+          "oklch(49% 0.0060 271.1)",
+          "oklch(61% 0.0060 271.1)",
+          "oklch(72% 0.0048 271.1)",
+          "oklch(84% 0.0033 271.1)",
+          "oklch(95% 0.0011 271.1)"
+        ]
+      },
+      "bg-light": {
+        "role": "neutral",
+        "displayName": "Fond de lecture · clair",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.0000 0.0)",
+          "oklch(26% 0.0000 0.0)",
+          "oklch(38% 0.0000 0.0)",
+          "oklch(49% 0.0000 0.0)",
+          "oklch(61% 0.0000 0.0)",
+          "oklch(72% 0.0000 0.0)",
+          "oklch(84% 0.0000 0.0)",
+          "oklch(95% 0.0000 0.0)"
+        ]
+      },
+      "panel-dark": {
+        "role": "neutral",
+        "displayName": "Panneau · sombre",
+        "canonical": "#151619",
+        "tonalRamp": [
+          "oklch(15% 0.0022 271.1)",
+          "oklch(26% 0.0037 271.1)",
+          "oklch(38% 0.0049 271.1)",
+          "oklch(49% 0.0062 271.1)",
+          "oklch(61% 0.0062 271.1)",
+          "oklch(72% 0.0049 271.1)",
+          "oklch(84% 0.0034 271.1)",
+          "oklch(95% 0.0011 271.1)"
+        ]
+      },
+      "panel-light": {
+        "role": "neutral",
+        "displayName": "Panneau · clair",
+        "canonical": "#f7f8fa",
+        "tonalRamp": [
+          "oklch(15% 0.0010 264.5)",
+          "oklch(26% 0.0017 264.5)",
+          "oklch(38% 0.0023 264.5)",
+          "oklch(49% 0.0029 264.5)",
+          "oklch(61% 0.0029 264.5)",
+          "oklch(72% 0.0023 264.5)",
+          "oklch(84% 0.0016 264.5)",
+          "oklch(95% 0.0005 264.5)"
+        ]
+      },
+      "text-dark": {
+        "role": "neutral",
+        "displayName": "Texte courant · sombre",
+        "canonical": "#f2f2f3",
+        "tonalRamp": [
+          "oklch(15% 0.0005 286.4)",
+          "oklch(26% 0.0008 286.4)",
+          "oklch(38% 0.0011 286.4)",
+          "oklch(49% 0.0013 286.4)",
+          "oklch(61% 0.0013 286.4)",
+          "oklch(72% 0.0011 286.4)",
+          "oklch(84% 0.0007 286.4)",
+          "oklch(95% 0.0002 286.4)"
+        ]
+      },
+      "text-light": {
+        "role": "neutral",
+        "displayName": "Texte courant · clair",
+        "canonical": "#191b21",
+        "tonalRamp": [
+          "oklch(15% 0.0042 270.8)",
+          "oklch(26% 0.0073 270.8)",
+          "oklch(38% 0.0097 270.8)",
+          "oklch(49% 0.0121 270.8)",
+          "oklch(61% 0.0121 270.8)",
+          "oklch(72% 0.0097 270.8)",
+          "oklch(84% 0.0066 270.8)",
+          "oklch(95% 0.0022 270.8)"
+        ]
+      },
+      "muted-dark": {
+        "role": "neutral",
+        "displayName": "Texte secondaire · sombre",
+        "canonical": "#b1b3bb",
+        "tonalRamp": [
+          "oklch(15% 0.0040 274.8)",
+          "oklch(26% 0.0069 274.8)",
+          "oklch(38% 0.0092 274.8)",
+          "oklch(49% 0.0115 274.8)",
+          "oklch(61% 0.0115 274.8)",
+          "oklch(72% 0.0092 274.8)",
+          "oklch(84% 0.0063 274.8)",
+          "oklch(95% 0.0021 274.8)"
+        ]
+      },
+      "muted-light": {
+        "role": "neutral",
+        "displayName": "Texte secondaire · clair",
+        "canonical": "#555c69",
+        "tonalRamp": [
+          "oklch(15% 0.0080 262.9)",
+          "oklch(26% 0.0137 262.9)",
+          "oklch(38% 0.0182 262.9)",
+          "oklch(49% 0.0228 262.9)",
+          "oklch(61% 0.0228 262.9)",
+          "oklch(72% 0.0182 262.9)",
+          "oklch(84% 0.0125 262.9)",
+          "oklch(95% 0.0041 262.9)"
+        ]
+      },
+      "line-dark": {
+        "role": "neutral",
+        "displayName": "Séparateur · sombre",
+        "canonical": "#383a40",
+        "tonalRamp": [
+          "oklch(15% 0.0038 271.1)",
+          "oklch(26% 0.0065 271.1)",
+          "oklch(38% 0.0086 271.1)",
+          "oklch(49% 0.0108 271.1)",
+          "oklch(61% 0.0108 271.1)",
+          "oklch(72% 0.0086 271.1)",
+          "oklch(84% 0.0059 271.1)",
+          "oklch(95% 0.0019 271.1)"
+        ]
+      },
+      "line-light": {
+        "role": "neutral",
+        "displayName": "Séparateur · clair",
+        "canonical": "#dcdfe5",
+        "tonalRamp": [
+          "oklch(15% 0.0031 264.5)",
+          "oklch(26% 0.0053 264.5)",
+          "oklch(38% 0.0070 264.5)",
+          "oklch(49% 0.0088 264.5)",
+          "oklch(61% 0.0088 264.5)",
+          "oklch(72% 0.0070 264.5)",
+          "oklch(84% 0.0048 264.5)",
+          "oklch(95% 0.0016 264.5)"
+        ]
+      },
+      "hover-dark": {
+        "role": "neutral",
+        "displayName": "Survol · sombre",
+        "canonical": "#24262b",
+        "tonalRamp": [
+          "oklch(15% 0.0034 268.3)",
+          "oklch(26% 0.0058 268.3)",
+          "oklch(38% 0.0078 268.3)",
+          "oklch(49% 0.0097 268.3)",
+          "oklch(61% 0.0097 268.3)",
+          "oklch(72% 0.0078 268.3)",
+          "oklch(84% 0.0053 268.3)",
+          "oklch(95% 0.0017 268.3)"
+        ]
+      },
+      "hover-light": {
+        "role": "neutral",
+        "displayName": "Survol · clair",
+        "canonical": "#f1f3f6",
+        "tonalRamp": [
+          "oklch(15% 0.0016 258.3)",
+          "oklch(26% 0.0027 258.3)",
+          "oklch(38% 0.0036 258.3)",
+          "oklch(49% 0.0045 258.3)",
+          "oklch(61% 0.0045 258.3)",
+          "oklch(72% 0.0036 258.3)",
+          "oklch(84% 0.0025 258.3)",
+          "oklch(95% 0.0008 258.3)"
+        ]
+      },
+      "selected-dark": {
+        "role": "neutral",
+        "displayName": "Sélection · sombre",
+        "canonical": "#303238",
+        "tonalRamp": [
+          "oklch(15% 0.0039 271.1)",
+          "oklch(26% 0.0066 271.1)",
+          "oklch(38% 0.0088 271.1)",
+          "oklch(49% 0.0110 271.1)",
+          "oklch(61% 0.0110 271.1)",
+          "oklch(72% 0.0088 271.1)",
+          "oklch(84% 0.0061 271.1)",
+          "oklch(95% 0.0020 271.1)"
+        ]
+      },
+      "selected-light": {
+        "role": "neutral",
+        "displayName": "Sélection · clair",
+        "canonical": "#e6e9ef",
+        "tonalRamp": [
+          "oklch(15% 0.0030 264.5)",
+          "oklch(26% 0.0052 264.5)",
+          "oklch(38% 0.0070 264.5)",
+          "oklch(49% 0.0087 264.5)",
+          "oklch(61% 0.0087 264.5)",
+          "oklch(72% 0.0070 264.5)",
+          "oklch(84% 0.0048 264.5)",
+          "oklch(95% 0.0016 264.5)"
+        ]
+      },
+      "focus-dark": {
+        "role": "primary",
+        "displayName": "Focus clavier · sombre",
+        "canonical": "#c3ceeb",
+        "tonalRamp": [
+          "oklch(15% 0.0148 269.0)",
+          "oklch(26% 0.0253 269.0)",
+          "oklch(38% 0.0337 269.0)",
+          "oklch(49% 0.0422 269.0)",
+          "oklch(61% 0.0422 269.0)",
+          "oklch(72% 0.0337 269.0)",
+          "oklch(84% 0.0232 269.0)",
+          "oklch(95% 0.0076 269.0)"
+        ]
+      },
+      "focus-light": {
+        "role": "primary",
+        "displayName": "Focus clavier · clair",
+        "canonical": "#33476f",
+        "tonalRamp": [
+          "oklch(15% 0.0254 263.3)",
+          "oklch(26% 0.0435 263.3)",
+          "oklch(38% 0.0580 263.3)",
+          "oklch(49% 0.0725 263.3)",
+          "oklch(61% 0.0725 263.3)",
+          "oklch(72% 0.0580 263.3)",
+          "oklch(84% 0.0399 263.3)",
+          "oklch(95% 0.0130 263.3)"
+        ]
+      },
+      "blue-dark": {
+        "role": "primary",
+        "displayName": "Bleu de sélection · sombre",
+        "canonical": "#93c5fd",
+        "tonalRamp": [
+          "oklch(15% 0.0335 251.8)",
+          "oklch(26% 0.0574 251.8)",
+          "oklch(38% 0.0765 251.8)",
+          "oklch(49% 0.0956 251.8)",
+          "oklch(61% 0.0956 251.8)",
+          "oklch(72% 0.0765 251.8)",
+          "oklch(84% 0.0526 251.8)",
+          "oklch(95% 0.0172 251.8)"
+        ]
+      },
+      "blue-light": {
+        "role": "primary",
+        "displayName": "Bleu de sélection · clair",
+        "canonical": "#184f9d",
+        "tonalRamp": [
+          "oklch(15% 0.0487 258.2)",
+          "oklch(26% 0.0836 258.2)",
+          "oklch(38% 0.1114 258.2)",
+          "oklch(49% 0.1393 258.2)",
+          "oklch(61% 0.1393 258.2)",
+          "oklch(72% 0.1114 258.2)",
+          "oklch(84% 0.0766 258.2)",
+          "oklch(95% 0.0251 258.2)"
+        ]
+      },
+      "purple-dark": {
+        "role": "secondary",
+        "displayName": "Violet du contexte · sombre",
+        "canonical": "#d8b4fe",
+        "tonalRamp": [
+          "oklch(15% 0.0379 306.4)",
+          "oklch(26% 0.0649 306.4)",
+          "oklch(38% 0.0866 306.4)",
+          "oklch(49% 0.1082 306.4)",
+          "oklch(61% 0.1082 306.4)",
+          "oklch(72% 0.0866 306.4)",
+          "oklch(84% 0.0595 306.4)",
+          "oklch(95% 0.0195 306.4)"
+        ]
+      },
+      "purple-light": {
+        "role": "secondary",
+        "displayName": "Violet du contexte · clair",
+        "canonical": "#6b21a8",
+        "tonalRamp": [
+          "oklch(15% 0.0694 303.7)",
+          "oklch(26% 0.1190 303.7)",
+          "oklch(38% 0.1587 303.7)",
+          "oklch(49% 0.1983 303.7)",
+          "oklch(61% 0.1983 303.7)",
+          "oklch(72% 0.1587 303.7)",
+          "oklch(84% 0.1091 303.7)",
+          "oklch(95% 0.0357 303.7)"
+        ]
+      },
+      "green-dark": {
+        "role": "secondary",
+        "displayName": "Vert de résolution · sombre",
+        "canonical": "#86efac",
+        "tonalRamp": [
+          "oklch(15% 0.0477 154.4)",
+          "oklch(26% 0.0818 154.4)",
+          "oklch(38% 0.1090 154.4)",
+          "oklch(49% 0.1363 154.4)",
+          "oklch(61% 0.1363 154.4)",
+          "oklch(72% 0.1090 154.4)",
+          "oklch(84% 0.0749 154.4)",
+          "oklch(95% 0.0245 154.4)"
+        ]
+      },
+      "green-light": {
+        "role": "secondary",
+        "displayName": "Vert de résolution · clair",
+        "canonical": "#16603b",
+        "tonalRamp": [
+          "oklch(15% 0.0328 156.5)",
+          "oklch(26% 0.0563 156.5)",
+          "oklch(38% 0.0750 156.5)",
+          "oklch(49% 0.0938 156.5)",
+          "oklch(61% 0.0938 156.5)",
+          "oklch(72% 0.0750 156.5)",
+          "oklch(84% 0.0516 156.5)",
+          "oklch(95% 0.0169 156.5)"
+        ]
+      },
+      "orange-dark": {
+        "role": "secondary",
+        "displayName": "Orange d’attention · sombre",
+        "canonical": "#fdba74",
+        "tonalRamp": [
+          "oklch(15% 0.0408 66.3)",
+          "oklch(26% 0.0699 66.3)",
+          "oklch(38% 0.0932 66.3)",
+          "oklch(49% 0.1165 66.3)",
+          "oklch(61% 0.1165 66.3)",
+          "oklch(72% 0.0932 66.3)",
+          "oklch(84% 0.0641 66.3)",
+          "oklch(95% 0.0210 66.3)"
+        ]
+      },
+      "orange-light": {
+        "role": "secondary",
+        "displayName": "Orange d’attention · clair",
+        "canonical": "#94380e",
+        "tonalRamp": [
+          "oklch(15% 0.0468 41.1)",
+          "oklch(26% 0.0802 41.1)",
+          "oklch(38% 0.1070 41.1)",
+          "oklch(49% 0.1337 41.1)",
+          "oklch(61% 0.1337 41.1)",
+          "oklch(72% 0.1070 41.1)",
+          "oklch(84% 0.0736 41.1)",
+          "oklch(95% 0.0241 41.1)"
+        ]
+      },
+      "red-dark": {
+        "role": "secondary",
+        "displayName": "Rouge d’erreur · sombre",
+        "canonical": "#ffc4c6",
+        "tonalRamp": [
+          "oklch(15% 0.0237 16.3)",
+          "oklch(26% 0.0406 16.3)",
+          "oklch(38% 0.0542 16.3)",
+          "oklch(49% 0.0677 16.3)",
+          "oklch(61% 0.0677 16.3)",
+          "oklch(72% 0.0542 16.3)",
+          "oklch(84% 0.0372 16.3)",
+          "oklch(95% 0.0122 16.3)"
+        ]
+      },
+      "red-light": {
+        "role": "secondary",
+        "displayName": "Rouge d’erreur · clair",
+        "canonical": "#87232e",
+        "tonalRamp": [
+          "oklch(15% 0.0470 19.2)",
+          "oklch(26% 0.0806 19.2)",
+          "oklch(38% 0.1075 19.2)",
+          "oklch(49% 0.1343 19.2)",
+          "oklch(61% 0.1343 19.2)",
+          "oklch(72% 0.1075 19.2)",
+          "oklch(84% 0.0739 19.2)",
+          "oklch(95% 0.0242 19.2)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "heading": {
+        "displayName": "Titre",
+        "purpose": "Section et intervenant"
+      },
+      "note": {
+        "displayName": "Note",
+        "purpose": "Heure, durée et provenance"
+      },
+      "track": {
+        "displayName": "Piste",
+        "purpose": "Libellé court du graphique"
+      },
+      "event": {
+        "displayName": "Activité",
+        "purpose": "Action ou résultat bref"
+      },
+      "code": {
+        "displayName": "Code",
+        "purpose": "Extrait technique"
+      }
+    }
+  },
+  "components": [
+    {
+      "name": "Retour à la session",
+      "kind": "button",
+      "description": "Commande compacte de retour depuis un détail.",
+      "html": "<button type=\"button\" class=\"ds-back\"><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M13 8H3M8 3L3 8L8 13\"/></svg><span>Retour à la session</span></button>",
+      "css": ".ds-back{display:inline-flex;align-items:center;gap:.5rem;background:#ffffff;color:#191b21;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid #dcdfe5;cursor:pointer}.ds-back:hover{background:#f1f3f6}.ds-back:focus-visible{outline:2px solid #33476f;outline-offset:-2px}.ds-back:active{background:#e6e9ef;border-color:#33476f}.ds-back svg{flex:none;color:#191b21}"
+    },
+    {
+      "name": "Synthèse",
+      "kind": "nav",
+      "description": "Onglet courant en thème sombre.",
+      "html": "<button type=\"button\" class=\"ds-summary\" aria-current=\"page\"><span>Synthèse</span></button>",
+      "css": ".ds-summary{display:inline-flex;align-items:center;gap:.5rem;background:#303238;color:#f2f2f3;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid transparent;cursor:pointer}.ds-summary:hover{background:#24262b}.ds-summary:focus-visible{outline:2px solid #c3ceeb;outline-offset:-2px}.ds-summary:active{background:#303238;border-color:#c3ceeb}"
+    },
+    {
+      "name": "Groupe d’actions",
+      "kind": "custom",
+      "refersTo": "event-light",
+      "description": "Déplier pour choisir une édition.",
+      "html": "<button type=\"button\" class=\"ds-group\" aria-expanded=\"false\"><span class=\"ds-time\">14:02</span><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M6 3L11 8L6 13\"/></svg><span>3 fichiers modifiés</span></button>",
+      "css": ".ds-group{display:inline-flex;align-items:center;gap:.5rem;background:#ffffff;color:#191b21;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid transparent;cursor:pointer}.ds-group:hover{background:#f1f3f6}.ds-group:focus-visible{outline:2px solid #33476f;outline-offset:-2px}.ds-group:active{background:#e6e9ef;border-color:#33476f}.ds-group svg{flex:none;color:#555c69}.ds-group .ds-time{width:5rem;color:#555c69;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Compactage",
+      "kind": "custom",
+      "refersTo": "event-selected-dark",
+      "description": "Le losange reste identifiable sur la ligne sélectionnée.",
+      "html": "<button type=\"button\" class=\"ds-context\"><span class=\"ds-time\">14:05</span><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M8 1.5L14.5 8L8 14.5L1.5 8Z\"/></svg><span>Compactage du contexte</span></button>",
+      "css": ".ds-context{display:inline-flex;align-items:center;gap:.5rem;background:#303238;color:#f2f2f3;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid transparent;cursor:pointer}.ds-context:hover{background:#24262b}.ds-context:focus-visible{outline:2px solid #c3ceeb;outline-offset:-2px}.ds-context:active{background:#303238;border-color:#c3ceeb}.ds-context svg{flex:none;color:#d8b4fe}.ds-context .ds-time{width:5rem;color:#b1b3bb;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Échec répété",
+      "kind": "custom",
+      "refersTo": "event-light",
+      "description": "Accéder aux tentatives de la même opération.",
+      "html": "<button type=\"button\" class=\"ds-failure\" aria-expanded=\"false\"><span class=\"ds-time\">14:06</span><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M3 3L13 13M13 3L3 13\"/></svg><span>Échec du test du filtre ×3</span></button>",
+      "css": ".ds-failure{display:inline-flex;align-items:center;gap:.5rem;background:#ffffff;color:#191b21;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid transparent;cursor:pointer}.ds-failure:hover{background:#f1f3f6}.ds-failure:focus-visible{outline:2px solid #33476f;outline-offset:-2px}.ds-failure:active{background:#e6e9ef;border-color:#33476f}.ds-failure svg{flex:none;color:#87232e}.ds-failure .ds-time{width:5rem;color:#555c69;font-variant-numeric:tabular-nums}"
+    },
+    {
+      "name": "Résolution",
+      "kind": "custom",
+      "refersTo": "event-dark",
+      "description": "Confirmation liée au même test.",
+      "html": "<button type=\"button\" class=\"ds-success\"><span class=\"ds-time\">14:07</span><svg aria-hidden=\"true\" width=\"14\" height=\"14\" viewBox=\"0 0 16 16\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M2 8L6 12L14 4\"/></svg><span>Test du filtre réussi après correction</span></button>",
+      "css": ".ds-success{display:inline-flex;align-items:center;gap:.5rem;background:#191a1d;color:#f2f2f3;font:0.8125rem/1.625rem Inter,sans-serif;text-align:left;padding:0 .75rem;border:1px solid transparent;cursor:pointer}.ds-success:hover{background:#24262b}.ds-success:focus-visible{outline:2px solid #c3ceeb;outline-offset:-2px}.ds-success:active{background:#303238;border-color:#c3ceeb}.ds-success svg{flex:none;color:#86efac}.ds-success .ds-time{width:5rem;color:#b1b3bb;font-variant-numeric:tabular-nums}"
+    }
+  ],
+  "narrative": {
+    "northStar": "Le fil d’exécution",
+    "overview": "Le fil d’exécution relie ce que l’utilisateur a demandé, ce que l’agent a fait et le résultat qu’on peut vérifier. La timeline horizontale répond à « quand ? », l’historique vertical à « que s’est-il passé ? ». Un même repère permet de passer de l’une à l’autre.\n\nLe lecteur doit pouvoir retrouver un compactage dans une longue session en moins de trente secondes. La demande et le résultat structurent la lecture. Les outils, les mesures et les preuves apparaissent progressivement, au même endroit dans les deux modes.",
+    "keyCharacteristics": [
+      "Une seule chronologie, des branches pour les sous-agents.",
+      "Des mots et des formes compréhensibles sans couleur.",
+      "Un retour au même événement après chaque consultation."
+    ],
+    "rules": [],
+    "dos": [
+      "Rendre chaque signal compréhensible en monochrome et accessible au clavier.",
+      "Vérifier un contraste de texte d’au moins 4,5 pour 1 sur les fonds réellement peints des deux thèmes.",
+      "Préserver le curseur, le focus et le zoom lorsque le lecteur revient d’un détail."
+    ],
+    "donts": [
+      "Éviter d’attribuer une couleur à chaque outil ou une coche à chaque action réussie.",
+      "Éviter les lignes techniques répétitives et les dates complètes devant chaque action.",
+      "Ne jamais transformer une information manquante en résultat, durée ou résolution supposés."
+    ]
+  }
+}

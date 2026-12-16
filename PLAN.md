@@ -1,10 +1,12 @@
 # AgentReplay
 
-[Vision produit](PRODUCT.md) · [Ordre des travaux](#ordre-validé) · [Fiches et dépendances](docs/specs/README.md) · [Journal](#journal-de-travail)
+[Vision produit](PRODUCT.md) · [Charte graphique](DESIGN.md) · [Ordre des travaux](#ordre-validé) · [Fiches et dépendances](docs/specs/README.md) · [Journal](#journal-de-travail)
 
 ## Reprise de session
 
-**16 décembre 2026. Étape suivante après intégration · [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).**
+**16 décembre 2026. Prochaine tâche · [35. Lire les échanges et les actions sous la timeline](docs/specs/35-historique-session.spec.md) ([#40](https://github.com/anthonyroll/agent-replay/issues/40)).** Ensuite, [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).
+
+**Périmètre de la tâche 35.** Appliquer la [charte graphique](DESIGN.md) à la timeline et à son historique dans **Synthèse**. Partir de la [liste d’événements](src/ui/sessions/timeline/view.rs), conserver le curseur et les pistes, puis vérifier le parcours du compactage au diff. Harmoniser l’heure affichée avec le fuseau de l’utilisateur. Actualiser le [guide](docs/usage.md) lors de la livraison.
 
 **Point de départ.** La [tâche 27](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)) réunit les quatre bibliothèques dans [Projets](docs/usage.md#projets). L’index local au format 8 conserve les racines déclarées avant fusion et impose une relecture des titres à la mise à niveau. Les corrections restent dans `projects.json`, hors index et hors export. Préserver les filtres et la position lors des retours de recherche. L’optimisation aura sa propre vue avec la tâche 30.
 
@@ -16,7 +18,7 @@
 
 ### Ordre validé
 
-Les **19 tâches ouvertes** se répartissent en dix chantiers. Les numéros restent stables. L’ordre de lecture est celui des lignes du tableau, puis des fiches de gauche à droite. Les [prérequis](docs/specs/README.md) indiquent ce qui doit déjà fonctionner. Une option peut rejoindre Paramètres après la livraison de son accès contextuel.
+Les dix chantiers regroupent 20 fiches, dont **14 restent à réaliser**. Les tâches 24, 25, 26, 19, 23 et 27 sont livrées. Reprendre au rang 5, à la tâche **35**, puis lire les fiches de gauche à droite. Les numéros restent stables. Les [prérequis](docs/specs/README.md) indiquent ce qui doit déjà fonctionner. Une option peut rejoindre Paramètres après la livraison de son accès contextuel.
 
 | Rang | Chantier | Fiches | Résultat attendu |
 | ---: | --- | --- | --- |
@@ -24,7 +26,7 @@ Les **19 tâches ouvertes** se répartissent en dix chantiers. Les numéros rest
 | 2 | Contexte | [25](docs/specs/25-contexte.spec.md) | Partir d’un compactage, remonter aux contributions connues et vérifier ce qui est mesurable. |
 | 3 | Sous-agents | [26](docs/specs/26-sous-agents.spec.md) | Relier arbre et pistes parallèles en séparant compteurs propres et cumulés. |
 | 4 | Synthèse et statistiques | [19](docs/specs/19-statistiques-et-sessions.spec.md) | Ouvrir la session sur cinq indicateurs et rendre les mesures détaillées accessibles à la demande. |
-| 5 | Projets et recherche | [23](docs/specs/23-sources-wsl-windows.spec.md) → [27](docs/specs/27-projets.spec.md) → [28](docs/specs/28-recherche.spec.md) | Distinguer Windows et WSL, filtrer par projet, date et harness, puis rejoindre un résultat avec Ctrl+K. |
+| 5 | Projets, historique et recherche | [23](docs/specs/23-sources-wsl-windows.spec.md) → [27](docs/specs/27-projets.spec.md) → **[35](docs/specs/35-historique-session.spec.md)** → [28](docs/specs/28-recherche.spec.md) | Distinguer Windows et WSL, filtrer les projets, suivre les échanges sous la timeline, puis rejoindre un résultat avec Ctrl+K. |
 | 6 | Consignes | [29](docs/specs/29-audit-regles.spec.md) | Revenir d’un écart potentiel aux preuves du bon fil, sans confondre transmission et conformité. |
 | 7 | Optimisation | [30](docs/specs/30-optimisation.spec.md) → [31](docs/specs/31-avant-apres.spec.md) | Examiner l’utilité des extensions et mesurer les changements sur des groupes comparables. |
 | 8 | Suivi optionnel | [32](docs/specs/32-hooks.spec.md) → [33](docs/specs/33-suivi-direct.spec.md) | Activer individuellement les hooks ou suivre une session ouverte. Les deux restent éteints par défaut. |
@@ -36,6 +38,7 @@ Les **19 tâches ouvertes** se répartissent en dix chantiers. Les numéros rest
 - Les tâches 24 à 26 utilisent l’index existant et relisent les sources à la demande. Mesurer le démarrage avant et après chaque évolution des imports. Réserver la collecte supplémentaire au choix de l’utilisateur.
 - La tâche 19 introduit le choix simple ou détaillé avant la centralisation des réglages. La barre latérale reste minimale dans les deux modes. L’affichage simplifié de la fenêtre est une préférence indépendante.
 - La tâche 23 partage la détection avec le premier lancement sans attendre son écran. Les corrections de projet et l’état de lecture restent locaux, hors export.
+- La tâche 35 précède la recherche pour que les résultats puissent rejoindre un événement dans le nouvel historique. Cet ordre de priorité laisse les prérequis techniques de la tâche 28 inchangés.
 - La tâche 31 ajoute la comparaison avant/après. La comparaison libre reste disponible et A/B/C reste en mode détaillé. Réévaluer son usage avant toute suppression.
 - Les tâches 32 et 33 sont indépendantes. Les retours visuels peuvent être préparés avec les vues. Vérifier l’ensemble après livraison des derniers parcours, avant les exécutables.
 
@@ -73,6 +76,12 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Charte graphique et historique des échanges (#40)
+
+La [charte](DESIGN.md) et la [fiche 35](docs/specs/35-historique-session.spec.md) formalisent les décisions sur les deux modes, le seuil de cinq groupes, les sous-agents et le lien entre curseur et historique. La [#40](https://github.com/anthonyroll/agent-replay/issues/40) passe avant la [#22](https://github.com/anthonyroll/agent-replay/issues/22). Le sommaire distingue les six fiches déjà livrées depuis le 15 décembre. L’interface reste à implémenter.
+
+**Vérification documentaire.** Les 14 fiches à réaliser correspondent aux issues ouvertes. Les dix critères de la fiche 35 figurent dans la #40. Les 64 combinaisons de texte et de repères sur les quatre fonds du thème clair ou sombre dépassent 4,5 pour 1 sur les valeurs de la charte. Le contraste du rendu GPUI reste à contrôler pendant l’implémentation.
 
 ### 16 décembre 2026 — Import et affichage des titres
 
