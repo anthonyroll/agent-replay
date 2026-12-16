@@ -150,10 +150,11 @@ impl Sources {
         let mut warnings = Vec::new();
         let discover = self.initial().is_none();
         let profiles = Profiles::current(discover);
+        let mut codex_profiles = Vec::new();
         if discover {
             self.exports
                 .extend(discovered_export().and_then(|p| profiles.export(p)));
-            let directory = |p| profiles.directory(p, &mut warnings);
+            let mut directory = |p| profiles.directory(p, &mut warnings);
             match harness {
                 Harness::Copilot => {
                     self.journals = profiles
@@ -163,8 +164,9 @@ impl Sources {
                         .collect()
                 }
                 Harness::Codex => {
-                    self.codex = profiles
-                        .bases(harness)
+                    codex_profiles = profiles.bases(harness).filter_map(&mut directory).collect();
+                    self.codex = codex_profiles
+                        .iter()
                         .flat_map(|p| [p.join("sessions"), p.join("archived_sessions")])
                         .filter_map(directory)
                         .collect()
@@ -184,6 +186,9 @@ impl Sources {
                         .collect()
                 }
             }
+        } else if harness == Harness::Codex {
+            // Un fichier ou un sous-dossier explicite n’autorise pas à remonter au profil.
+            codex_profiles.extend(self.codex.iter().filter(|p| p.is_dir()).cloned());
         }
         let cache = directory.and_then(|dir| index::entry(dir, harness, self.inputs()).ok());
         let journals = match harness {
@@ -219,7 +224,7 @@ impl Sources {
             );
             files
         };
-        let mut library = index::open(cache, harness, files, warnings);
+        let mut library = index::open(cache, harness, files, warnings, &codex_profiles);
         if discover {
             library.installed = profiles.installation(harness);
             library.windows_unavailable = profiles.wsl && profiles.windows.is_none();
@@ -383,7 +388,7 @@ pub(super) fn import_while(
     Ok(())
 }
 
-fn read_file(
+pub(super) fn read_file(
     path: &Path,
     index: usize,
     push: impl FnMut(&Value, Record) -> bool,

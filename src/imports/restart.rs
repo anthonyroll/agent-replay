@@ -199,6 +199,60 @@ fn project_windows_roots_accept_the_extended_drive_prefix_but_not_relative_paths
 }
 
 #[test]
+fn codex_profile_title_follows_renames_even_with_a_warm_cache() {
+    let dir = Fixtures::new();
+    let profile = dir.0.join(".codex");
+    let sessions = profile.join("sessions/2026/12/10");
+    fs::create_dir_all(&sessions).unwrap();
+    let journal = sessions.join("rollout-demo.jsonl");
+    fs::write(&journal, r#"{"type":"session_meta","payload":{"id":"demo","originator":"Codex Desktop","timestamp":"2026-12-10T09:00:00Z"}}"#).unwrap();
+    let index = profile.join("session_index.jsonl");
+    fs::write(
+        &index,
+        r#"{"id":"demo","thread_name":"Comparer les tarifs","updated_at":"2026-12-10T09:01:00Z"}
+{"id":"autre","thread_name":"TITRE_PRIVE"}"#,
+    )
+    .unwrap();
+    let cache = dir.0.join("cache");
+    let open = |path: &Path| {
+        Sources::parse(["--codex".into(), path.display().to_string()].into_iter())
+            .unwrap()
+            .open_in(Harness::Codex, Some(&cache))
+    };
+    let cold = open(&profile);
+    assert_eq!(cold.sessions.len(), 1);
+    assert_eq!(
+        cold.sessions[0].title.as_deref(),
+        Some("Comparer les tarifs")
+    );
+    let cached = fs::read_to_string(cache.join("codex-v1.json")).unwrap();
+    assert!(!cached.contains("TITRE_PRIVE") && !cached.contains("Comparer les tarifs"));
+    fs::write(
+        &index,
+        r#"{"id":"demo","thread_name":"Comparer les tarifs"}
+{"id":"demo","thread_name":"Vérifier le total"}
+{"id":"demo","thread_name":"  "}
+{"id":"demo","thread_name":"coupé"#,
+    )
+    .unwrap();
+    let warm = open(&profile);
+    assert_eq!(warm.cache, CacheStatus::Restored);
+    assert_eq!(warm.sessions[0].title.as_deref(), Some("Vérifier le total"));
+    assert_eq!(
+        warm.sessions[0].activity_at(),
+        cold.sessions[0].activity_at()
+    );
+    assert!(open(&journal).sessions[0].title.is_none());
+    assert!(open(&profile.join("sessions")).sessions[0].title.is_none());
+    fs::remove_file(&index).unwrap();
+    assert!(open(&profile).sessions[0].title.is_none());
+    let outside = dir.0.join("ailleurs.jsonl");
+    fs::write(&outside, r#"{"id":"demo","thread_name":"TITRE_PRIVE"}"#).unwrap();
+    std::os::unix::fs::symlink(outside, index).unwrap();
+    assert!(open(&profile).sessions[0].title.is_none());
+}
+
+#[test]
 fn only_explicit_session_titles_survive_a_warm_index() {
     for (flag, harness, data) in [
         (
@@ -838,6 +892,13 @@ fn wsl_discovers_only_the_current_windows_account_from_any_directory() {
             assert_eq!(ids, ["windows", "linux"], "{harness:?}");
             assert_eq!(library.sessions[0].systems.label(), "Windows");
             assert_eq!(library.sessions[1].systems.label(), "WSL");
+            if harness == Harness::Codex {
+                assert_eq!(
+                    library.sessions[0].title.as_deref(),
+                    Some("Suivre les commandes")
+                );
+                assert!(library.sessions[1].title.is_none());
+            }
             let direct = sources.clone().load(harness);
             compare_threads(&library, &library.sessions, &direct.sessions);
         }
@@ -865,6 +926,12 @@ fn wsl_discovers_only_the_current_windows_account_from_any_directory() {
         )).unwrap();
     }
     let project = windows.join("project");
+    fs::write(
+        windows.join(".codex/session_index.jsonl"),
+        r#"{"id":"windows","thread_name":"Suivre les commandes"}
+{"id":"linux","thread_name":"Mauvais profil"}"#,
+    )
+    .unwrap();
     let private = other.join("project");
     fs::create_dir(&project).unwrap();
     fs::create_dir(&private).unwrap();

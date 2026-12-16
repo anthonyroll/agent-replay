@@ -9,7 +9,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use super::{Library, Origin, Session, sources::import_while};
+use super::{
+    Library, Origin, Session,
+    sources::{Contribution, import_while, read_file},
+};
 use reader::Reader;
 pub(super) use reader::status_failed;
 
@@ -61,6 +64,51 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
         warnings.push("Journal Codex sans identifiant de fil unique.".into());
     }
     Ok(session)
+}
+
+pub(super) fn apply_titles(profiles: &[PathBuf], parts: &mut [Contribution]) {
+    for profile in profiles {
+        let Ok(root) = std::path::absolute(profile) else {
+            continue;
+        };
+        let mut targets = BTreeMap::<_, Vec<_>>::new();
+        for part in parts.iter_mut() {
+            let [file] = part.files.as_slice() else {
+                continue;
+            };
+            let Ok(relative) = file.path.strip_prefix(&root) else {
+                continue;
+            };
+            if relative
+                .components()
+                .any(|c| c == std::path::Component::ParentDir)
+            {
+                continue;
+            }
+            for session in &mut part.sessions {
+                targets
+                    .entry(session.id.as_str())
+                    .or_default()
+                    .push(&mut session.title);
+            }
+        }
+        if targets.is_empty() {
+            continue;
+        }
+        // Codex ajoute chaque renommage en fin de fichier. L’index est facultatif
+        // et seule la dernière entrée valide du même fil remplace le titre du journal.
+        let _ = read_file(&root.join("session_index.jsonl"), 0, |entry, _| {
+            if let Some(id) = entry["id"].as_str()
+                && let Some(slots) = targets.get_mut(id)
+                && let Some(title) = Session::explicit_title(&entry["thread_name"])
+            {
+                for slot in slots {
+                    **slot = Some(title.clone());
+                }
+            }
+            true
+        });
+    }
 }
 
 // Un sous-agent garde son contexte et ses propres modifications. Ne jamais agréger

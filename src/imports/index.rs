@@ -249,6 +249,7 @@ pub(super) fn open(
     harness: Harness,
     mut files: Vec<Source>,
     mut warnings: Vec<String>,
+    codex_profiles: &[PathBuf],
 ) -> Library {
     // Deux chemins vers le même fichier ne prouvent pas l'existence de deux copies.
     let mut seen = HashSet::new();
@@ -267,7 +268,7 @@ pub(super) fn open(
         Some(_) => (CacheStatus::Skipped, Vec::new()),
         None => (CacheStatus::Unavailable, Vec::new()),
     };
-    let parts = if status == CacheStatus::Restored {
+    let mut parts = if status == CacheStatus::Restored {
         previous
     } else {
         refresh(&files, previous)
@@ -295,6 +296,9 @@ pub(super) fn open(
         }
     }
 
+    // Un renommage Codex ne modifie pas le journal. Appliquer les noms après
+    // le cache des journaux, avant de réunir les copies Windows et WSL.
+    codex::apply_titles(codex_profiles, &mut parts);
     let mut sessions = Vec::new();
     let journals = parts
         .iter()
