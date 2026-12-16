@@ -1231,7 +1231,7 @@ async fn harness_tabs_keep_their_name_and_keyboard_path_without_installations(
                 for browser in view.all_browsers_mut() {
                     browser.library.get_or_insert_default().installed = installed
                         .contains(&browser.harness)
-                        .then_some(crate::imports::Systems::Wsl);
+                        .then_some(crate::imports::Systems::WSL);
                 }
                 cx.notify();
             });
@@ -3242,7 +3242,7 @@ async fn wsl_recent_and_selected_thread_keep_their_own_sources(cx: &mut TestAppC
             .replace("2026-12-10", "2026-12-11"),
     )
     .unwrap();
-    for (interface, mouse) in [(0, true), (1, false)] {
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
         let (handle, view) = open_fixture(
             cx,
             820.,

@@ -41,7 +41,7 @@ fn detect(
         ],
     };
     directories
-        .filter(|dir| dir.is_absolute() && profiles.permits(dir))
+        .filter(|dir| profiles.installation_path(dir))
         .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
         .filter_map(|path| {
             let meta = path.metadata().ok()?;
@@ -50,7 +50,9 @@ fn detect(
             }
             // Un lien Linux vers un exécutable Windows ne vaut pas deux installations.
             let target = path.canonicalize().ok()?;
-            profiles.permits(&target).then(|| profiles.system(&target))
+            profiles
+                .installation_path(&target)
+                .then(|| profiles.system(&target))
         })
         .reduce(Systems::union)
 }

@@ -318,6 +318,8 @@ impl Threads {
 }
 
 fn session_row(session: &Session, date: String, time: String, title: String, p: Palette) -> Div {
+    let known = session.systems.known();
+    let mixed = known.is_some() && session.systems.has_unknown();
     div()
         .h(rems(5.5))
         .px_3()
@@ -330,15 +332,24 @@ fn session_row(session: &Session, date: String, time: String, title: String, p: 
                 .truncate()
                 .child(title),
         )
-        .when(!session.changes.is_empty(), |d| {
-            d.child(p.note(session.id.clone()).text_xs().truncate())
+        .when(!session.changes.is_empty() || mixed, |d| {
+            d.child(
+                row()
+                    .gap_1()
+                    .when(!session.changes.is_empty(), |r| {
+                        r.child(p.note(session.id.clone()).text_xs().min_w_0().truncate())
+                    })
+                    .when(mixed, |r| {
+                        r.child(p.note("Système inconnu").text_xs().flex_shrink_0())
+                    }),
+            )
         })
         .child(
             row()
                 .gap_1()
                 .child(p.note(source(session)).text_xs().min_w_0().truncate())
                 .child(
-                    p.note(format!("· {}", session.systems.label()))
+                    p.note(format!("· {}", known.unwrap_or("Système inconnu")))
                         .text_xs()
                         .flex_shrink_0(),
                 ),

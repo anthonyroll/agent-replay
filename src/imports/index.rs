@@ -296,15 +296,11 @@ pub(super) fn open(
     }
 
     let mut sessions = Vec::new();
-    let mut journals = None;
+    let journals = parts
+        .iter()
+        .filter_map(|part| part.readable)
+        .reduce(Systems::union);
     for (index, mut part) in parts.into_iter().enumerate() {
-        if !part.failed {
-            for file in &part.files {
-                if matches!(file.stamp, Some(Stamp::File { .. })) {
-                    journals = Some(file.system.union(journals.unwrap_or_default()));
-                }
-            }
-        }
         for session in &mut part.sessions {
             session.locate_in(index);
         }

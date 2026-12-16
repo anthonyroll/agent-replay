@@ -926,6 +926,23 @@ fn wsl_explicit_scope_and_rotated_exports_keep_only_contributing_systems() {
                 }
             }
         }
+        let mixed = Sources::parse(
+            [
+                "--codex",
+                codex.to_str().unwrap(),
+                "--codex",
+                unknown.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let lib = mixed.clone().open(Harness::Codex);
+            assert_eq!(lib.sessions.len(), 1);
+            assert_eq!(lib.sessions[0].systems.label(), "WSL + Système inconnu");
+            assert_eq!(lib.journals.unwrap().label(), "WSL + Système inconnu");
+        }
         let rotated = Sources::parse(
             [
                 "--otel",
@@ -950,6 +967,21 @@ fn wsl_explicit_scope_and_rotated_exports_keep_only_contributing_systems() {
             assert_eq!(system("exemple-facturation"), "WSL");
             assert_eq!(system("exemple-relecture"), "WSL + Windows");
         }
+        let partial = Sources::parse(
+            [
+                "--otel",
+                export.to_str().unwrap(),
+                "--otel",
+                windows.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap()
+        .open(Harness::Copilot);
+        assert!(!partial.warnings.is_empty());
+        assert_eq!(partial.sessions.len(), 2);
+        assert_eq!(partial.journals, Some(super::Systems::WSL));
         return;
     }
     let dir = Fixtures::new();
@@ -1009,28 +1041,35 @@ fn wsl_refresh_retries_windows_and_distinguishes_installations_from_history() {
         assert_eq!(
             empty.installed,
             Some(if mode == "linux" {
-                Systems::Linux
+                Systems::LINUX
             } else {
-                Systems::Wsl
+                Systems::WSL
             })
         );
         assert_eq!(empty.journals, None);
         if mode == "reconnect" {
             fs::rename(windows.with_file_name("offline"), &windows).unwrap();
+            let alias = PathBuf::from(env::var_os("HOME").unwrap()).join(".local/bin/copilot");
+            std::os::unix::fs::symlink(
+                windows.join("AppData/Local/Microsoft/WindowsApps/copilot.exe"),
+                alias,
+            )
+            .unwrap();
             let codex = open(Harness::Codex);
             assert!(!codex.windows_unavailable);
-            assert_eq!(codex.installed, Some(Systems::Wsl));
-            assert_eq!(codex.journals, Some(Systems::Windows));
+            assert_eq!(codex.installed, Some(Systems::WSL));
+            assert_eq!(codex.journals, Some(Systems::WINDOWS));
             assert_eq!(codex.sessions.len(), 1);
             let copilot = open(Harness::Copilot);
-            assert_eq!(copilot.installed, Some(Systems::Windows));
-            assert_eq!(copilot.journals, Some(Systems::Wsl));
+            assert_eq!(copilot.installed, Some(Systems::WINDOWS));
+            assert_eq!(copilot.journals, Some(Systems::WSL));
             assert!(copilot.warnings.is_empty());
         }
         return;
     }
     let dir = Fixtures::new();
-    let home = dir.0.join("linux");
+    let home = dir.0.join("home/ada");
+    let guest_bin = dir.0.join("home/guest/.local/bin");
     let windows = dir.0.join("mnt/c/Users/Ada");
     let other = windows.with_file_name("Guest");
     for (profile, path, source) in [
@@ -1057,6 +1096,7 @@ fn wsl_refresh_retries_windows_and_distinguishes_installations_from_history() {
     let apps = "AppData/Local/Microsoft/WindowsApps";
     for exe in [
         home.join(".local/bin/codex"),
+        guest_bin.join("copilot"),
         windows.join(apps).join("copilot.exe"),
         other.join(apps).join("copilot.exe"),
     ] {
@@ -1078,7 +1118,10 @@ fn wsl_refresh_retries_windows_and_distinguishes_installations_from_history() {
             command.env("WSL_DISTRO_NAME", "test");
         }
         if mode == "ambiguous" {
-            command.env("PATH", other.join(apps));
+            command.env(
+                "PATH",
+                env::join_paths([other.join(apps), guest_bin.clone()]).unwrap(),
+            );
         } else if mode == "reconnect" {
             fs::rename(&windows, windows.with_file_name("offline")).unwrap();
             command.env("PATH", windows.join(apps));

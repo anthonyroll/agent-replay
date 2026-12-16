@@ -8,31 +8,39 @@ use std::{
 #[derive(
     Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
 )]
-pub(crate) enum Systems {
-    #[default]
-    Unknown,
-    Wsl,
-    Windows,
-    Both,
-    Linux,
-}
+pub(crate) struct Systems(u8);
 
 impl Systems {
+    // L'ensemble vide sert à initialiser un fil. Une source non identifiable
+    // est une contribution à part entière, même à côté d'une copie connue.
+    pub(crate) const WSL: Self = Self(1);
+    pub(crate) const WINDOWS: Self = Self(2);
+    pub(crate) const LINUX: Self = Self(4);
+    const UNKNOWN: Self = Self(8);
+
     pub(super) fn union(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Unknown, system) | (system, Self::Unknown) => system,
-            (a, b) if a == b => a,
-            _ => Self::Both,
+        Self(self.0 | other.0)
+    }
+
+    pub(crate) fn known(self) -> Option<&'static str> {
+        match Self(self.0 & !Self::UNKNOWN.0) {
+            Self::WSL => Some("WSL"),
+            Self::WINDOWS => Some("Windows"),
+            Self::LINUX => Some("Linux"),
+            both if both == Self::WSL.union(Self::WINDOWS) => Some("WSL + Windows"),
+            _ => None,
         }
     }
 
-    pub(crate) fn label(self) -> &'static str {
-        match self {
-            Self::Unknown => "Système inconnu",
-            Self::Wsl => "WSL",
-            Self::Windows => "Windows",
-            Self::Both => "WSL + Windows",
-            Self::Linux => "Linux",
+    pub(crate) fn has_unknown(self) -> bool {
+        self.0 & Self::UNKNOWN.0 != 0
+    }
+
+    pub(crate) fn label(self) -> String {
+        match self.known() {
+            Some(label) if self.has_unknown() => format!("{label} + Système inconnu"),
+            Some(label) => label.into(),
+            None => "Système inconnu".into(),
         }
     }
 }
@@ -128,7 +136,7 @@ impl Profiles {
             .and_then(|p| p.iter().next())
             .is_some_and(|p| matches!(p.as_encoded_bytes(), [b'a'..=b'z' | b'A'..=b'Z']));
         if self.wsl && mounted {
-            Systems::Windows
+            Systems::WINDOWS
         } else if self.automatic
             || self
                 .home
@@ -136,20 +144,58 @@ impl Profiles {
                 .is_some_and(|home| path.starts_with(home))
         {
             if self.wsl {
-                Systems::Wsl
+                Systems::WSL
             } else {
-                Systems::Linux
+                Systems::LINUX
             }
         } else {
-            Systems::Unknown
+            Systems::UNKNOWN
         }
     }
 
     pub fn permits(&self, path: &Path) -> bool {
-        !self.wsl
-            || (!path.components().any(|c| c == Component::ParentDir)
-                && windows_account(path)
-                    .is_none_or(|account| self.windows.as_deref() == Some(account)))
+        if !self.wsl {
+            return true;
+        }
+        if path.components().any(|c| c == Component::ParentDir) {
+            return false;
+        }
+        if let Some(account) = windows_account(path) {
+            return self.windows.as_deref() == Some(account);
+        }
+        if path.starts_with("/home") || path.starts_with("/root") {
+            return self
+                .home
+                .as_ref()
+                .is_some_and(|home| path.starts_with(home));
+        }
+        true
+    }
+
+    pub fn installation_path(&self, path: &Path) -> bool {
+        if !path.is_absolute() || !self.permits(path) {
+            return false;
+        }
+        if !self.wsl || self.homes().any(|home| path.starts_with(home)) {
+            return true;
+        }
+        // Le PATH importé par WSL peut contenir des chemins privés étrangers.
+        // Hors des profils retenus, limiter les sondes aux installations système.
+        if let Ok(relative) = path.strip_prefix(drives()) {
+            return relative.iter().nth(1).is_some_and(|dir| {
+                [
+                    "Program Files",
+                    "Program Files (x86)",
+                    "ProgramData",
+                    "Windows",
+                ]
+                .iter()
+                .any(|name| dir.eq_ignore_ascii_case(name))
+            });
+        }
+        ["/bin", "/usr", "/opt", "/snap", "/nix", "/sbin"]
+            .iter()
+            .any(|base| path.starts_with(base))
     }
 
     // Contrôler aussi les liens intermédiaires avant d'énumérer un dossier

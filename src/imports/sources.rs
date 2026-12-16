@@ -1,5 +1,5 @@
 use super::{
-    Harness, Library, Session, antigravity, claude, codex, copilot,
+    Harness, Library, Session, Systems, antigravity, claude, codex, copilot,
     edition::Record,
     index::{self, Kind, Source},
     otel,
@@ -240,6 +240,7 @@ fn discovered_export() -> Option<PathBuf> {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Contribution {
     pub files: Vec<Source>,
+    pub readable: Option<Systems>,
     pub sessions: Vec<Session>,
     pub warnings: Vec<String>,
     #[serde(skip)]
@@ -264,6 +265,7 @@ impl Contribution {
                 return part;
             }
         };
+        part.readable = journal.is_ok().then_some(first.system);
         match journal {
             Ok(Some(mut session)) => {
                 session.set_system(first.system);
@@ -285,14 +287,15 @@ impl Contribution {
 
     fn read_exports(&mut self) {
         let mut traces = otel::Reader::default();
-        let mut read_export = false;
         for file in &self.files {
             traces.system = file.system;
             match import_while(&file.path, 0, &mut self.warnings, |span, _| {
                 traces.push(span);
                 true
             }) {
-                Ok(()) => read_export = true,
+                Ok(()) => {
+                    self.readable = Some(file.system.union(self.readable.unwrap_or_default()))
+                }
                 Err(error) => self.failed |= !file.confirmed_missing(&error),
             }
         }
@@ -303,7 +306,7 @@ impl Contribution {
                 session.mark_incomplete();
             }
         }
-        if read_export && self.sessions.is_empty() {
+        if self.readable.is_some() && self.sessions.is_empty() {
             self.warnings
                 .push("Aucune session identifiable dans les exports OpenTelemetry.".into());
         } else if incomplete {

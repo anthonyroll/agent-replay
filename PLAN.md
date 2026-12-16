@@ -76,18 +76,20 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 L’accueil distingue les installations des journaux et donne la provenance de la dernière session. Chaque bibliothèque réévalue ses sources à l’actualisation. Les [essais en processus isolé](src/imports/restart.rs) utilisent des comptes fictifs différents et un cache temporaire. Ils couvrent les profils ambigus, les chemins passant par un autre compte, les copies, les exports répartis et la restriction à une source explicite. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la sélection et le diff à 820 × 480 dans les deux thèmes.
 
+**Revue.** Une copie de provenance inconnue conserve cette mention après fusion avec une copie identifiée. Sous WSL, la détection des exécutables écarte les dossiers privés étrangers du PATH. Si un export est illisible, l’accueil conserve la provenance des autres exports lisibles.
+
 **Vérification.** Les 191 tests réussis incluent 54 parcours GPUI. Les deux essais WSLg passent séparément malgré les avertissements Mesa/EGL. Le formatage, la compilation, Clippy et les 239 liens et ancres ont été vérifiés.
 
 **Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, en profil de développement sans symboles, hors compilation. Le binaire de test a été isolé et chaque paire a utilisé un cache neuf.
 
 | Démarrage en ms | 1 | 2 | 3 | 4 | 5 | Médiane |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| À froid | 973,5 | 435,3 | 433,6 | 427,6 | 432,4 | 433,6 |
-| À chaud | 430,9 | 434,5 | 419,5 | 421,0 | 423,5 | 423,5 |
+| À froid | 870,2 | 433,1 | 434,7 | 445,6 | 442,0 | 442,0 |
+| À chaud | 428,0 | 438,2 | 439,5 | 433,4 | 425,3 | 433,4 |
 
-Chaque import à froid lit 8 831 octets. Les cinq démarrages à chaud et les dix actualisations ne relisent aucun octet de journal. Le diff Codex demande 300 octets. Sur une copie de test instrumentée, après deux secondes de stabilisation sur la synthèse Codex, cinq secondes au repos donnent zéro rendu, zéro import et zéro octet relu.
+Chaque import à froid lit 8 831 octets. Les cinq démarrages à chaud et les dix actualisations ne relisent aucun octet de journal. Le diff Codex demande 300 octets. Sur une copie de test instrumentée avant revue, après deux secondes de stabilisation sur la synthèse Codex, cinq secondes au repos donnent zéro rendu, zéro import et zéro octet relu.
 
-**Grande session.** Sur 60 001 événements fictifs à 820 × 480, entre `8845c6f` et la tâche 23, la première trame après import passe de 63,3 à 35,1 ms, le chargement de 1 006,4 à 908,8 ms, le zoom de 34,6 à 32,2 ms, le déplacement de 34,6 à 35,8 ms et le pic mémoire de 100 104 à 100 592 Kio. Un essai par version ne suffit pas à établir une tendance.
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, entre `8845c6f` et la tâche 23 après revue, la première trame après import passe de 63,3 à 38,2 ms, le chargement de 1 006,4 à 932,0 ms, le zoom de 34,6 à 30,5 ms, le déplacement de 34,6 à 32,8 ms et le pic mémoire de 100 104 à 99 580 Kio. Un essai par version ne suffit pas à établir une tendance.
 
 ### 16 décembre 2026 — Tâche 19, synthèse et recherche par titre
 
