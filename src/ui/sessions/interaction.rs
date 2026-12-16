@@ -15,6 +15,7 @@ async fn open_context(cx: &mut TestAppContext, interface: usize, path: &str) -> 
     let sources = Sources::parse(["--copilot", path].map(String::from).into_iter()).unwrap();
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, _| {
+            v.time_zone = jiff::tz::TimeZone::UTC;
             v.copilot.replace_library(sources.load(Harness::Copilot))
         });
         window.render_frame(cx);
@@ -230,6 +231,470 @@ async fn context_compaction_keeps_turns_and_the_matching_edit(cx: &mut TestAppCo
 }
 
 #[gpui_kit::test]
+async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let mut log = String::new();
+    let mut push = |kind: &str, data: serde_json::Value| {
+        log.push_str(
+            &serde_json::json!({"type":kind,"timestamp":"2026-10-25T00:30:00Z","data":data})
+                .to_string(),
+        );
+        log.push('\n');
+    };
+    use serde_json::json;
+    push("session.start", json!({"sessionId":"exemple"}));
+    push(
+        "user.message",
+        json!({"content":"Compare le filtre. ".repeat(30)}),
+    );
+    push("assistant.turn_start", json!({"turnId":"t"}));
+    push(
+        "assistant.message",
+        json!({"content":"Je consulte le fichier."}),
+    );
+    for (i, name) in ["view", "view", "grep", "view", "bash", "view"]
+        .into_iter()
+        .enumerate()
+    {
+        push(
+            "tool.execution_start",
+            json!({"toolCallId":i.to_string(),"toolName":name,"arguments":{"path":"prix.rs"}}),
+        );
+        push(
+            "tool.execution_complete",
+            json!({"toolCallId":i.to_string(),"success":true}),
+        );
+    }
+    push(
+        "assistant.message",
+        json!({"content":"Le filtre est corrigé. ".repeat(35)}),
+    );
+    push("assistant.turn_end", json!({"turnId":"t"}));
+    std::fs::write(&path, log).unwrap();
+    for (interface, mouse) in [(0, true), (1, false)] {
+        let handle = open_context(cx, interface, path.to_str().unwrap()).await;
+        cx.update_window(handle, |_, window, cx| {
+            cx.set_reduce_motion(!mouse);
+            window.render_frame(cx);
+            let group = window.find("exchange-1");
+            assert_eq!(group.expanded(), Some(false));
+            assert!(
+                group.label().unwrap().contains("5 groupes"),
+                "{:?}",
+                group.label()
+            );
+            assert!(window.try_find("group-4").is_none());
+            let short = window.find("history-1").bounds().size.height;
+            assert_eq!(short, px(66.));
+            activate(window, cx, mouse, "exchange-1");
+            assert_eq!(
+                window.find("exchange-1").expanded(),
+                Some(true),
+                "souris {mouse}"
+            );
+            if mouse {
+                window.click("message-1", cx);
+                assert!(window.find("history-1").bounds().size.height > short);
+                window.click("message-1", cx);
+            }
+            window.click("timeline-next", cx);
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("Votre demande")
+            );
+            for _ in 0..3 {
+                window.press("right", cx);
+            }
+            assert!(
+                window
+                    .find("group-4")
+                    .label()
+                    .unwrap()
+                    .contains("2 lectures · 1 fichier")
+            );
+            assert_eq!(window.find("history-4").selected(), Some(true));
+            window.press("end", cx);
+            window.press("left", cx);
+            let answer = window.find("history-16");
+            assert!(
+                answer
+                    .label()
+                    .unwrap()
+                    .starts_with("Copilot CLI · Le filtre est corrigé")
+            );
+            assert_eq!(answer.bounds().size.height, px(86.));
+            activate(window, cx, mouse, "message-16");
+            assert!(window.find("history-16").bounds().size.height > px(86.));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn history_four_groups_stay_open_and_hover_only_previews(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    std::fs::write(&path,r#"{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"quatre"}}
+{"type":"user.message","timestamp":"2026-12-10T09:00:00Z","data":{"content":"Analyse."}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T09:00:01Z","data":{"toolCallId":"a","toolName":"view","arguments":{"path":"a.rs"}}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T09:00:01Z","data":{"toolCallId":"b","toolName":"grep"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T09:00:01Z","data":{"toolCallId":"c","toolName":"view"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T09:00:01Z","data":{"toolCallId":"d","toolName":"bash"}}
+{"type":"assistant.message","timestamp":"2026-12-10T09:00:01Z","data":{"content":"En cours","phase":"commentary"}}"#).unwrap();
+    let handle = open_context(cx, 1, path.to_str().unwrap()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("exchange-1").expanded(), Some(true));
+        assert!(
+            window
+                .find("exchange-1")
+                .label()
+                .unwrap()
+                .contains("4 groupes")
+        );
+        let before = window.find("history-1").bounds();
+        window.hover("history-2", cx);
+        assert!(
+            window
+                .find("timeline-summary")
+                .label()
+                .unwrap()
+                .contains("a.rs")
+        );
+        assert_eq!(window.find("history-1").bounds(), before);
+        assert_eq!(window.find("history-2").selected(), Some(false));
+        window.click("timeline-next", cx);
+        assert_eq!(window.find("history-1").selected(), Some(true));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("tab", cx);
+        for _ in 0..28 {
+            if window.find("history-2").focused() == Some(true) {
+                break;
+            }
+            window.press("tab", cx);
+        }
+        assert_eq!(window.find("history-2").focused(), Some(true));
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("timeline-summary")
+                .label()
+                .unwrap()
+                .contains("a.rs")
+        );
+        assert_eq!(window.find("history-1").selected(), Some(true));
+        window.press("end", cx);
+        assert!(
+            window
+                .find("history-6")
+                .label()
+                .unwrap()
+                .contains("En cours")
+        );
+        assert_eq!(window.find("messages-1").expanded(), Some(true));
+        window.click("messages-1", cx);
+        assert_eq!(window.find("messages-1").expanded(), Some(false));
+        assert!(window.try_find("history-6").is_none());
+        window.click("messages-1", cx);
+        assert!(window.find("history-6").visible());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn history_preserves_local_instants_and_the_period_after_a_diff(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let log = r#"{"type":"session.start","timestamp":"2026-10-24T21:59:00Z","data":{"sessionId":"horloge"}}
+{"type":"user.message","timestamp":"2026-10-24T21:59:00Z","data":{"content":"Première demande"}}
+{"type":"user.message","timestamp":"2026-10-25T00:50:00Z","data":{"content":"Corrige le filtre."}}
+{"type":"assistant.turn_start","timestamp":"2026-10-25T00:50:00Z","data":{"turnId":"t"}}
+{"type":"tool.execution_start","timestamp":"2026-10-25T00:59:00Z","data":{"toolCallId":"modif","toolName":"edit"}}
+{"type":"tool.execution_complete","timestamp":"2026-10-25T01:00:00Z","data":{"toolCallId":"modif","success":true,"fileEdits":[{"path":"prix.rs"}],"result":{"detailedContent":"--- a/prix.rs\n+++ b/prix.rs\n@@ -1 +1 @@\n-0\n+1\n"}}}
+{"type":"session.compaction_complete","timestamp":"2026-10-25T01:01:00Z","data":{"success":true}}
+{"type":"assistant.message","timestamp":"2026-10-25T01:10:00Z","data":{"content":"Filtre corrigé."}}
+{"type":"assistant.turn_end","timestamp":"2026-10-25T01:10:00Z","data":{"turnId":"t"}}"#;
+    std::fs::write(&path, log).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), path.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.time_zone = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+            v.copilot.replace_library(sources.load(Harness::Copilot));
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        window.click("timeline-copilot", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let period = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find("history-day-2")
+                    .label()
+                    .unwrap()
+                    .contains("25 oct.")
+            );
+            window.click("timeline-compaction", cx);
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("02:01:00 +01:00")
+            );
+            window.press("=", cx);
+            for _ in 0..3 {
+                window.press("left", cx);
+            }
+            window.press("space", cx);
+            for _ in 0..3 {
+                window.press("right", cx);
+            }
+            let period = window.find("timeline-period").label().unwrap().to_owned();
+            assert!(
+                period.contains("02:59:00 +02:00")
+                    && period.contains("02:01:00 +01:00")
+                    && period.contains("2 min 00 s"),
+                "{period}"
+            );
+            assert!(
+                window
+                    .find("history-2")
+                    .label()
+                    .unwrap()
+                    .contains("Avant la période")
+            );
+            assert!(window.try_find("history-7").is_none());
+            let top = window.find("history-5").bounds().top();
+            window.click("history-5", cx);
+            (period, top)
+        })
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find_by_label("Lignes du diff").visible());
+        window.press("escape", cx);
+        assert_eq!(
+            window.find("timeline-period").label(),
+            Some(period.0.as_str())
+        );
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×2")
+        );
+        let edit = window.find("history-5");
+        assert_eq!(edit.bounds().top(), period.1);
+        assert_eq!(edit.focused(), Some(true));
+        assert_eq!(edit.selected(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn history_keeps_child_failures_and_manual_branches_separate(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    std::fs::write(&path,r#"{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"branches"}}
+{"type":"assistant.turn_start","timestamp":"2026-12-10T09:00:01Z","agentId":"calcul","data":{"turnId":"a"}}
+{"type":"assistant.turn_start","timestamp":"2026-12-10T09:00:01Z","agentId":"tests","data":{"turnId":"b"}}
+{"type":"session.error","timestamp":"2026-12-10T09:00:02Z","agentId":"tests","data":{"error":"prix absent"}}
+{"type":"assistant.turn_end","timestamp":"2026-12-10T09:00:03Z","agentId":"calcul","data":{"turnId":"a"}}
+{"type":"assistant.turn_end","timestamp":"2026-12-10T09:00:03Z","agentId":"tests","data":{"turnId":"b"}}"#).unwrap();
+    for (interface, mouse) in [(0, true), (1, false)] {
+        let handle = open_context(cx, interface, path.to_str().unwrap()).await;
+        cx.update_window(handle, |_, window, cx| {
+            cx.set_reduce_motion(true);
+            window.render_frame(cx);
+            assert_eq!(window.find("branch-0").expanded(), Some(false));
+            let second = window.find("branch-1");
+            assert_eq!(second.expanded(), Some(false));
+            assert!(
+                second.label().unwrap().contains("1 erreur"),
+                "{:?}",
+                second.label()
+            );
+            assert!(
+                window
+                    .find("history-3")
+                    .label()
+                    .unwrap()
+                    .contains("prix absent")
+            );
+            activate(window, cx, mouse, "branch-0");
+            activate(window, cx, mouse, "history-3");
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("Agent 2")
+            );
+            assert_eq!(window.find("history-3").selected(), Some(true));
+            let p = crate::ui::Palette::current(cx);
+            let point = window
+                .find("history-3")
+                .bounds()
+                .center()
+                .scale(window.scale_factor());
+            assert!(
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|q| q.bounds.contains(&point)
+                        && q.background.as_solid() == Some(p.selected))
+            );
+            window.press("escape", cx);
+            assert_eq!(window.find("branch-0").expanded(), Some(true));
+            assert_eq!(window.find("branch-1").expanded(), Some(true));
+            window.click("detail-mode", cx);
+            window.click("history-journal", cx);
+            assert!(
+                window
+                    .find("history-3")
+                    .label()
+                    .unwrap()
+                    .contains("session.error")
+            );
+            window.click("history-journal", cx);
+            window.click("detail-mode", cx);
+            assert_eq!(window.find("history-3").selected(), Some(true));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn history_technical_rows_are_opt_in_and_disappear_on_refresh(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let log = r#"{"type":"session.start","timestamp":"2026-10-25T00:00:00Z","data":{"sessionId":"inconnu"}}
+{"type":"custom.event","id":"evt-42","timestamp":"2026-10-25T00:00:01Z","data":{"content":"contenu technique privé"}}"#;
+    std::fs::write(&path, log).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    let mut sources =
+        Sources::parse(["--copilot".into(), path.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.time_zone = jiff::tz::TimeZone::unknown();
+            v.copilot
+                .replace_library(sources.clone().load(Harness::Copilot));
+            v.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        window.click("timeline-copilot", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("history-empty").visible());
+        assert!(window.try_find("history-1").is_none());
+        window.click("history-journal", cx);
+        let label = window.find("history-1").label().unwrap().to_string();
+        assert!(
+            label.contains("custom.event") && label.contains("evt-42") && !label.contains("privé")
+        );
+        std::fs::write(
+            &path,
+            log.replace("custom.event", "user.message")
+                .replace("contenu technique privé", "Marqueur de conversation fictif"),
+        )
+        .unwrap();
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("history-1")
+                .label()
+                .unwrap()
+                .contains("Marqueur de conversation fictif")
+        );
+        std::fs::rename(&path, dir.0.join("retiré")).unwrap();
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("history-1").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn history_locates_the_action_before_a_compaction_in_a_loaded_session(
+    cx: &mut TestAppContext,
+) {
+    use std::{fmt::Write, time::Instant};
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let mut log =
+        String::from("{\"type\":\"session.start\",\"data\":{\"sessionId\":\"longue\"}}\n");
+    for i in 0..50_000 {
+        writeln!(log,r#"{{"type":"assistant.usage","timestamp":"2026-12-10T{:02}:{:02}:{:02}Z","data":{{"inputTokens":15}}}}"#,i/3600,i/60%60,i%60).unwrap();
+    }
+    log.push_str(r#"{"type":"user.message","timestamp":"2026-12-10T14:00:00Z","data":{"content":"Vérifie le prix"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T14:01:00Z","data":{"toolCallId":"a","toolName":"view","arguments":{"path":"prix.rs"}}}
+{"type":"session.compaction_complete","timestamp":"2026-12-10T14:02:00Z","data":{"success":true}}"#);
+    std::fs::write(&path, log).unwrap();
+    let handle = open_context(cx, 0, path.to_str().unwrap()).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let start = Instant::now();
+        window.click("timeline-compaction", cx);
+        assert!(
+            window
+                .find("timeline-summary")
+                .label()
+                .unwrap()
+                .contains("Compactage")
+        );
+        let reached = start.elapsed();
+        let previous = Instant::now();
+        window.press("left", cx);
+        let label = window.find("timeline-summary").label().unwrap().to_string();
+        assert!(
+            label.contains("Lire") && label.contains("prix.rs"),
+            "{label}"
+        );
+        eprintln!(
+            "Compactage {:?} · action précédente {:?}",
+            reached,
+            previous.elapsed()
+        );
+        assert!(start.elapsed().as_secs() < 30);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn large_session_remains_interactive(cx: &mut TestAppContext) {
     use std::{fmt::Write, time::Instant};
     let dir = crate::imports::Fixtures::new();
@@ -432,6 +897,7 @@ async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppCo
         .unwrap();
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |view, _| {
+                view.time_zone = jiff::tz::TimeZone::UTC;
                 view.copilot.replace_library(sources.load(Harness::Copilot))
             });
             window.render_frame(cx);
@@ -483,7 +949,7 @@ async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppCo
             step(window, cx);
             let label = window.find("timeline-period").label().unwrap().to_owned();
             assert!(
-                label.contains("14:13:00, 14:13:30[") && label.contains("1 compact."),
+                label.contains("14:13:00, 14:13:30 +00:00[") && label.contains("1 compact."),
                 "{label}"
             );
             if pointer {
@@ -867,6 +1333,21 @@ async fn agent_totals_cover_only_the_selected_branch(cx: &mut TestAppContext) {
         });
         window.render_frame(cx);
         click_label(window, "Codex", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let nested = (0..2)
+            .map(|i| window.find(format!("branch-{i}")))
+            .find(|row| row.label().unwrap().contains("tests"))
+            .unwrap();
+        assert!(
+            nested.label().unwrap().contains("Parent · calcul"),
+            "{:?}",
+            nested.label()
+        );
+        assert_eq!(nested.expanded(), Some(false));
         click_label(window, "Sous-agents (2)", cx);
         assert!(window.try_find("agent-track-exclu").is_none());
         assert!(

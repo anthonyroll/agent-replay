@@ -40,9 +40,69 @@ pub(super) fn short_activity(stamp: &str, zone: &TimeZone) -> String {
     )
 }
 
+fn zoned(at: i128, zone: &TimeZone) -> Option<jiff::ZonedDateTime> {
+    Some(
+        jiff::Timestamp::from_nanosecond(at)
+            .ok()?
+            .to_zoned_datetime(zone.clone()),
+    )
+}
+
+pub(super) fn clock(at: i128, zone: &TimeZone) -> String {
+    zoned(at, zone).map_or_else(
+        || "Heure inconnue".into(),
+        |at| at.strftime("%H:%M").to_string(),
+    )
+}
+
+pub(super) fn day(at: i128, zone: &TimeZone) -> String {
+    zoned(at, zone).map_or_else(
+        || "Date inconnue".into(),
+        |at| {
+            format!(
+                "{} {} {:04}",
+                at.day(),
+                MONTHS[at.month() as usize - 1],
+                at.year()
+            )
+        },
+    )
+}
+
+pub(super) fn precise(at: i128, zone: &TimeZone) -> String {
+    zoned(at, zone).map_or_else(
+        || "Date inconnue".into(),
+        |at| at.strftime("%F %T%.f %:z").to_string(),
+    )
+}
+
+pub(super) fn stamp(event: &crate::imports::activity::Event, zone: &TimeZone) -> String {
+    event.at.map_or_else(
+        || format!("Sans date · n° {}", event.position),
+        |at| precise(at, zone),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timeline_dates_preserve_local_day_offset_and_fraction() {
+        let paris = TimeZone::get("Europe/Paris").unwrap();
+        let instant: jiff::Timestamp = "2026-10-25T00:30:00.123456789Z".parse().unwrap();
+        let at = instant.as_nanosecond();
+        assert_eq!(clock(at, &paris), "02:30");
+        assert_eq!(day(at, &paris), "25 oct. 2026");
+        assert_eq!(precise(at, &paris), "2026-10-25 02:30:00.123456789 +02:00");
+        let later: jiff::Timestamp = "2026-10-25T01:30:00Z".parse().unwrap();
+        assert_eq!(clock(later.as_nanosecond(), &paris), "02:30");
+        assert!(precise(later.as_nanosecond(), &paris).ends_with("+01:00"));
+        let toronto = TimeZone::get("America/Toronto").unwrap();
+        let new_year: jiff::Timestamp = "2026-01-01T04:30:00Z".parse().unwrap();
+        assert_eq!(day(new_year.as_nanosecond(), &toronto), "31 déc. 2025");
+        assert_eq!(clock(at, &TimeZone::unknown()), "00:30");
+    }
 
     #[test]
     fn a_missing_system_zone_is_distinct_from_a_user_in_utc() {

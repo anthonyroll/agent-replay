@@ -609,7 +609,7 @@ impl Browser {
                                 .flex()
                                 .flex_col()
                                 .h(rems(25.))
-                                .child(self.timeline.render(view, session, key, cx, p)),
+                                .child(self.timeline.render(view, session, key, cx, p, window)),
                         )
                         .child(
                             div()
@@ -618,7 +618,7 @@ impl Browser {
                                 .child(statistics::details(view, session, p)),
                         ),
                 ),
-                _ => detail.child(self.timeline.render(view, session, key, cx, p)),
+                _ => detail.child(self.timeline.render(view, session, key, cx, p, window)),
             };
         } else {
             let hint = match self.harness {
@@ -672,7 +672,7 @@ impl Browser {
                         .label("← Timeline")
                         .on_click(cx.listener(|view, _, window, cx| {
                             view.current_browser().return_to_timeline();
-                            window.focus(&view.detail_focus, cx);
+                            view.focus_timeline(window, cx);
                             view.selection_changed(cx);
                         })),
                 )

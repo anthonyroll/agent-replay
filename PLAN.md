@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**16 décembre 2026. Prochaine tâche · [35. Lire les échanges et les actions sous la timeline](docs/specs/35-historique-session.spec.md) ([#40](https://github.com/anthonyroll/agent-replay/issues/40)).** Ensuite, [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).
+**16 décembre 2026. Prochaine tâche · [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).** Ensuite, [29. Examiner les consignes et les écarts observés](docs/specs/29-audit-regles.spec.md).
 
-**Périmètre de la tâche 35.** Appliquer la [charte graphique](DESIGN.md) à la timeline et à son historique dans **Synthèse**. Partir de la [liste d’événements](src/ui/sessions/timeline/view.rs), conserver le curseur et les pistes, puis vérifier le parcours du compactage au diff. Harmoniser l’heure affichée avec le fuseau de l’utilisateur. Actualiser le [guide](docs/usage.md) lors de la livraison.
+**Historique des échanges.** La [tâche 35](docs/specs/35-historique-session.spec.md) ([#40](https://github.com/anthonyroll/agent-replay/issues/40)) partage le curseur de la timeline. Pour rejoindre un résultat de recherche, ouvrir le bon fil, attendre la trace correspondante, puis cibler l’événement avec son identité dans cette trace. Conserver les extraits en mémoire et respecter le fuseau local. Voir le [guide](docs/usage.md).
 
 **Point de départ.** La [tâche 27](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)) réunit les quatre bibliothèques dans [Projets](docs/usage.md#projets). L’index local au format 8 conserve les racines déclarées avant fusion et impose une relecture des titres à la mise à niveau. Les corrections restent dans `projects.json`, hors index et hors export. Préserver les filtres et la position lors des retours de recherche. L’optimisation aura sa propre vue avec la tâche 30.
 
@@ -18,7 +18,7 @@
 
 ### Ordre validé
 
-Les dix chantiers regroupent 20 fiches, dont **14 restent à réaliser**. Les tâches 24, 25, 26, 19, 23 et 27 sont livrées. Reprendre au rang 5, à la tâche **35**, puis lire les fiches de gauche à droite. Les numéros restent stables. Les [prérequis](docs/specs/README.md) indiquent ce qui doit déjà fonctionner. Une option peut rejoindre Paramètres après la livraison de son accès contextuel.
+Les dix chantiers regroupent 20 fiches, dont **13 restent à réaliser**. Les tâches 24, 25, 26, 19, 23, 27 et 35 sont livrées. Reprendre au rang 5, à la tâche **28**, puis lire les fiches de gauche à droite. Les numéros restent stables. Les [prérequis](docs/specs/README.md) indiquent ce qui doit déjà fonctionner. Une option peut rejoindre Paramètres après la livraison de son accès contextuel.
 
 | Rang | Chantier | Fiches | Résultat attendu |
 | ---: | --- | --- | --- |
@@ -26,7 +26,7 @@ Les dix chantiers regroupent 20 fiches, dont **14 restent à réaliser**. Les t�
 | 2 | Contexte | [25](docs/specs/25-contexte.spec.md) | Partir d’un compactage, remonter aux contributions connues et vérifier ce qui est mesurable. |
 | 3 | Sous-agents | [26](docs/specs/26-sous-agents.spec.md) | Relier arbre et pistes parallèles en séparant compteurs propres et cumulés. |
 | 4 | Synthèse et statistiques | [19](docs/specs/19-statistiques-et-sessions.spec.md) | Ouvrir la session sur cinq indicateurs et rendre les mesures détaillées accessibles à la demande. |
-| 5 | Projets, historique et recherche | [23](docs/specs/23-sources-wsl-windows.spec.md) → [27](docs/specs/27-projets.spec.md) → **[35](docs/specs/35-historique-session.spec.md)** → [28](docs/specs/28-recherche.spec.md) | Distinguer Windows et WSL, filtrer les projets, suivre les échanges sous la timeline, puis rejoindre un résultat avec Ctrl+K. |
+| 5 | Projets, historique et recherche | [23](docs/specs/23-sources-wsl-windows.spec.md) → [27](docs/specs/27-projets.spec.md) → [35](docs/specs/35-historique-session.spec.md) → **[28](docs/specs/28-recherche.spec.md)** | Distinguer Windows et WSL, filtrer les projets, suivre les échanges sous la timeline, puis rejoindre un résultat avec Ctrl+K. |
 | 6 | Consignes | [29](docs/specs/29-audit-regles.spec.md) | Revenir d’un écart potentiel aux preuves du bon fil, sans confondre transmission et conformité. |
 | 7 | Optimisation | [30](docs/specs/30-optimisation.spec.md) → [31](docs/specs/31-avant-apres.spec.md) | Examiner l’utilité des extensions et mesurer les changements sur des groupes comparables. |
 | 8 | Suivi optionnel | [32](docs/specs/32-hooks.spec.md) → [33](docs/specs/33-suivi-direct.spec.md) | Activer individuellement les hooks ou suivre une session ouverte. Les deux restent éteints par défaut. |
@@ -76,6 +76,38 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Historique dans Synthèse (#40)
+
+Le [lecteur](src/imports/activity/narrative.rs) extrait les messages et les appels à l’ouverture du fil. Le [regroupement](src/imports/activity/exchanges.rs) utilise les identifiants, les tours et l’ordre du journal. Un résultat tardif reste rattaché à son appel. Sans preuve de résolution, l’erreur reste seule. Ces données restent en mémoire, hors index, préférences et export.
+
+La [liste virtualisée](src/ui/sessions/timeline/history.rs) partage les événements et la sélection de la timeline. Le survol et le focus donnent l’heure locale précise. Les choix de dépliage restent distincts de l’ouverture automatique. La période conserve ses bornes pendant la consultation du diff. Le [guide](docs/usage.md) décrit les commandes M et J.
+
+**Mesures.** Deux binaires de test non optimisés, avant (`a26c753`) et après, sous WSLg Ubuntu 24.04 sur la même machine. Cinq paires sur les quatre harness fictifs, avec un cache neuf par paire. Durées jusqu’à l’accueil utilisable en millisecondes.
+
+| Série | 1 | 2 | 3 | 4 | 5 | Médiane |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Avant, froid | 965 | 904 | 954 | 971 | 897 | 954 |
+| Avant, chaud | 423 | 960 | 958 | 990 | 967 | 960 |
+| Après, froid | 1 055 | 922 | 1 005 | 1 020 | 1 015 | 1 015 |
+| Après, chaud | 449 | 1 012 | 1 006 | 1 042 | 1 044 | 1 012 |
+
+La première médiane à chaud dépasse de 12 ms la cible d’une seconde. Un second essai alterne l’ordre des deux binaires à chaque paire. Les durées varient dès la phase qui précède l’import, jusqu’à 2 374 ms pour le démarrage à 2 653 ms. La cible est atteinte dans cette seconde série, sans garantie de stabilité.
+
+| Contrôle alterné | 1 | 2 | 3 | 4 | 5 | Médiane |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Avant, froid | 723 | 533 | 524 | 538 | 461 | 533 |
+| Avant, chaud | 458 | 576 | 453 | 487 | 459 | 459 |
+| Après, froid | 969 | 999 | 415 | 535 | 450 | 535 |
+| Après, chaud | 1 035 | 2 653 | 423 | 493 | 485 | 493 |
+
+Chaque import à froid lit 8 782 octets. L’accueil à chaud et **Actualiser** relisent zéro octet. Ouvrir le diff Codex demande 299 octets. Sur une copie instrumentée, après deux secondes de stabilisation dans la synthèse Codex, cinq secondes au repos donnent zéro rendu, zéro import et zéro octet relu.
+
+**Revue.** Les branches imbriquées indiquent le nom du parent attesté. Une erreur qui interrompt le tour empêche de présenter le dernier message intermédiaire comme réponse finale. Un changement de modèle reste visible même s’il accompagne un message replié. Les mesures de démarrage et de repos précèdent ces corrections.
+
+**Grandes sessions après revue.** Sur 60 000 événements avec pauses et chevauchements à 820 × 480, la première trame passe de 38,0 à 37,4 ms, la session chargée de 913 à 1 223 ms, le zoom de 33,5 à 45,9 ms et le déplacement de 34,9 à 46,0 ms. Le pic mémoire passe de 99 504 à 119 524 Kio. Les actions restent disponibles pendant le chargement. Sur 50 004 événements déjà chargés, le [test GPUI](src/ui/sessions/interaction.rs) atteint le compactage en 32,1 ms puis identifie la lecture précédente en 32,5 ms. Ces mesures automatisées excluent le temps de lecture humaine.
+
+**Vérification.** Les 70 parcours GPUI passent, dont les essais à 820 × 480 en clair et sombre, au clavier et à la souris. Le contrôle `-Ui` valide les liens, le formatage, la compilation, les 224 tests, Clippy et les deux essais WSLg séparés. Les avertissements Mesa n’ont pas interrompu les essais.
 
 ### 16 décembre 2026 — Charte graphique et historique des échanges (#40)
 

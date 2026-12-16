@@ -2,7 +2,7 @@ use super::{
     AgentReplay, Browser, Palette, Session, Threads, agent_label, edits, models, row, statistics,
     timeline::{Timeline, duration},
 };
-use crate::imports::{Origin, activity::date, stats::Metric};
+use crate::imports::{Origin, stats::Metric};
 use gpui_kit::{
     Bounds, Context, Div, Role, ScrollStrategy, TestSupportExt, canvas, div, fill, point,
     prelude::*, px, rems, size,
@@ -408,6 +408,7 @@ impl Browser {
         root: &'a Session,
         ix: usize,
         p: Palette,
+        zone: &jiff::tz::TimeZone,
     ) -> Option<(&'a Session, String, Div)> {
         let node = self.tree.nodes.get(*self.tree.visible.get(ix)?)?;
         let thread = node.thread(root);
@@ -435,8 +436,8 @@ impl Browser {
         let interval = span.map_or_else(
             || "Sans date".into(),
             |span| {
-                let a = date(span.start);
-                let b = date(span.end);
+                let a = crate::ui::time::precise(span.start, zone);
+                let b = crate::ui::time::precise(span.end, zone);
                 if a.get(..10) == b.get(..10) {
                     format!("{} – {}", &a[11..], &b[11..])
                 } else {

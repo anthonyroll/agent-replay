@@ -4,7 +4,9 @@ mod tests;
 mod clock;
 pub(crate) mod context;
 pub(crate) mod contributions;
+pub(crate) mod exchanges;
 mod formats;
+pub(crate) mod narrative;
 
 use super::{
     Library, Session,
@@ -97,6 +99,7 @@ impl Sample {
 }
 
 pub(crate) struct Event {
+    pub fact: Option<Box<narrative::Fact>>,
     pub at: Option<Nanos>,
     pub position: usize,
     pub agent: Option<usize>,
@@ -111,6 +114,7 @@ pub(crate) struct Event {
     pub span: Option<Span>,
 }
 
+#[cfg(test)]
 impl Event {
     pub fn stamp(&self) -> String {
         self.at
@@ -130,6 +134,7 @@ pub(crate) struct Details {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    pub exchanges: exchanges::Exchanges,
     pub details: Details,
     pub events: Vec<Event>,
     pub partial: bool,
@@ -223,6 +228,7 @@ impl Trace {
         self.breaks = clock.breaks;
         for pause in &self.breaks {
             self.events.push(Event {
+                fact: None,
                 at: Some(pause.start),
                 position: 0,
                 agent: None,
@@ -240,7 +246,7 @@ impl Trace {
         // Tri stable à date égale. Les événements non datés restent consultables
         // par leur position dans le fil, sans leur attribuer une heure fictive.
         self.events
-            .sort_by_key(|e| (e.at.is_none(), e.at, e.agent, e.position, e.edit.is_some()));
+            .sort_by_key(|e| (e.at.is_none(), e.at, e.track != Track::Break));
         self.first = self.events.first().and_then(|e| e.at).unwrap_or_default();
         let mut removed = 0;
         let mut pauses = self.breaks.iter().peekable();
@@ -286,16 +292,24 @@ impl Trace {
             }
             event.axis = pauses.peek().map_or(at, |p| at.min(p.start)) - removed - self.first;
         }
+        self.exchanges = exchanges::Exchanges::read(&self.events);
+        for event in &mut self.events {
+            if let Some(fact) = &mut event.fact {
+                fact.operation = None;
+            }
+        }
         self
     }
 }
 
 #[derive(Default)]
 struct Stream {
+    edits: BTreeMap<usize, Vec<Event>>,
     agent: Option<usize>,
     position: usize,
     clock: Thread,
     decoder: formats::Decoder,
+    story: narrative::Story,
     finished: HashSet<String>,
     compactions: HashMap<usize, (Option<u64>, Option<u64>)>,
     model: Option<String>,
@@ -373,40 +387,52 @@ impl Library {
             } else {
                 String::new()
             };
-            journal.threads.insert(
-                id,
-                Stream {
-                    agent,
-                    compactions: thread
-                        .stats
-                        .compactions
-                        .iter()
-                        .map(|c| {
-                            (
-                                c.position,
-                                (c.before, c.after.filter(|_| c.status == "Terminé")),
-                            )
-                        })
-                        .collect(),
-                    ..Default::default()
-                },
-            );
+            let mut stream = Stream {
+                agent,
+                compactions: thread
+                    .stats
+                    .compactions
+                    .iter()
+                    .map(|c| {
+                        (
+                            c.position,
+                            (c.before, c.after.filter(|_| c.status == "Terminé")),
+                        )
+                    })
+                    .collect(),
+                ..Default::default()
+            };
             for (edit, change) in thread.changes.iter().enumerate() {
-                request.trace.events.push(Event {
-                    at: change.context.timestamp.as_deref().and_then(timestamp),
-                    position: change.context.position,
-                    agent,
-                    track: Track::Edit,
-                    label: format!("Édition · {}", change.label),
-                    rupture: false,
-                    reread: false,
-                    contributions: 0..0,
-                    context: None,
-                    edit: Some(edit),
-                    axis: 0,
-                    span: None,
-                });
+                stream
+                    .edits
+                    .entry(change.context.position)
+                    .or_default()
+                    .push(Event {
+                        fact: change.call_id().map(|id| {
+                            Box::new(narrative::Fact {
+                                kind: narrative::FactKind::Technical,
+                                turn: None,
+                                operation: None,
+                                technical_type: change.context.tool.clone(),
+                                technical_id: Some(id.to_owned()),
+                                model: None,
+                            })
+                        }),
+                        at: change.context.timestamp.as_deref().and_then(timestamp),
+                        position: change.context.position,
+                        agent,
+                        track: Track::Edit,
+                        label: format!("Édition · {}", change.label),
+                        rupture: false,
+                        reread: false,
+                        contributions: 0..0,
+                        context: None,
+                        edit: Some(edit),
+                        axis: 0,
+                        span: None,
+                    });
             }
+            journal.threads.insert(id, stream);
         }
         // Un fil natif reste prioritaire si un export décrit les mêmes appels.
         if !request.exported.is_empty() {
@@ -470,6 +496,12 @@ impl Request {
             }
             self.trace.partial |= skipped != 0;
             for stream in journal.threads.drain().map(|(_, s)| s) {
+                if !stream.edits.is_empty() {
+                    self.trace.partial = true;
+                    self.trace
+                        .events
+                        .extend(stream.edits.into_values().flatten());
+                }
                 if let Some(lane) = self.trace.lanes.get_mut(&stream.agent) {
                     let mut own = Clock::default();
                     stream.clock.finish(&mut own);
@@ -505,6 +537,7 @@ impl Request {
             }
             for (at, label, kind) in [(start, "Début", track), (end, "Fin", Track::Other)] {
                 self.trace.events.push(Event {
+                    fact: None,
                     at,
                     position,
                     agent,
@@ -545,8 +578,9 @@ impl Stream {
         } else {
             self.decoder.decode(kind, event)
         };
-        self.pending_cut |= self.model_changed(kind, event);
-        for mut sample in samples {
+        let model_changed = self.model_changed(kind, event);
+        self.pending_cut |= model_changed;
+        for (ordinal, mut sample) in samples.into_iter().enumerate() {
             // L’import a déjà rapproché début, fin et notifications redondantes.
             // Garder les autres lignes consultables sans recompter l’opération.
             if sample.track == Track::Compaction {
@@ -569,6 +603,18 @@ impl Stream {
                 }
             }
             let mut span = None;
+            let fact = self
+                .story
+                .observe(kind, event, &sample, ordinal, model_changed);
+            if matches!(
+                fact.as_deref().map(|f| &f.kind),
+                Some(narrative::FactKind::Result {
+                    success: Some(false),
+                    ..
+                })
+            ) {
+                sample.track = Track::Error;
+            }
             let mut reread = false;
             if let Some((edge, id)) = &mut sample.edge {
                 let edge = *edge;
@@ -586,6 +632,7 @@ impl Stream {
             let first = trace.evidence.len();
             contributions::collect(kind, event, &sample, &mut trace.evidence);
             trace.events.push(Event {
+                fact,
                 at,
                 position: self.position,
                 agent: self.agent,
@@ -607,6 +654,10 @@ impl Stream {
             if at.is_some() {
                 self.pending_cut = false;
             }
+        }
+        // À instant égal, l'édition suit son appel avant la ligne du fil suivant.
+        if let Some(edits) = self.edits.remove(&self.position) {
+            trace.events.extend(edits);
         }
     }
 }

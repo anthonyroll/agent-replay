@@ -151,13 +151,13 @@ fn number(n: u64) -> String {
     text
 }
 
-pub(super) fn current(trace: &Trace, cursor: usize) -> String {
+pub(super) fn current(trace: &Trace, cursor: usize, zone: &jiff::tz::TimeZone) -> String {
     let Some((source, reading)) = trace.reading(cursor) else {
         return "Occupation inconnue · aucun relevé daté applicable".into();
     };
     let mut text = format!(
         "{} · {} tokens observés",
-        source.stamp(),
+        crate::ui::time::stamp(source, zone),
         number(reading.tokens)
     );
     if let Some(limit) = reading.limit {
@@ -195,7 +195,7 @@ fn compaction(
         if let Some(tokens) = declared {
             format!("{name} {} tokens · compactage", number(tokens))
         } else if let Some(i) = index {
-            format!("{name} · {}", current(tr, i))
+            format!("{name} · {}", current(tr, i, &view.time_zone))
         } else {
             format!("{name} inconnu")
         }
@@ -272,14 +272,14 @@ impl Timeline {
         };
         let mut content = div()
             .pb_6()
-            .child(p.status("context-current", current(tr, self.cursor)));
+            .child(p.status("context-current", current(tr, self.cursor, &view.time_zone)));
         let history = tr.history(selected.agent);
         let peak = history
             .and_then(|h| h.peak)
             .map_or_else(|| "inconnu".into(), number);
         let initial = history.and_then(|h| h.initial);
         let start = match initial {
-            Some(i) if i <= self.cursor => format!("Initial · {}", current(tr, i)),
+            Some(i) if i <= self.cursor => format!("Initial · {}", current(tr, i, &view.time_zone)),
             Some(_) => "Avant le relevé initial".into(),
             None => "État initial inconnu".into(),
         };
@@ -373,14 +373,18 @@ impl Timeline {
                                 format!(
                                     "Règles de l’édition {} · {}",
                                     tr.events[i].edit.unwrap() + 1,
-                                    tr.events[i].stamp()
+                                    crate::ui::time::stamp(&tr.events[i], &view.time_zone)
                                 ),
                             ))
                         }),
                 )
                 .child(p.status(
                     "context-cursor",
-                    format!("{thread} · {} · {}", selected.stamp(), selected.label),
+                    format!(
+                        "{thread} · {} · {}",
+                        crate::ui::time::stamp(selected, &view.time_zone),
+                        selected.label
+                    ),
                 ))
                 .child(div().min_h_0().flex_1().child(crate::ui::reader::document(
                     format!("context-{key}-{}", self.cursor),
