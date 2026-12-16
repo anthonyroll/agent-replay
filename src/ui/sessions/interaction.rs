@@ -1237,6 +1237,10 @@ async fn harness_tabs_keep_their_name_and_keyboard_path_without_installations(
             });
             window.render_frame(cx);
             click_label(window, "Accueil", cx);
+            assert!(
+                window.find_by_label("Démos").bounds().right()
+                    <= window.find("appearance").bounds().left()
+            );
             for harness in Harness::ALL {
                 let tab = window.find_by_label(harness.label());
                 assert!(tab.visible());
@@ -1381,6 +1385,365 @@ async fn open_fixture(
     })
     .await
     .unwrap()
+}
+
+async fn project_fixture(
+    cx: &mut TestAppContext,
+    interface: usize,
+    dir: &std::path::Path,
+) -> AnyWindowHandle {
+    for (name, body) in [
+        (
+            "prior",
+            r#"{"type":"session_meta","payload":{"id":"prior","source":"cli","timestamp":"2026-12-09T08:00:00Z","cwd":"/a/atelier"}}"#,
+        ),
+        (
+            "later",
+            r#"{"type":"session_meta","payload":{"id":"later","source":"cli","timestamp":"2026-12-10T23:30:00Z","cwd":"/b/atelier"}}"#,
+        ),
+        (
+            "unknown",
+            r#"{"type":"session_meta","payload":{"id":"unknown","title":"/a/atelier","source":"cli","cwd":"/a/atelier"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"/a/atelier","cwd":"/c/leak"}}"#,
+        ),
+        (
+            "copy",
+            r#"{"type":"session_meta","payload":{"id":"unknown","source":"cli","cwd":"/b/atelier"}}"#,
+        ),
+    ] {
+        std::fs::write(dir.join(format!("rollout-{name}.jsonl")), body).unwrap();
+    }
+    let copilot = dir.join("events.jsonl");
+    std::fs::write(
+        &copilot,
+        include_str!("../../../tests/fixtures/parallel/events.jsonl")
+            .replace(
+                r#""sessionId":"atelier""#,
+                r#""sessionId":"atelier","context":{"cwd":"/a/atelier"}"#,
+            )
+            .replacen("2026-12-10T10:00:00Z", "2026-12-09T20:00:00Z", 1),
+    )
+    .unwrap();
+    let sources = Sources::parse(
+        [
+            "--codex".into(),
+            dir.display().to_string(),
+            "--copilot".into(),
+            copilot.display().to_string(),
+        ]
+        .into_iter(),
+    )
+    .unwrap();
+    let (handle, view) = open_fixture(
+        cx,
+        820.,
+        480.,
+        Appearance {
+            interface,
+            code: interface,
+        },
+        0,
+    )
+    .await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.preferences = Some(dir.join("appearance.json"));
+            v.time_zone = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+            v.sources = sources.clone();
+            for harness in Harness::ALL {
+                v.browser(harness)
+                    .replace_library(sources.clone().load(harness));
+            }
+        });
+        window.render_frame(cx);
+        click_label(window, "Projets", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    handle
+}
+
+fn project_rows(window: &mut Window) -> Vec<String> {
+    window
+        .within("project-sessions")
+        .find_all_by_role(Role::ListBoxOption)
+        .iter()
+        .map(|row| row.label().unwrap().to_string())
+        .collect()
+}
+
+#[gpui_kit::test]
+async fn projects_keep_conflicting_roots_unassigned_and_order_by_local_activity(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let handle = project_fixture(cx, 0, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let rows = project_rows(window);
+        for (ix, day, id) in [
+            (0, "11 déc. 2026", "later"),
+            (1, "10 déc. 2026", "atelier"),
+            (2, "9 déc. 2026", "prior"),
+        ] {
+            assert!(rows[ix].contains(day) && rows[ix].contains(id), "{rows:?}");
+        }
+        assert!(
+            rows[1].contains("Copilot CLI") && rows[1].contains("100 tokens"),
+            "{rows:?}"
+        );
+        assert!(rows[0].contains("— tokens"));
+        click_label(window, "/b/atelier", cx);
+        let rows = project_rows(window);
+        assert_eq!(rows.len(), 1);
+        assert!(rows[0].contains("later") && rows[0].contains("cwd"));
+        click_label(window, "Sans projet", cx);
+        let rows = project_rows(window);
+        assert_eq!(rows.len(), 1);
+        assert!(
+            rows[0].contains("unknown")
+                && rows[0].contains("Date inconnue")
+                && rows[0].contains("ambigu"),
+            "{rows:?}"
+        );
+        assert!(window.try_find_by_label("/c/leak").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn projects_combine_local_days_harness_and_root_including_overlaps(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for interface in [0, 1] {
+        let handle = project_fixture(cx, interface, &dir.0).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            click_label(window, "/a/atelier", cx);
+            for input in ["projects-from", "projects-until"] {
+                window.click(input, cx);
+                window.input("2026-12-10", cx);
+            }
+            click_label(window, "Copilot", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let rows = project_rows(window);
+            assert_eq!(rows.len(), 1);
+            assert!(rows[0].contains("9 déc. 2026") && rows[0].contains("10 déc. 2026"));
+            click_label(window, "Tous", cx);
+            assert_eq!(project_rows(window).len(), 1);
+            click_label(window, "Tous les projets", cx);
+            assert_eq!(project_rows(window).len(), 1);
+            click_label(window, "/b/atelier", cx);
+            assert!(
+                window
+                    .find("projects-empty")
+                    .label()
+                    .unwrap()
+                    .contains("Aucune session")
+            );
+            window.click("projects-clear", cx);
+            assert_eq!(window.find("projects-count").label(), Some("Sessions (4)"));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn projects_restore_filters_after_opening_an_agent_and_its_rules(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
+        let handle = project_fixture(cx, interface, &dir.0).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            click_label(window, "/a/atelier", cx);
+            for input in ["projects-from", "projects-until"] {
+                window.click(input, cx);
+                window.input("2026-12-10", cx);
+            }
+            click_label(window, "Copilot", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let initial = cx
+            .update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let initial = project_rows(window);
+                if mouse {
+                    click_label(window, &initial[0], cx);
+                } else {
+                    activate(window, cx, false, "project-sessions");
+                }
+                initial
+            })
+            .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find("timeline").visible());
+            click_label(window, "Sous-agents (3)", cx);
+            if mouse {
+                window.click("agent-track-calcul", cx);
+            } else {
+                window.press("tab", cx);
+                window.press("home", cx);
+                window.press("down", cx);
+                window.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find("thread-tokens")
+                    .label()
+                    .unwrap()
+                    .contains("20 tokens")
+            );
+            click_label(window, "Modifications", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_by_label("Lignes du diff").visible());
+            activate(window, cx, mouse, "review");
+            assert!(window.find("review-load").visible());
+            if mouse {
+                window.click("agents-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert!(window.find("agent-list").visible());
+            if mouse {
+                window.click("projects-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert_eq!(window.find("project-sessions").focused(), Some(true));
+            assert_eq!(project_rows(window), initial);
+            assert_eq!(window.find_by_label("Copilot").selected(), Some(true));
+            assert_eq!(window.find_by_label("/a/atelier").selected(), Some(true));
+            window.click("projects-clear", cx);
+            assert_eq!(window.find("projects-count").label(), Some("Sessions (4)"));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn projects_correct_one_ambiguous_session_locally_and_reopen_it(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for (interface, mouse) in [(0, true), (1, false)] {
+        let handle = project_fixture(cx, interface, &dir.0).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            click_label(window, "Sans projet", cx);
+            let session = project_rows(window).remove(0);
+            click_label(window, &session, cx);
+            activate(window, cx, mouse, "project-assign");
+            if mouse {
+                click_label(window, "/b/atelier", cx);
+            } else {
+                window.press("end", cx);
+                window.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let reopened = project_fixture(cx, interface, &dir.0).await;
+        cx.update_window(reopened, |_, window, cx| {
+            window.render_frame(cx);
+            click_label(window, "/b/atelier", cx);
+            let rows = project_rows(window);
+            assert_eq!(rows.len(), 2);
+            assert!(rows[0].contains("later") && rows[0].contains("cwd"));
+            assert!(
+                rows[1].contains("unknown") && rows[1].contains("manuel"),
+                "{rows:?}"
+            );
+            click_label(window, &rows[1], cx);
+            activate(window, cx, mouse, "project-assign");
+            if mouse {
+                click_label(window, "Automatique", cx);
+            } else {
+                window.press("home", cx);
+                window.press("enter", cx);
+            }
+            window.click("projects-back", cx);
+            assert_eq!(project_rows(window).len(), 1);
+            click_label(window, "Sans projet", cx);
+            assert!(project_rows(window)[0].contains("unknown"));
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
+async fn projects_restore_the_scrolled_row_by_keyboard(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 820., 480., Appearance::default(), 1000).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Projets", cx);
+        click_label(window, "Sans projet", cx);
+        for _ in 0..24 {
+            if window.find("project-sessions").focused() == Some(true) {
+                break;
+            }
+            window.press("tab", cx);
+        }
+        window.press("end", cx);
+        let rows = project_rows(window);
+        let last = rows.last().unwrap();
+        assert!(last.contains("fixture-999"));
+        let top = window.find_by_label(last).bounds().top();
+        window.press("enter", cx);
+        window.press("escape", cx);
+        let restored = window.find_by_label(last);
+        assert_eq!(restored.selected(), Some(true));
+        assert_eq!(restored.bounds().top(), top);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn projects_report_unknown_dates_without_counting_them_as_matches(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let handle = project_fixture(cx, 1, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("projects-from", cx);
+        window.input("2026-12-10", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("projects-count").label(), Some("Sessions (2)"));
+        assert_eq!(
+            window.find("projects-undated").label(),
+            Some("Sans date · 1 hors filtre")
+        );
+        window.click("projects-until", cx);
+        window.input("2026-12-09", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("projects-error").label(),
+            Some("La fin précède le début.")
+        );
+        window.click("projects-clear", cx);
+        assert_eq!(window.find("projects-count").label(), Some("Sessions (4)"));
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
@@ -3239,6 +3602,7 @@ async fn wsl_recent_and_selected_thread_keep_their_own_sources(cx: &mut TestAppC
     fs::write(
         windows.join("rollout-latest.jsonl"),
         CLI.replace("demo-terminal", "recent")
+            .replace(r#""source":"cli""#, r#""source":"cli","cwd":"/a/atelier""#)
             .replace("2026-12-10", "2026-12-11"),
     )
     .unwrap();
@@ -3257,6 +3621,8 @@ async fn wsl_recent_and_selected_thread_keep_their_own_sources(cx: &mut TestAppC
         cx.update_window(handle, |_, window, cx| {
             view.update(cx, |v, cx| {
                 v.sources = Sources::default();
+                v.preferences =
+                    Some(root.join(format!("settings-{interface}-{mouse}/appearance.json")));
                 v.page = Page::Home;
                 v.reload(cx);
             });
@@ -3328,6 +3694,52 @@ async fn wsl_recent_and_selected_thread_keep_their_own_sources(cx: &mut TestAppC
                 );
                 assert!(label.contains("demo-terminal"));
                 assert!(window.find_by_label("Lignes du diff").visible());
+                match step {
+                    0 => fs::remove_file(&copy).unwrap(),
+                    1 => fs::write(&copy, CLI).unwrap(),
+                    _ => return,
+                }
+                window.press("ctrl-r", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(handle, |_, window, cx| {
+            click_label(window, "Projets", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            click_label(window, "Sans projet", cx);
+            let copied = project_rows(window).remove(0);
+            assert!(copied.contains("demo-terminal") && copied.contains("WSL + Windows"));
+            click_label(window, &copied, cx);
+            activate(window, cx, mouse, "project-assign");
+            if mouse {
+                click_label(window, "/a/atelier", cx);
+            } else {
+                window.press("end", cx);
+                window.press("enter", cx);
+            }
+            window.click("projects-back", cx);
+            click_label(window, "/a/atelier", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for (step, system) in ["WSL + Windows", "WSL", "WSL + Windows"]
+            .into_iter()
+            .enumerate()
+        {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let rows = project_rows(window);
+                assert_eq!(rows.len(), 2);
+                assert!(rows[1].contains("demo-terminal") && rows[1].contains("manuel"));
+                assert!(
+                    rows[1].contains(&format!("Codex CLI · {system},")),
+                    "{rows:?}"
+                );
                 match step {
                     0 => fs::remove_file(&copy).unwrap(),
                     1 => fs::write(&copy, CLI).unwrap(),

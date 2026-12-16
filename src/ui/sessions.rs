@@ -3,6 +3,7 @@ mod agents;
 mod interaction;
 pub(super) mod list;
 mod measures;
+pub(super) mod projects;
 mod statistics;
 mod timeline;
 use list::Threads;
@@ -212,6 +213,7 @@ impl Browser {
             let _ = view.update(cx, |view, cx| {
                 view.rtk = rtk;
                 statistics::refresh(view.all_browsers_mut(), harness, library);
+                view.refresh_projects();
                 view.clear_when_idle(cx);
                 #[cfg(test)]
                 super::measurement::loaded(view);
@@ -386,83 +388,88 @@ impl Browser {
             .flex_col()
             .bg(p.panel)
             .border_r_1()
-            .border_color(p.line)
-            .child(
-                row()
-                    .h(rems(3.75))
-                    .flex_shrink_0()
-                    .px_4()
-                    .justify_between()
-                    .child(
-                        heading(format!("Sessions ({})", sessions.len()))
-                            .min_w_0()
-                            .truncate(),
-                    )
-                    .child(
-                        p.button("reload", "Actualiser", cx, |v, cx| {
-                            let harness = v.current_browser().harness;
-                            v.reload_library(harness, cx)
-                        })
-                        .tooltip("Actualiser la bibliothèque (Ctrl+R)")
-                        .loading(self.loading)
-                        .disabled(self.loading || view.cache_action.busy()),
-                    ),
-            )
-            .when(!sessions.is_empty(), |s| {
-                s.when_some(self.search.as_ref(), |s, input| {
-                    s.child(
-                        row()
-                            .px_2()
-                            .pb_2()
-                            .gap_1()
-                            .child(
-                                div().min_w_0().flex_1().child(
-                                    Input::new(input)
-                                        .small()
-                                        .id("session-search")
-                                        .aria_label("Rechercher un titre"),
-                                ),
-                            )
-                            .when(!self.query.is_empty(), |r| {
-                                let input = input.clone();
-                                r.child(
-                                    gpui_kit::component::button::Button::new("search-clear")
-                                        .small()
-                                        .label("Effacer")
-                                        .on_click(cx.listener(move |view, _, window, cx| {
-                                            input.update(cx, |state, cx| {
-                                                state.set_value("", window, cx)
-                                            });
-                                            let zone = view.time_zone.clone();
-                                            let b = view.current_browser();
-                                            b.query.clear();
-                                            b.filter(&zone);
-                                            window.focus(&input.focus_handle(cx), cx);
-                                            cx.notify();
-                                        })),
+            .border_color(p.line);
+        let sidebar = if let Some(projects) = view.projects.as_ref().filter(|_| view.in_project()) {
+            sidebar.child(projects.sidebar(view, cx))
+        } else {
+            sidebar
+                .child(
+                    row()
+                        .h(rems(3.75))
+                        .flex_shrink_0()
+                        .px_4()
+                        .justify_between()
+                        .child(
+                            heading(format!("Sessions ({})", sessions.len()))
+                                .min_w_0()
+                                .truncate(),
+                        )
+                        .child(
+                            p.button("reload", "Actualiser", cx, |v, cx| {
+                                let harness = v.current_browser().harness;
+                                v.reload_library(harness, cx)
+                            })
+                            .tooltip("Actualiser la bibliothèque (Ctrl+R)")
+                            .loading(self.loading)
+                            .disabled(self.loading || view.cache_action.busy()),
+                        ),
+                )
+                .when(!sessions.is_empty(), |s| {
+                    s.when_some(self.search.as_ref(), |s, input| {
+                        s.child(
+                            row()
+                                .px_2()
+                                .pb_2()
+                                .gap_1()
+                                .child(
+                                    div().min_w_0().flex_1().child(
+                                        Input::new(input)
+                                            .small()
+                                            .id("session-search")
+                                            .aria_label("Rechercher un titre"),
+                                    ),
                                 )
-                            }),
-                    )
+                                .when(!self.query.is_empty(), |r| {
+                                    let input = input.clone();
+                                    r.child(
+                                        gpui_kit::component::button::Button::new("search-clear")
+                                            .small()
+                                            .label("Effacer")
+                                            .on_click(cx.listener(move |view, _, window, cx| {
+                                                input.update(cx, |state, cx| {
+                                                    state.set_value("", window, cx)
+                                                });
+                                                let zone = view.time_zone.clone();
+                                                let b = view.current_browser();
+                                                b.query.clear();
+                                                b.filter(&zone);
+                                                window.focus(&input.focus_handle(cx), cx);
+                                                cx.notify();
+                                            })),
+                                    )
+                                }),
+                        )
+                    })
+                    .when(self.results.is_empty(), |s| {
+                        s.child(
+                            div()
+                                .px_3()
+                                .flex_1()
+                                .child(p.status("search-empty", "Aucune session trouvée.")),
+                        )
+                    })
+                    .when(!self.results.is_empty(), |s| {
+                        s.child(Threads::Sessions.render(view, self.results.len(), cx))
+                    })
                 })
-                .when(self.results.is_empty(), |s| {
-                    s.child(
-                        div()
-                            .px_3()
-                            .flex_1()
-                            .child(p.status("search-empty", "Aucune session trouvée.")),
-                    )
-                })
-                .when(!self.results.is_empty(), |s| {
-                    s.child(Threads::Sessions.render(view, self.results.len(), cx))
-                })
-            })
-            .child(
-                p.note(time::label(&view.time_zone).to_owned())
-                    .px_4()
-                    .py_2p5()
-                    .truncate()
-                    .flex_shrink_0(),
-            );
+                .child(
+                    p.note(time::label(&view.time_zone).to_owned())
+                        .px_4()
+                        .py_2p5()
+                        .truncate()
+                        .flex_shrink_0(),
+                )
+        };
         let mut detail = div().flex_1().min_w_0().min_h_0().flex().flex_col();
         if let Some(warning) = library.warnings.first() {
             let count = library.warnings.len();

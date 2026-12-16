@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**16 décembre 2026. Étape suivante après intégration · [27. Parcourir les projets et filtrer leurs sessions](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)).**
+**16 décembre 2026. Étape suivante après intégration · [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).**
 
-**Point de départ.** La [tâche 23](docs/specs/23-sources-wsl-windows.spec.md) ([#12](https://github.com/anthonyroll/agent-replay/issues/12)) distingue les installations, les journaux et la provenance de chaque fil. Le format 6 de l’index conserve les métadonnées des contributions avant fusion. Les diffs restent lus à la demande. Pour la tâche 27, rejouer le parcours GPUI de retrait d’une copie avec le filtre par projet et vérifier qu’une correction de rattachement conserve la provenance du fil.
+**Point de départ.** La [tâche 27](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)) réunit les quatre bibliothèques dans [Projets](docs/usage.md#projets). L’index local au format 7 conserve les racines déclarées avant fusion. Les corrections restent dans `projects.json`, hors index et hors export. Préserver les filtres et la position lors des retours de recherche. L’optimisation aura sa propre vue avec la tâche 30.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,25 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Tâche 27, projets et sessions (#21)
+
+**Objectif et plan.** Retrouver un fil sur plusieurs jours et harness sans confondre deux racines homonymes. Vérifier d’abord les métadonnées et le tri dans les parcours GPUI, puis les filtres et le retour depuis un agent, enfin la correction locale et l’actualisation après retrait d’une copie. Reprendre les mesures sur données fictives et vérifier Rust et WSLg sans capture.
+
+**Responsabilités.** Deux lectures séparées ont couvert les imports et la navigation. L’agent principal prend en charge les décisions, le code, les essais et l’intégration. La revue des conventions et celle de la fiche suivront le commit.
+
+**Décisions.** Comparer les racines complètes sans accéder au dépôt. Deux copies contradictoires laissent le fil dans **Sans projet**. Un rattachement manuel modifie uniquement l’état de travail local. Conserver la liste et ses positions pendant la lecture. Filtrer par journées civiles inclusives dans le fuseau affiché et signaler les fils sans date écartés. Le parcours des copies WSL et Windows vérifie le retrait puis le retour de la copie sous filtre après correction.
+
+**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification) sous Ubuntu 24.04 dans WSLg, en profil de développement sans symboles, hors compilation. Binaire de test isolé et cache neuf par paire. Chaque import à froid lit 8 831 octets, le démarrage à chaud et l’actualisation zéro. Le diff Codex lit 300 octets.
+
+| Démarrage en ms | 1 | 2 | 3 | 4 | 5 | Médiane |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| À froid | 952,7 | 438,5 | 416,1 | 411,5 | 412,2 | 416,1 |
+| À chaud | 420,9 | 417,7 | 430,9 | 417,8 | 401,4 | 417,8 |
+
+**Grande session.** Sur deux copies temporaires, même parcours GPUI à 820 × 480 avec 25 000 tours fictifs Copilot, chevauchements et pauses. Sur `41d00b5` puis avec Projets, l’ouverture de la synthèse depuis l’accueil a pris 1 490,8 puis 998,2 ms, le zoom 41,9 puis 40,3 ms et le déplacement 41,0 puis 36,8 ms. Pics mémoire du processus de test de 81 568 puis 84 032 Kio. Une mesure par version ne permet pas de conclure à un gain.
+
+**Repos.** Une copie instrumentée sous WSLg a ouvert Projets sur les quatre bibliothèques fictives. Après deux secondes de stabilisation, les compteurs ont relevé zéro rendu, import ou octet de journal lu pendant quatre secondes.
 
 ### 16 décembre 2026 — Tâche 23, profils Windows et WSL
 

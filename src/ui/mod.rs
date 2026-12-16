@@ -23,12 +23,13 @@ use gpui_kit::{
 
 use crate::imports::{Harness, Sources};
 use crate::model::{CheckStatus, Compliance, Replay, Review, Transmission};
-use sessions::Browser;
+use sessions::{Browser, projects::Projects};
 use theme::{Appearance, CODE, MODES, Palette, SCHEMES};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Home,
+    Projects,
     Harness(Harness),
     Demos,
 }
@@ -72,6 +73,7 @@ pub(super) struct AgentReplay {
     demo: usize,
     snapshot: usize,
     page: Page,
+    projects: Option<Projects>,
     sources: Sources,
     time_zone: jiff::tz::TimeZone,
     cache_action: CacheAction,
@@ -145,6 +147,7 @@ impl AgentReplay {
             demo: 0,
             snapshot: 0,
             page,
+            projects: None,
             sources,
             time_zone: jiff::tz::TimeZone::system(),
             cache_action: CacheAction::Idle,
@@ -167,7 +170,7 @@ impl AgentReplay {
             return;
         }
         match self.page {
-            Page::Home if !self.loading() => self.reload(cx),
+            Page::Home | Page::Projects if !self.loading() => self.reload(cx),
             Page::Harness(harness) if !self.browsers().0.loading => {
                 self.reload_library(harness, cx)
             }
@@ -179,7 +182,7 @@ impl AgentReplay {
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings {
             self.close_settings(window, cx);
-        } else if self.color_picker.take().is_some() {
+        } else if self.color_picker.take().is_some() || self.cancel_assignment(window, cx) {
             cx.notify();
         } else if matches!(self.page, Page::Harness(_)) && self.current_browser().dismiss_timeline()
         {
@@ -190,6 +193,8 @@ impl AgentReplay {
         {
             window.focus(&self.comparison_focus, cx);
             cx.notify();
+        } else if self.in_project() {
+            self.project_back(window, cx);
         } else {
             cx.propagate();
         }
@@ -311,6 +316,7 @@ impl AgentReplay {
                 Page::Harness(Harness::Antigravity),
                 Harness::Antigravity.label(),
             ),
+            ("projects", Page::Projects, "Projets"),
             ("demos", Page::Demos, "Démos"),
         ];
         let navigation = gpui_kit::base::Tabs::new("pages")
@@ -320,13 +326,18 @@ impl AgentReplay {
             .flex_1()
             .min_w_0()
             .children(pages.map(|(id, page, label)| {
-                let active = self.page == page;
+                let active = if self.in_project() {
+                    page == Page::Projects
+                } else {
+                    self.page == page
+                };
                 let fg = if active { p.text } else { p.tab_text };
                 let tab = gpui_kit::base::Tab::new(id)
                     .accessibility_label(label)
                     .selected(active)
                     .gap_1()
                     .px_2()
+                    .when(compact, |tab| tab.px_1())
                     .flex_shrink_0()
                     .h_8()
                     .rounded_md()
@@ -341,8 +352,14 @@ impl AgentReplay {
                     })
                     .active(|s| s.bg(p.selected))
                     .focus_visible(|s| s.border_color(p.focus))
-                    .on_click(cx.listener(move |view, _, _, cx| {
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if let Some(projects) = &mut view.projects {
+                            projects.leave_session();
+                        }
                         view.page = page;
+                        if page == Page::Projects {
+                            view.open_projects(window, cx);
+                        }
                         view.settings = false;
                         view.selection_changed(cx);
                     }));
@@ -631,6 +648,7 @@ impl Render for AgentReplay {
 
         root.child(match self.page {
             Page::Home => self.home(cx),
+            Page::Projects => self.projects.as_ref().unwrap().render(self, cx),
             Page::Demos => self.demos(cx, width, window.rem_size()),
             Page::Harness(_) => self.browsers().0.render(self, cx, window, width),
         })
