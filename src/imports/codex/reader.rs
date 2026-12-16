@@ -84,6 +84,11 @@ impl Reader {
                 .unwrap_or_default();
             let mut session = Session {
                 id: id.into(),
+                title: Session::explicit_title(if stream {
+                    &record["title"]
+                } else {
+                    data.get("thread_name").unwrap_or(&data["title"])
+                }),
                 started_at: started_at.into(),
                 origin: if stream { Origin::Cli } else { origin(data) },
                 native: true,
@@ -132,6 +137,11 @@ impl Reader {
             session.record_activity(timestamp);
         }
         match (kind, event) {
+            ("event_msg", "thread_name_updated")
+                if text(&data["thread_id"]) == Some(&session.id) =>
+            {
+                session.title = Session::explicit_title(&data["thread_name"]);
+            }
             ("response_item", "function_call" | "custom_tool_call") => {
                 if let Some(name) = text(&data["name"]) {
                     tool(session, name, text(&data["namespace"]));
@@ -195,6 +205,11 @@ impl Reader {
             }
             ("turn.completed", _) => {
                 let usage = record.get("usage").unwrap_or(&data["usage"]);
+                stats.cache_usage(
+                    usage["input_tokens"].as_u64(),
+                    usage["cached_input_tokens"].as_u64(),
+                    false,
+                );
                 stats.usage(
                     usage["input_tokens"].as_u64(),
                     usage["output_tokens"].as_u64(),
@@ -217,6 +232,11 @@ impl Reader {
                 }
                 let total = &data["info"]["total_token_usage"];
                 if total.is_object() {
+                    stats.cache_usage(
+                        total["input_tokens"].as_u64(),
+                        total["cached_input_tokens"].as_u64(),
+                        true,
+                    );
                     stats.timeline.cumulative(
                         total["input_tokens"].as_u64(),
                         total["output_tokens"].as_u64(),

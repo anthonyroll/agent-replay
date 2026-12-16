@@ -11,7 +11,8 @@ pub(crate) struct Fixtures(pub PathBuf);
 
 impl Fixtures {
     pub(crate) fn new() -> Self {
-        let name = std::thread::current().name().unwrap().to_owned();
+        // Le dossier peut aussi simuler une entrée de PATH sous Unix.
+        let name = std::thread::current().name().unwrap().replace(':', "-");
         let dir = env::temp_dir().join(format!("agent-replay-{}-{name}", std::process::id()));
         fs::create_dir(&dir).unwrap();
         Self(dir)
@@ -115,6 +116,62 @@ fn restart_restores_both_libraries_without_reading_journals() {
             .status()
             .unwrap();
         assert!(status.success(), "{phase}");
+    }
+}
+
+#[test]
+fn only_explicit_session_titles_survive_a_warm_index() {
+    for (flag, harness, data) in [
+        (
+            "--codex",
+            Harness::Codex,
+            r#"{"type":"session_meta","payload":{"id":"a","title":"Ancien titre"}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"a","thread_name":"Résumé"}}
+{"type":"event_msg","payload":{"type":"thread_name_updated","thread_id":"b","thread_name":"TITRE_PRIVE"}}
+{"type":"event_msg","payload":{"type":"user_message","title":"TITRE_PRIVE","message":"PROMPT_PRIVE"}}"#,
+        ),
+        (
+            "--copilot",
+            Harness::Copilot,
+            r#"{"type":"session.start","data":{"sessionId":"a","title":"Ancien titre"}}
+{"type":"session.title_changed","data":{"title":"Résumé"}}
+{"type":"session.title_changed","data":{"sessionId":"other","title":"TITRE_PRIVE"}}
+{"type":"user.message","data":{"content":"PROMPT_PRIVE","title":"TITRE_PRIVE"}}"#,
+        ),
+        (
+            "--claude",
+            Harness::Claude,
+            r#"{"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}
+{"type":"user","sessionId":"a","message":{"content":"PROMPT_PRIVE"}}
+{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
+{"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}"#,
+        ),
+        (
+            "--claude",
+            Harness::Claude,
+            r#"{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
+{"type":"user","sessionId":"a","message":{"content":"PROMPT_PRIVE"}}"#,
+        ),
+    ] {
+        let dir = Fixtures::new();
+        let journal = dir.0.join(format!("{flag}.jsonl"));
+        let cache = dir.0.join("cache");
+        fs::write(&journal, data).unwrap();
+        let sources =
+            Sources::parse([flag.to_owned(), journal.to_str().unwrap().into()].into_iter())
+                .unwrap();
+        for expected in [CacheStatus::Created, CacheStatus::Restored] {
+            let lib = sources.clone().open_in(harness, Some(&cache));
+            assert_eq!(lib.cache, expected);
+            assert_eq!(lib.sessions[0].title.as_deref(), Some("Résumé"));
+        }
+        for file in fs::read_dir(cache).unwrap() {
+            assert!(
+                !fs::read_to_string(file.unwrap().path())
+                    .unwrap()
+                    .contains("_PRIVE")
+            );
+        }
     }
 }
 
@@ -296,6 +353,9 @@ fn compare_threads(library: &Library, actual: &[Session], expected: &[Session]) 
             (&b.id, b.origin, &b.started_at)
         );
         assert_eq!(a.activity_at(), b.activity_at());
+        assert_eq!(a.title, b.title);
+        assert_eq!(a.stats.cache_ratio(), b.stats.cache_ratio());
+        assert_eq!(a.stats.failure_ratio(), b.stats.failure_ratio());
         assert_eq!(a.stats.measures(), b.stats.measures());
         assert_eq!(a.changes.len(), b.changes.len());
         for (change, reference) in a.changes.iter().zip(&b.changes) {

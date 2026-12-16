@@ -368,3 +368,54 @@ fn excludes_messages_arguments_and_tool_outputs() {
     assert!(!format!("{s:?}").contains("private"));
     assert!(s.changes.is_empty());
 }
+
+#[test]
+fn ratios_use_completed_calls_and_compatible_cache() {
+    let s = read(vec![
+        json!({"type":"thread.started","thread_id":"ratio"}),
+        json!({"type":"item.completed","item":{"type":"command_execution","id":"a","exit_code":1}}),
+        json!({"type":"item.completed","item":{"type":"command_execution","id":"a","exit_code":1}}),
+        json!({"type":"item.completed","item":{"type":"command_execution","id":"b","exit_code":0}}),
+        json!({"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100}}),
+    ]).unwrap();
+    assert_eq!(s.stats.failure_ratio(), Some((1, 2)));
+    assert_eq!(s.stats.cache_ratio(), Some((400, 1000)));
+}
+
+#[test]
+fn ratios_reject_unknown_zero_and_inconsistent_bases() {
+    let read_usage = |usage: Value| {
+        read(vec![
+            json!({"type":"thread.started","thread_id":"ratio"}),
+            json!({"type":"turn.completed","usage":usage}),
+        ])
+        .unwrap()
+    };
+    assert_eq!(
+        read_usage(json!({"input_tokens":0,"cached_input_tokens":0}))
+            .stats
+            .cache_ratio(),
+        None
+    );
+    assert_eq!(
+        read_usage(json!({"input_tokens":10})).stats.cache_ratio(),
+        None
+    );
+    assert_eq!(
+        read_usage(json!({"input_tokens":10,"cached_input_tokens":11}))
+            .stats
+            .cache_ratio(),
+        None
+    );
+    let s = read(vec![meta("unknown"), json!({"type":"response_item","payload":{"type":"function_call","call_id":"a","name":"tool"}})]).unwrap();
+    assert_eq!(s.stats.failure_ratio(), None);
+    let s = read(vec![meta("total"), json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100}}}}), json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100}}}})]).unwrap();
+    assert_eq!(s.stats.cache_ratio(), Some((400, 1000)));
+    let s = read(vec![
+        meta("incoherent"),
+        json!({"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":11}}),
+        json!({"type":"turn.completed","usage":{"input_tokens":900,"cached_input_tokens":0}}),
+    ])
+    .unwrap();
+    assert_eq!(s.stats.cache_ratio(), None);
+}

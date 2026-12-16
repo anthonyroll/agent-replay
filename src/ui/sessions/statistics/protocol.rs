@@ -1,5 +1,5 @@
 use gpui_kit::{
-    Context, Div, Entity,
+    Context, Div, Entity, TestSupportExt,
     component::{
         Disableable, Sizable,
         button::Button,
@@ -161,6 +161,24 @@ impl Panel {
                 .collect::<Vec<_>>()
                 .join("    ");
             let mut deltas = Vec::new();
+            let mut cells = div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    row()
+                        .gap_3()
+                        .children(labels.iter().enumerate().map(|(i, role)| {
+                            row().gap_1().child(p.note(*role)).child(
+                                super::super::measures::reading(
+                                    view,
+                                    format!("protocol-{label}-{role}"),
+                                    label,
+                                    measures[i][index],
+                                ),
+                            )
+                        })),
+                );
             for (i, base) in ["B − A", "C − B"].into_iter().enumerate() {
                 if issues.is_empty()
                     && comparable(runs[i].col, runs[i + 1].col, index)
@@ -168,6 +186,15 @@ impl Panel {
                         difference(measures[i][index], measures[i + 1][index], duration)
                 {
                     deltas.push(format!("{base}  {diff}"));
+                    cells =
+                        cells.child(row().gap_1().child(p.note(base)).child(super::delta_cell(
+                            view,
+                            format!("protocol-{label}-{base}"),
+                            label,
+                            measures[i][index],
+                            measures[i + 1][index],
+                            diff,
+                        )));
                 }
             }
             let text = if deltas.is_empty() {
@@ -181,7 +208,13 @@ impl Panel {
                     .border_b_1()
                     .border_color(p.line)
                     .child(heading(label))
-                    .child(p.status(label, text)),
+                    .child(
+                        cells
+                            .id(label)
+                            .test_support()
+                            .role(gpui_kit::Role::Status)
+                            .aria_label(text),
+                    ),
             );
         }
         content = content

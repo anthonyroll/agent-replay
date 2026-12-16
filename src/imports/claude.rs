@@ -57,7 +57,21 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
     let mut edits = BTreeMap::new();
     let mut messages = BTreeSet::new();
     let mut conflict = false;
+    let mut custom_title = None;
     import_while(path, 0, warnings, |event, at| {
+        // Le renommage peut précéder le premier événement du fil.
+        if event["type"] == "custom-title" && event["isSidechain"] != true {
+            if let Some(id) = event["sessionId"].as_str()
+                && !id.is_empty()
+                && (session.id == id
+                    || session.id.is_empty()
+                        && custom_title.as_ref().is_none_or(|(owner, _)| owner == id))
+                && let Some(title) = Session::explicit_title(&event["customTitle"])
+            {
+                custom_title = Some((id.to_owned(), title));
+            }
+            return true;
+        }
         let Some(kind @ ("user" | "assistant" | "system")) = event["type"].as_str() else {
             return true;
         };
@@ -172,6 +186,12 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
     if session.id.is_empty() || conflict {
         warnings.push("Journal Claude Code sans identifiant de fil unique.".into());
         return Ok(None);
+    }
+    if session.origin == Origin::Claude
+        && let Some((id, title)) = custom_title
+        && session.id == id
+    {
+        session.title = Some(title);
     }
     Ok(Some(session))
 }

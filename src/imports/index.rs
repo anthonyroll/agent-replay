@@ -11,7 +11,7 @@ use std::{
 
 // À changer dès que l’interprétation des journaux ou les calculs évoluent,
 // même si les anciennes données restent désérialisables.
-const FORMAT: u32 = 4;
+const FORMAT: u32 = 5;
 
 #[derive(Serialize, Deserialize)]
 struct Index<T> {

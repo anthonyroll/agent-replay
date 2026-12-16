@@ -12,11 +12,11 @@ pub(super) fn local(stamp: &str, zone: &TimeZone) -> Option<DateTime> {
     Some(zone.to_datetime(stamp.parse().ok()?))
 }
 
+const MONTHS: [&str; 12] = [
+    "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
+    "déc.",
+];
 pub(super) fn activity(stamp: &str, zone: &TimeZone) -> (String, String) {
-    const MONTHS: [&str; 12] = [
-        "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.",
-        "déc.",
-    ];
     let Some(at) = local(stamp, zone) else {
         return ("Date inconnue".into(), String::new());
     };
@@ -24,6 +24,19 @@ pub(super) fn activity(stamp: &str, zone: &TimeZone) -> (String, String) {
     (
         format!("{} {month} {:04}", at.day(), at.year()),
         at.strftime("%H:%M").to_string(),
+    )
+}
+
+pub(super) fn short_activity(stamp: &str, zone: &TimeZone) -> String {
+    let Some(at) = local(stamp, zone) else {
+        return "Session sans titre".into();
+    };
+    format!(
+        "Session du {} {} à {} h {:02}",
+        at.day(),
+        MONTHS[at.month() as usize - 1],
+        at.hour(),
+        at.minute()
     )
 }
 

@@ -81,13 +81,21 @@ pub(super) struct AgentReplay {
     antigravity: Browser,
     installed: Vec<Harness>,
     appearance: Appearance,
+    preferences: Option<std::path::PathBuf>,
+    indicators: theme::Indicators,
+    color_picker: Option<&'static str>,
+    rtk: bool,
     settings: bool,
     save_failed: bool,
 }
 
 impl AgentReplay {
     pub(super) fn new(sources: Sources, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut view = Self::workspace(sources, Appearance::load(), window, cx);
+        let path = theme::path();
+        let (appearance, indicators) = Appearance::load(path.as_deref());
+        let mut view = Self::workspace(sources, appearance, window, cx);
+        view.preferences = path;
+        view.indicators = indicators;
         #[cfg(test)]
         if measurement::active() {
             view.page = Page::Home;
@@ -153,12 +161,16 @@ impl AgentReplay {
             sources,
             time_zone: jiff::tz::TimeZone::system(),
             cache_action: CacheAction::Idle,
-            copilot: Browser::new(Harness::Copilot),
-            codex: Browser::new(Harness::Codex),
-            claude: Browser::new(Harness::Claude),
-            antigravity: Browser::new(Harness::Antigravity),
+            copilot: Browser::new(Harness::Copilot).with_search(window, cx),
+            codex: Browser::new(Harness::Codex).with_search(window, cx),
+            claude: Browser::new(Harness::Claude).with_search(window, cx),
+            antigravity: Browser::new(Harness::Antigravity).with_search(window, cx),
             installed: Vec::new(),
             appearance,
+            preferences: None,
+            indicators: Default::default(),
+            color_picker: None,
+            rtk: false,
             settings: false,
             save_failed: false,
         }
@@ -181,6 +193,8 @@ impl AgentReplay {
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings {
             self.close_settings(window, cx);
+        } else if self.color_picker.take().is_some() {
+            cx.notify();
         } else if matches!(self.page, Page::Harness(_)) && self.current_browser().dismiss_timeline()
         {
             window.focus(&self.detail_focus, cx);
@@ -458,14 +472,22 @@ impl AgentReplay {
         if self.saving {
             return;
         }
+        let Some(path) = self.preferences.clone() else {
+            self.save_failed = true;
+            return;
+        };
         self.saving = true;
         let appearance = self.appearance;
-        let save = cx.background_spawn(async move { appearance.save() });
+        let indicators = self.indicators.clone();
+        let save = cx.background_spawn({
+            let indicators = indicators.clone();
+            async move { appearance.save(&path, &indicators) }
+        });
         cx.spawn(async move |view, cx| {
             let failed = save.await.is_err();
             let _ = view.update(cx, |view, cx| {
                 view.saving = false;
-                if view.appearance != appearance {
+                if view.appearance != appearance || view.indicators != indicators {
                     view.save_appearance(cx);
                 } else if failed {
                     view.save_failed = true;

@@ -130,11 +130,7 @@ fn recent(
         );
     let mut line = row().gap_4().px_4().min_h(rems(4.)).child(brand);
     if let Some(session) = latest {
-        let summary = if let Some(change) = session.changes.last() {
-            change.label.clone()
-        } else {
-            format!("Session {}", short_id(session))
-        };
+        let summary = super::sessions::list::title(session, zone);
         let mut details = session
             .models
             .iter()
@@ -195,7 +191,17 @@ fn recent(
     .accessibility_label(format!(
         "Ouvrir {} · {}",
         harness.label(),
-        latest.map_or_else(|| "Sessions".into(), short_id)
+        latest.map_or_else(
+            || "Sessions".into(),
+            |s| {
+                let title = super::sessions::list::title(s, zone);
+                if s.changes.is_empty() {
+                    title
+                } else {
+                    format!("{title} · {}", short_id(s))
+                }
+            }
+        )
     ))
     .child(line.w_full().line_height(rems(1.375)))
     .border_1()
@@ -239,7 +245,6 @@ fn recent(
                     .tooltip(format!("Parcourir la dernière session {}", harness.label()))
                     .on_click(cx.listener(move |view, _, window, cx| {
                         if view.browser(harness).open_latest() {
-                            view.browser(harness).open_timeline();
                             view.page = Page::Harness(harness);
                             view.settings = false;
                             window.focus(&view.detail_focus, cx);

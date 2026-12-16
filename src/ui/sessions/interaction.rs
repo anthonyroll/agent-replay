@@ -30,7 +30,7 @@ fn activate(window: &mut Window, cx: &mut App, mouse: bool, id: &'static str) {
     if mouse {
         window.click(id, cx);
     } else {
-        for _ in 0..15 {
+        for _ in 0..32 {
             if window.find(id).focused() == Some(true) {
                 break;
             }
@@ -812,8 +812,9 @@ async fn agent_with_no_unique_parent_stays_independent(cx: &mut TestAppContext) 
             view.read(cx).codex.library.as_ref().unwrap().sessions.len(),
             6
         );
-        let label = rows[0].label().unwrap().to_string();
-        click_label(window, &label, cx);
+        let center = rows[0].bounds().center();
+        window.pointer_down(center, MouseButton::Left, cx);
+        window.pointer_up(center, MouseButton::Left, cx);
         window.press("end", cx);
         let orphan = window.find("orphan-scope").label().unwrap().to_string();
         assert!(
@@ -968,6 +969,16 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
                 summary.contains("10:03:00") && summary.contains("edit"),
                 "{summary}"
             );
+            window.click("detail-mode", cx);
+            assert_eq!(
+                window.find("summary-consumed").label(),
+                Some("Tokens consommés · 20 tokens")
+            );
+            window.click("detail-mode", cx);
+            assert_eq!(
+                window.find("timeline-summary").label(),
+                Some(summary.as_str())
+            );
             assert!(
                 window
                     .find("context-current")
@@ -993,7 +1004,7 @@ async fn parallel_track_opens_the_child_diff_and_restores_the_parent(cx: &mut Te
             if mouse {
                 window.click("timeline-next", cx);
             } else {
-                for _ in 0..15 {
+                for _ in 0..32 {
                     if window.find("timeline").focused() == Some(true) {
                         break;
                     }
@@ -1050,6 +1061,29 @@ async fn parallel_tracks_share_the_session_clock(cx: &mut TestAppContext) {
     let handle = open_context(cx, 0, "tests/fixtures/parallel/events.jsonl").await;
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
+        window.click("detail-mode", cx);
+        assert_eq!(
+            window.find("summary-consumed").label(),
+            Some("Tokens consommés · 100 tokens")
+        );
+        assert_eq!(
+            window.find("agent-consumed-calcul").label(),
+            Some("Tokens consommés · 20 tokens")
+        );
+        assert_eq!(
+            window.find("agent-active-calcul").label(),
+            Some("Durée active · 600000 ms")
+        );
+        assert_eq!(
+            window.find("agent-consumed-revue").label(),
+            Some("Tokens consommés · Indisponible")
+        );
+        assert_eq!(
+            window.find("all-threads-consumed").label(),
+            Some("Tokens consommés · 150 tokens (partiel)")
+        );
+        window.click("detail-mode", cx);
+        assert!(window.try_find("agent-consumed-calcul").is_none());
         click_label(window, "Sous-agents (3)", cx);
         let rows = window
             .within("agent-list")
@@ -1164,7 +1198,7 @@ async fn session_header_follows_the_selected_thread(cx: &mut TestAppContext) {
             .find_all_by_role(Role::ListBoxOption);
         let label = rows[1].label().unwrap().to_owned();
         click_label(window, &label, cx);
-        assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
+        assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
         let model = window.find("session-model");
         assert!(model.visible());
         assert_eq!(model.label(), Some("Modèles · autre-modèle, gpt-5.4-mini"));
@@ -1346,6 +1380,349 @@ async fn open_fixture(
 }
 
 #[gpui_kit::test]
+async fn search_keeps_the_open_session_and_separates_namesakes(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 2).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            for entry in &mut v.codex.library.as_mut().unwrap().sessions[2..] {
+                entry.title = Some("Résumé du paiement".into());
+            }
+        });
+        window.render_frame(cx);
+        window.click("session-search", cx);
+        window.input("resume", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window
+                .within("session-list")
+                .find_all_by_role(Role::ListBoxOption)
+                .len(),
+            2
+        );
+        assert_eq!(view.read(cx).codex.session, 0);
+        window.input("xyz", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("search-empty").visible());
+        window.click("search-clear", cx);
+        window.input("PAIEMENT", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).codex.session, 2);
+        window.press("down", cx);
+        assert_eq!(view.read(cx).codex.session, 3);
+        window.click("search-clear", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, _, cx| {
+        assert_eq!(view.read(cx).codex.results.len(), 4);
+        assert_eq!(view.read(cx).codex.session, 3);
+        assert!(view.read(cx).codex.displayed.is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn colors_are_opt_in_and_precision_follows_keyboard_focus(cx: &mut TestAppContext) {
+    for (interface, width, height) in [(0, 820., 480.), (1, 1080., 620.)] {
+        let dir = crate::imports::Fixtures::new();
+        let path = dir.0.join("appearance.json");
+        let (handle, view) =
+            open_fixture(cx, width, height, Appearance { interface, code: 0 }, 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, _| v.preferences = Some(path.clone()));
+            window.render_frame(cx);
+            assert!(view.read(cx).indicators.colors.is_empty());
+            for _ in 0..32 {
+                if window.find("summary-consumed").focused() == Some(true) {
+                    break;
+                }
+                window.press("tab", cx);
+            }
+            assert_eq!(window.find("summary-consumed").focused(), Some(true));
+            assert_eq!(
+                window.find("exact-summary-consumed").label(),
+                window.find("summary-consumed").label()
+            );
+            window.click("indicator-colors", cx);
+            window.click("indicator-next", cx);
+            assert_eq!(
+                window.find("indicator-name").label(),
+                Some("Tokens consommés")
+            );
+            assert!(view.read(cx).indicators.colors.is_empty());
+            window.click("Bleu", cx);
+            window.click("indicator-next", cx);
+            window.click("Violet", cx);
+            assert_eq!(view.read(cx).indicators.colors.len(), 2);
+            window.click("indicator-prev", cx);
+            activate(window, cx, false, "Neutre");
+            let colors = &view.read(cx).indicators.colors;
+            assert_eq!(colors.len(), 1);
+            assert_eq!(
+                colors.get("Pic de contexte"),
+                Some(&crate::ui::theme::Tint::Purple)
+            );
+            window.press("escape", cx);
+            click_label(window, "Statistiques", cx);
+            window.click("compare-open", cx);
+            window.press("space", cx);
+            window.press("escape", cx);
+            assert!(window.find("compare-clear").visible());
+            for _ in 0..8 {
+                if window.find("comparison-0-0").focused() == Some(true) {
+                    break;
+                }
+                window.press("tab", cx);
+            }
+            assert_eq!(
+                window.find("exact-comparison-0-0").label(),
+                window.find("comparison-0-0").label()
+            );
+            window.click("indicator-colors", cx);
+            for _ in 0..3 {
+                window.click("indicator-next", cx);
+            }
+            assert_eq!(
+                window.find("indicator-name").label(),
+                Some("Durée observée")
+            );
+            window.click("Vert", cx);
+            window.press("escape", cx);
+            window.click("appearance", cx);
+            window.click(
+                if interface == 0 {
+                    "interface-light"
+                } else {
+                    "interface-dark"
+                },
+                cx,
+            );
+            window.press("escape", cx);
+            assert_ne!(view.read(cx).appearance.interface, interface);
+            assert_eq!(view.read(cx).indicators.colors.len(), 2);
+            assert_eq!(
+                view.read(cx).indicators.colors.get("Durée observée"),
+                Some(&crate::ui::theme::Tint::Green)
+            );
+            window.hover("comparison-0-0", cx);
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("exact-comparison-0-0").label(),
+                window.find("comparison-0-0").label()
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert_eq!(Appearance::load(Some(&path)).1.colors.len(), 2);
+    }
+}
+
+#[gpui_kit::test]
+async fn rtk_presence_is_independent_of_the_warm_index(cx: &mut TestAppContext) {
+    use std::{fs, os::unix::fs::PermissionsExt};
+    let dir = crate::imports::Fixtures::new();
+    let tool = dir.0.join("rtk");
+    fs::write(&tool, "faux exécutable").unwrap();
+    let journal = dir.0.join("events.jsonl");
+    fs::write(&journal, r#"{"type":"session.start","data":{"sessionId":"a","title":"Démo"}}
+{"type":"tool.execution_complete","data":{"toolCallId":"a1","success":true,"rtk":{"saved_tokens":0}}}"#).unwrap();
+    let mut sources = Sources::parse(
+        ["--copilot", journal.to_str().unwrap()]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    for (i, mode) in [0o700, 0o600, 0o700].into_iter().enumerate() {
+        fs::set_permissions(&tool, fs::Permissions::from_mode(mode)).unwrap();
+        let (library, rtk) =
+            super::open_library(sources.clone(), Harness::Copilot, Some(dir.0.as_os_str()));
+        assert_eq!(rtk, mode == 0o700);
+        assert_eq!(library.sessions[0].stats.costs.rtk.value, Some(0));
+        if i > 0 {
+            assert_eq!(library.cache, crate::imports::CacheStatus::Restored);
+        }
+        let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, _| {
+                v.rtk = rtk;
+                v.copilot.replace_library(library);
+            });
+            window.render_frame(cx);
+            click_label(window, "Copilot CLI", cx);
+            click_label(window, "Statistiques", cx);
+            assert_eq!(window.find_by_label("Statistiques").selected(), Some(true));
+            if mode == 0o700 {
+                assert_eq!(
+                    window.find("rtk").label(),
+                    Some("Estimation RTK · 0 tokens")
+                );
+            } else {
+                assert!(window.try_find("rtk").is_none());
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn detailed_mode_shows_only_supported_rates_and_exact_values(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let file = dir.0.join("rollout-rates.jsonl");
+    let mut trace = String::from(
+        r#"{"type":"thread.started","thread_id":"a","title":"Paiement"}
+{"type":"turn.completed","usage":{"input_tokens":1000,"cached_input_tokens":400,"output_tokens":100}}
+"#,
+    );
+    for i in 0..10 {
+        trace.push_str(&format!(r#"{{"type":"item.completed","item":{{"type":"command_execution","id":"c{i}","exit_code":{}}}}}
+"#, u8::from(i < 2)));
+    }
+    std::fs::write(&file, trace).unwrap();
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    let path = dir.0.join("appearance.json");
+    let mut sources = Sources::parse(
+        ["--codex", file.to_str().unwrap()]
+            .map(str::to_owned)
+            .into_iter(),
+    )
+    .unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.preferences = Some(path.clone());
+            v.codex
+                .replace_library(sources.clone().open(Harness::Codex));
+            v.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        let tokens = window.find("summary-consumed");
+        assert_eq!(tokens.label(), Some("Tokens consommés · 1100 tokens"));
+        window.pointer_move(tokens.bounds().center(), None, cx);
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("exact-summary-consumed").label(),
+            Some("Tokens consommés · 1100 tokens")
+        );
+        window.click("detail-mode", cx);
+        assert_eq!(window.find("timeline-expand").label(), Some("Réduire"));
+        assert_eq!(
+            window.find("failure-rate").label(),
+            Some("Taux d’échec · 20 % · 2 / 10 appels terminés")
+        );
+        assert_eq!(
+            window.find("cache-rate").label(),
+            Some("Réutilisation du cache · 40 % · 400 / 1000 tokens entrants")
+        );
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let (appearance, saved) = Appearance::load(Some(&path));
+    let (handle, restarted) = open_fixture(cx, 820., 480., appearance, 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        let warm = sources.open(Harness::Codex);
+        assert_eq!(warm.cache, crate::imports::CacheStatus::Restored);
+        restarted.update(cx, |v, cx| {
+            v.preferences = Some(path.clone());
+            v.indicators = saved;
+            v.codex.replace_library(warm);
+            v.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        assert_eq!(window.find("detail-mode").label(), Some("Mode simple"));
+        assert_eq!(
+            window.find("failure-rate").label(),
+            Some("Taux d’échec · 20 % · 2 / 10 appels terminés")
+        );
+        window.click("detail-mode", cx);
+        assert!(window.try_find("failure-rate").is_none());
+        assert!(window.find("timeline").visible());
+        assert!(window.find("summary-consumed").visible());
+        assert!(restarted.read(cx).codex.displayed.is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!Appearance::load(Some(&path)).1.detailed);
+}
+
+#[gpui_kit::test]
+async fn recent_session_opens_five_measures_without_reading_a_diff(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        window.click("recent-codex", cx);
+        assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
+        assert!(view.read(cx).codex.displayed.is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        for id in [
+            "summary-active",
+            "summary-consumed",
+            "summary-peak",
+            "summary-compactions",
+            "summary-errors",
+            "timeline",
+        ] {
+            assert!(window.find(id).visible(), "{id}");
+        }
+        window.click("summary-compactions", cx);
+        assert_eq!(window.find_by_label("Statistiques").selected(), Some(true));
+        assert!(view.read(cx).codex.displayed.is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn untitled_sessions_never_substitute_an_identifier_for_a_title(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 820., 480., Appearance::default(), 1).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let rows = window
+            .within("session-list")
+            .find_all_by_role(Role::ListBoxOption);
+        let labels = rows
+            .iter()
+            .filter_map(|row| row.label())
+            .collect::<Vec<_>>();
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.contains("Session sans titre")),
+            "{labels:?}"
+        );
+        assert!(labels.iter().all(|label| !label.contains("fixture-0")));
+        assert!(
+            labels
+                .iter()
+                .any(|label| label.contains("Session du ") && label.contains("demo-panier"))
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn home_and_session_list_use_the_same_time_zone(cx: &mut TestAppContext) {
     let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
@@ -1393,18 +1770,15 @@ async fn keyboard_navigation_and_selection_survive_virtualization(cx: &mut TestA
         assert!(view.read(cx).page == Page::Home);
         window.click("recent-codex", cx);
         assert_eq!(window.find("session-list").focused(), Some(true));
-        assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
-        let current = view.read(cx).codex.change;
-        assert_eq!(window.find("next").disabled(), Some(true));
-        window.click("next", cx);
-        assert_eq!(view.read(cx).codex.change, current);
+        assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
+        assert!(window.try_find("next").is_none());
         window.press("end", cx);
         assert_eq!(view.read(cx).codex.session, 1001);
         let rows = window.find_all_by_role(Role::ListBoxOption);
         assert!(rows.len() < 12);
         assert!(rows.iter().any(|r| r.visible()
             && r.selected() == Some(true)
-            && r.label().unwrap().ends_with("fixture-999")));
+            && r.label().unwrap().starts_with("Session sans titre")));
         window.press("home", cx);
         assert_eq!(view.read(cx).codex.session, 0);
     })
@@ -1449,17 +1823,20 @@ fn open_recent(window: &mut Window, cx: &mut App, recent: &'static str, page: &s
     assert!(window.find(recent).visible());
     window.click(recent, cx);
     assert_eq!(window.find_by_label(page).selected(), Some(true));
-    assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
+    assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
     assert_eq!(window.find("session-list").focused(), Some(true));
+    click_label(window, "Modifications", cx);
     assert_eq!(window.find("next").disabled(), Some(true));
 }
 
 #[gpui_kit::test]
-async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut TestAppContext) {
+async fn recent_sessions_open_diffs_on_request_and_restore_the_selected_tab(
+    cx: &mut TestAppContext,
+) {
     let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
+        assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
         assert!(window.find_by_label("Contexte du fil").visible());
         open_recent(window, cx, "recent-codex", "Codex");
     })
@@ -1487,7 +1864,7 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
         assert!(window.find_by_label("Lignes du diff").visible());
         window.click("next", cx);
         assert!(window.try_find_by_label("Lignes du diff").is_none());
-        click_label(window, "Contexte", cx);
+        click_label(window, "Synthèse", cx);
         click_label(window, "Codex", cx);
         assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
         click_label(window, "Copilot CLI", cx);
@@ -1948,6 +2325,7 @@ fn select_triplet(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         click_label(window, "Statistiques", cx);
+        window.click("detail-mode", cx);
         window.click("compare-open", cx);
         for key in ["space", "down", "space", "escape"] {
             window.press(key, cx);
@@ -1986,7 +2364,7 @@ async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut Tes
             Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
         );
         assert!(window.find("Durée observée").visible());
-        click_label(window, "Contexte", cx);
+        click_label(window, "Synthèse", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2896,9 +3274,12 @@ async fn check_refresh(cx: &mut TestAppContext, original: &str) {
         window.render_frame(cx);
         assert!(window.try_find("compare-clear").is_none());
         click_label(window, "Accueil", cx);
-        assert_eq!(
-            window.find("recent-codex").label(),
-            Some("Ouvrir Codex · demo-terminal")
+        assert!(
+            window
+                .find("recent-codex")
+                .label()
+                .unwrap()
+                .ends_with(" · demo-terminal")
         );
         click_label(window, "Codex", cx);
         click_label(window, "Modifications", cx);
@@ -2911,7 +3292,7 @@ async fn check_refresh(cx: &mut TestAppContext, original: &str) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.try_find_by_label("Lignes du diff").is_none());
-        assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
+        assert_eq!(window.find_by_label("Synthèse").selected(), Some(true));
     })
     .unwrap();
 }
@@ -3040,6 +3421,10 @@ async fn keyboard_scroll_and_empty_library_recovery(cx: &mut TestAppContext) {
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         click_label(window, "Statistiques", cx);
+        window.press("tab", cx);
+        assert_eq!(window.find("detail-mode").focused(), Some(true));
+        window.press("tab", cx);
+        assert_eq!(window.find("indicator-colors").focused(), Some(true));
         window.press("tab", cx);
         assert_eq!(
             window.find_by_label("Statistiques du fil").focused(),

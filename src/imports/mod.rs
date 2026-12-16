@@ -103,6 +103,8 @@ pub struct Session {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     transcript_hash: Option<u64>,
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) title: Option<String>,
     pub origin: Origin,
     pub parent_id: Option<String>,
     pub agent_name: Option<String>,
@@ -135,6 +137,13 @@ impl Inventory {
 }
 
 impl Session {
+    // Uniquement depuis les champs de métadonnées reconnus par chaque lecteur.
+    fn explicit_title(value: &serde_json::Value) -> Option<String> {
+        let title = value.as_str()?.trim();
+        (!title.is_empty() && title.len() <= 1024 && !title.contains(char::is_control))
+            .then(|| title.to_owned())
+    }
+
     fn confirm_change(
         &mut self,
         mut change: Change,
@@ -184,6 +193,10 @@ impl Session {
     }
 
     fn merge(&mut self, mut other: Self) {
+        if self.title.is_none() || other.title.is_some() && other.last_event_at > self.last_event_at
+        {
+            self.title = other.title.take();
+        }
         // Le journal le plus fourni en événements n'est pas forcément celui
         // qui atteste le plus d'éditions. Garder les mesures avec ces dernières.
         let take_changes =

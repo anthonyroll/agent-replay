@@ -41,6 +41,7 @@ impl Reader {
                 .unwrap_or_default();
             let mut session = Session {
                 id: id.into(),
+                title: Session::explicit_title(&data["title"]),
                 started_at: started_at.into(),
                 native: true,
                 ..Default::default()
@@ -58,6 +59,11 @@ impl Reader {
         let Some(session) = self.session.as_mut() else {
             return;
         };
+        if event == "session.title_changed"
+            && data.get("sessionId").is_some_and(|id| id != &session.id)
+        {
+            return;
+        }
         if let Some(id) = text(&record["id"])
             && !self.event_ids.insert(id.into())
         {
@@ -105,6 +111,7 @@ impl Reader {
         }
         let stamp = text(&record["timestamp"]).or_else(|| text(&data["timestamp"]));
         match event {
+            "session.title_changed" => session.title = Session::explicit_title(&data["title"]),
             "assistant.turn_start" => session.stats.begin_turn(text(&data["turnId"]), stamp),
             "assistant.turn_end" => session.stats.end_turn(text(&data["turnId"]), stamp),
             "session.usage_info" => {

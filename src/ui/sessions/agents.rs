@@ -116,25 +116,11 @@ impl Tree {
     }
 
     fn tokens(&self, root: &Session, scope: &[Node]) -> String {
-        // Un total d’invocation exporté peut englober les agents appelés.
-        if scope.iter().any(|n| n.thread(root).stats.ambiguous_usage) {
-            return if self.cumulative {
-                "Cumul de tokens indéterminé"
-            } else {
-                "Tokens propres indéterminés"
-            }
-            .to_owned();
+        match tokens_for(scope.iter().map(|n| n.thread(root))) {
+            Some(total) => format_amount(total, "tokens"),
+            None if self.cumulative => "Cumul de tokens indéterminé".to_owned(),
+            None => "Tokens propres indéterminés".to_owned(),
         }
-        amount(
-            scope.iter().flat_map(|node| {
-                let stats = &node.thread(root).stats;
-                [stats.input, stats.output].map(|mut metric| {
-                    metric.partial |= stats.incomplete;
-                    metric
-                })
-            }),
-            "tokens",
-        )
     }
 
     fn toggle(&self, id: &'static str, cx: &Context<AgentReplay>, p: Palette) -> impl IntoElement {
@@ -193,26 +179,49 @@ impl Node {
     }
 }
 
-fn amount(metrics: impl Iterator<Item = Metric>, unit: &str) -> String {
-    let mut total = None;
-    let mut partial = false;
-    for metric in metrics {
-        partial |= metric.partial || metric.value.is_none();
-        if let Some(value) = metric.value {
-            let Some(sum) = value.checked_add(total.unwrap_or(0)) else {
-                return format!("{unit} indéterminés");
-            };
-            total = Some(sum);
+pub(super) fn tokens_for<'a>(threads: impl Iterator<Item = &'a Session>) -> Option<Metric> {
+    let mut total = Metric::default();
+    for thread in threads {
+        let stats = &thread.stats;
+        // Un total d’invocation exporté peut englober les agents appelés.
+        if stats.ambiguous_usage {
+            return None;
         }
+        total.partial |= stats.incomplete;
+        accumulate(&mut total, stats.input)?;
+        accumulate(&mut total, stats.output)?;
     }
-    match total {
+    Some(total)
+}
+
+fn accumulate(total: &mut Metric, metric: Metric) -> Option<()> {
+    total.partial |= metric.partial || metric.value.is_none();
+    if let Some(value) = metric.value {
+        total.value = Some(value.checked_add(total.value.unwrap_or(0))?);
+    }
+    Some(())
+}
+
+fn amount(mut metrics: impl Iterator<Item = Metric>, unit: &str) -> String {
+    let mut total = Metric::default();
+    if metrics
+        .try_for_each(|m| accumulate(&mut total, m))
+        .is_none()
+    {
+        return format!("{unit} indéterminés");
+    }
+    format_amount(total, unit)
+}
+
+fn format_amount(total: Metric, unit: &str) -> String {
+    match total.value {
         Some(n) => {
             let unit = if n == 1 {
                 unit.trim_end_matches('s')
             } else {
                 unit
             };
-            let suffix = if partial { " (partiel)" } else { "" };
+            let suffix = if total.partial { " (partiel)" } else { "" };
             format!("{n} {unit}{suffix}")
         }
         None => format!("— {unit}"),

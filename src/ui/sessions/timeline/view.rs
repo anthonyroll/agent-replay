@@ -96,6 +96,10 @@ impl Timeline {
             return self.inspector(panel, view, session, key, cx, p);
         }
         let period = self.period();
+        let expanded = self.expanded.unwrap_or(view.indicators.detailed);
+        if !(self.detail || expanded && self.reference.is_some()) {
+            body = body.child(super::super::measures::summary(view, session, cx, p));
+        }
         let zoom = 1u32 << self.zoom_level;
         let status = match trace {
             None if self.pending.is_some() => format!("Lecture de la timeline… · ×{zoom}"),
@@ -103,14 +107,18 @@ impl Timeline {
             None => "Source modifiée ou illisible. Actualisez la bibliothèque.".into(),
             Some(t) if t.events.is_empty() => "Aucun événement disponible dans le journal.".into(),
             Some(t) => format!(
-                "Actif {}{} · écoulé {} · ×{zoom}",
+                "Actif {}{}{} · ×{zoom}",
                 duration(t.active()),
                 if t.partial && t.active().is_some() {
                     " (partiel)"
                 } else {
                     ""
                 },
-                duration((t.dated > 1).then(|| t.elapsed()))
+                if view.indicators.detailed || self.elapsed {
+                    format!(" · écoulé {}", duration((t.dated > 1).then(|| t.elapsed())))
+                } else {
+                    String::new()
+                }
             ),
         };
         body = body
@@ -143,7 +151,7 @@ impl Timeline {
                     })
                     .child(button(
                         "timeline-inventory",
-                        "Inventaire",
+                        "Contexte",
                         "Modèles, outils, skills et MCP",
                         Inventory,
                     )),
@@ -154,7 +162,7 @@ impl Timeline {
                     .flex_shrink_0()
                     .child(button(
                         "timeline-expand",
-                        if self.expanded { "Réduire" } else { "Pistes" },
+                        if expanded { "Réduire" } else { "Pistes" },
                         "Afficher ou masquer les pistes détaillées (D)",
                         Expand,
                     ))
@@ -237,7 +245,7 @@ impl Timeline {
             );
         }
         region = region
-            .child(self.plot(tr, p, cx))
+            .child(self.plot(tr, expanded, p, cx))
             .child(
                 row()
                     .gap_1()

@@ -173,6 +173,7 @@ fn compaction(
     tr: &Trace,
     cursor: usize,
     session: &Session,
+    view: &AgentReplay,
     around: &Around,
     p: Palette,
     cx: &Context<AgentReplay>,
@@ -231,7 +232,7 @@ fn compaction(
                 .child(p.status("context-observations", format!("Erreurs · {a} → {b} · Relectures confirmées (view) · {left} → {right} · Consignes · {loss}")))
                 .child(p.note("Événements datés du fil entre compactages. Aucune causalité établie."));
     if let Some(marker) = marker {
-        content = content.child(super::super::statistics::impact(marker, true, p));
+        content = content.child(super::super::statistics::impact(marker, true, view, p));
     }
 
     content
@@ -312,7 +313,7 @@ impl Timeline {
             .map(|_| self.cursor)
             .or_else(|| around.as_ref().and_then(|a| a.edit));
         if let Some(around) = &around {
-            content = content.child(compaction(tr, self.cursor, session, around, p, cx));
+            content = content.child(compaction(tr, self.cursor, session, view, around, p, cx));
         }
         content = content.child(panel.categories(tr, cx, p));
         let next = history.and_then(|h| h.next_compaction(self.cursor));
