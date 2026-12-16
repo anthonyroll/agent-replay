@@ -850,8 +850,13 @@ fn context(session: &Session, p: Palette) -> Div {
     div()
         .px_6()
         .child(
-            p.note(format!("{}  ·  {}", session.source(), session.id))
-                .mb_3(),
+            p.note(format!(
+                "{}  ·  {}  ·  {}",
+                session.source(),
+                session.systems.label(),
+                session.id
+            ))
+            .mb_3(),
         )
         .child(entry(p, "Modèles", &session.models))
         .child(inventory(

@@ -3,16 +3,23 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde_json::Value;
 
 use super::time;
-use super::{Origin, Session};
+use super::{Origin, Session, Systems};
 
 #[derive(Default)]
 pub(super) struct Reader {
     // Horaires exacts seulement pour la relecture détaillée, hors index.
     times: Option<Vec<(Option<String>, Option<String>)>>,
     trace_sessions: BTreeMap<String, BTreeSet<String>>,
-    links: BTreeMap<(String, String), (Option<String>, bool)>,
+    links: BTreeMap<(String, String), Link>,
     pending: Vec<Span>,
     missing_trace: bool,
+    pub(super) system: Systems,
+}
+
+struct Link {
+    parent: Option<String>,
+    agent: bool,
+    index: usize,
 }
 
 // Conserver uniquement les métadonnées utiles jusqu’au rattachement des spans.
@@ -108,7 +115,9 @@ impl Reader {
         let trace = trace.or(session).unwrap();
         if let Some(id) = id {
             let key = (trace.to_owned(), id.to_owned());
-            if self.links.contains_key(&key) {
+            if let Some(link) = self.links.get(&key) {
+                let facts = &mut self.pending[link.index].facts;
+                facts.systems = facts.systems.union(self.system);
                 return;
             }
             let parent = span["parentSpanId"]
@@ -117,7 +126,11 @@ impl Reader {
                 .filter(|s| !s.is_empty() && *s != "0000000000000000");
             self.links.insert(
                 key,
-                (parent.map(str::to_owned), operation == Some("invoke_agent")),
+                Link {
+                    parent: parent.map(str::to_owned),
+                    agent: operation == Some("invoke_agent"),
+                    index: self.pending.len(),
+                },
             );
         }
         let number = |key| {
@@ -131,7 +144,10 @@ impl Reader {
             _ if field(attrs, "error.type").is_some() => Some(true),
             _ => None,
         };
-        let mut facts = Session::default();
+        let mut facts = Session {
+            systems: self.system,
+            ..Session::default()
+        };
         let target = &mut facts;
 
         if let Some(start) = field(attrs, "session.start_time")
@@ -274,13 +290,13 @@ impl Reader {
                 highest = owner.child.clone();
                 break;
             }
-            let Some((parent, agent)) = self.links.get(&(span.trace.clone(), id.clone())) else {
+            let Some(link) = self.links.get(&(span.trace.clone(), id.clone())) else {
                 break;
             };
-            let Some(parent) = parent else {
+            let Some(parent) = &link.parent else {
                 return Some(owner);
             };
-            if *agent {
+            if link.agent {
                 let name = format!("{}-{id}", span.trace);
                 if owner.child.is_none() {
                     owner.child = Some(name.clone());

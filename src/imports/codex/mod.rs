@@ -5,34 +5,13 @@ mod tests;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env, fs, io,
+    fs, io,
     path::{Path, PathBuf},
 };
 
-use super::{
-    Library, Origin, Session,
-    sources::{import_while, local_path, windows_profile},
-};
+use super::{Library, Origin, Session, sources::import_while};
 use reader::Reader;
 pub(super) use reader::status_failed;
-
-pub(super) fn profiles() -> impl Iterator<Item = PathBuf> {
-    let home = env::var_os("CODEX_HOME")
-        .filter(|s| !s.is_empty())
-        .map(|s| local_path(&s.to_string_lossy()))
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".codex")));
-    let windows = env::current_dir()
-        .ok()
-        .and_then(|cwd| windows_profile(&cwd).map(|p| p.join(".codex")));
-    [home, windows].into_iter().flatten()
-}
-
-pub(super) fn discover() -> Vec<PathBuf> {
-    profiles()
-        .flat_map(|home| [home.join("sessions"), home.join("archived_sessions")])
-        .filter(|p| p.is_dir())
-        .collect()
-}
 
 // Limiter la découverte aux dossiers de session et aux niveaux année/mois/jour.
 fn list(dir: &Path, depth: u8, files: &mut BTreeSet<PathBuf>) -> io::Result<()> {

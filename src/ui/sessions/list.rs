@@ -236,9 +236,10 @@ impl Threads {
                                     format!(", {}", s.id)
                                 };
                                 let name = format!(
-                                    "{title}, {date} {time} {}, {}, {}{id}",
+                                    "{title}, {date} {time} {}, {} · {}, {}{id}",
                                     time::label(&view.time_zone),
                                     source(s),
+                                    s.systems.label(),
                                     edits(s.changes.len())
                                 );
                                 (
@@ -318,7 +319,7 @@ impl Threads {
 
 fn session_row(session: &Session, date: String, time: String, title: String, p: Palette) -> Div {
     div()
-        .h_20()
+        .h(rems(5.5))
         .px_3()
         .flex()
         .flex_col()
@@ -334,6 +335,16 @@ fn session_row(session: &Session, date: String, time: String, title: String, p: 
         })
         .child(
             row()
+                .gap_1()
+                .child(p.note(source(session)).text_xs().min_w_0().truncate())
+                .child(
+                    p.note(format!("· {}", session.systems.label()))
+                        .text_xs()
+                        .flex_shrink_0(),
+                ),
+        )
+        .child(
+            row()
                 .gap_2()
                 .child(
                     p.note(format!("{date} {time}"))
@@ -343,9 +354,6 @@ fn session_row(session: &Session, date: String, time: String, title: String, p: 
                 )
                 .when(!session.changes.is_empty(), |r| {
                     r.child(p.note(edits(session.changes.len())).flex_shrink_0())
-                })
-                .when(session.changes.is_empty(), |r| {
-                    r.child(p.note(source(session)).truncate())
                 }),
         )
 }

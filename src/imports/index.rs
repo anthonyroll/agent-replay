@@ -1,8 +1,10 @@
 //! Indexer avant la fusion pour pouvoir retirer chaque ancienne contribution.
-use super::{CacheStatus, Harness, Library, codex, sources::Contribution};
+use super::{
+    CacheStatus, Harness, Library, Systems, codex, profiles::Profiles, sources::Contribution,
+};
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     env, fs,
     io::{self, Write},
     os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt},
@@ -11,7 +13,7 @@ use std::{
 
 // À changer dès que l’interprétation des journaux ou les calculs évoluent,
 // même si les anciennes données restent désérialisables.
-const FORMAT: u32 = 5;
+const FORMAT: u32 = 6;
 
 #[derive(Serialize, Deserialize)]
 struct Index<T> {
@@ -43,6 +45,7 @@ pub(super) enum Kind {
 pub(super) struct Source {
     pub path: PathBuf,
     pub kind: Kind,
+    pub system: Systems,
     stamp: Option<Stamp>,
 }
 
@@ -79,10 +82,16 @@ impl Stamp {
 }
 
 impl Source {
-    pub(super) fn new(path: PathBuf, kind: Kind) -> Self {
+    pub(super) fn new(path: PathBuf, kind: Kind, profiles: &Profiles) -> Self {
         let path = std::path::absolute(&path).unwrap_or(path);
+        let system = profiles.system(&path);
         let stamp = Stamp::read(&path);
-        Self { path, kind, stamp }
+        Self {
+            path,
+            kind,
+            system,
+            stamp,
+        }
     }
 
     pub(super) fn unchanged(&self) -> bool {
@@ -238,9 +247,15 @@ pub(super) fn clear<'a>(
 pub(super) fn open(
     entry: Option<Entry>,
     harness: Harness,
-    files: Vec<Source>,
+    mut files: Vec<Source>,
     mut warnings: Vec<String>,
 ) -> Library {
+    // Deux chemins vers le même fichier ne prouvent pas l'existence de deux copies.
+    let mut seen = HashSet::new();
+    files.retain(|file| match file.stamp {
+        Some(Stamp::File { device, inode, .. }) => seen.insert((file.kind, device, inode)),
+        _ => true,
+    });
     let (mut status, previous) = match &entry {
         Some(entry) if !files.is_empty() => match restore(&entry.path) {
             Ok(parts) if parts.iter().flat_map(|p| &p.files).eq(&files) => {
@@ -281,7 +296,15 @@ pub(super) fn open(
     }
 
     let mut sessions = Vec::new();
+    let mut journals = None;
     for (index, mut part) in parts.into_iter().enumerate() {
+        if !part.failed {
+            for file in &part.files {
+                if matches!(file.stamp, Some(Stamp::File { .. })) {
+                    journals = Some(file.system.union(journals.unwrap_or_default()));
+                }
+            }
+        }
         for session in &mut part.sessions {
             session.locate_in(index);
         }
@@ -296,6 +319,7 @@ pub(super) fn open(
         codex::group_agents(&mut library);
     }
     library.files = files;
+    library.journals = journals;
     library.cache = status;
     library
 }

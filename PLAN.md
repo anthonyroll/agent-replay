@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**16 décembre 2026. Étape suivante après intégration · [23. Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](docs/specs/23-sources-wsl-windows.spec.md) ([#12](https://github.com/anthonyroll/agent-replay/issues/12)).**
+**16 décembre 2026. Étape suivante après intégration · [27. Parcourir les projets et filtrer leurs sessions](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)).**
 
-**Point de départ.** La [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md) ([#20](https://github.com/anthonyroll/agent-replay/issues/20)) ouvre les sessions sur **Synthèse**. L’index local passe au format 5 pour les titres explicites et les compteurs. Les intervalles et les historiques restent hors index. Le mode détaillé et les couleurs sont communs aux bibliothèques. La recherche par titre reste propre à chacune.
+**Point de départ.** La [tâche 23](docs/specs/23-sources-wsl-windows.spec.md) ([#12](https://github.com/anthonyroll/agent-replay/issues/12)) distingue les installations, les journaux et la provenance de chaque fil. Le format 6 de l’index conserve les métadonnées des contributions avant fusion. Les diffs restent lus à la demande. Pour la tâche 27, rejouer le parcours GPUI de retrait d’une copie avec le filtre par projet et vérifier qu’une correction de rattachement conserve la provenance du fil.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,23 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Tâche 23, profils Windows et WSL
+
+L’accueil distingue les installations des journaux et donne la provenance de la dernière session. Chaque bibliothèque réévalue ses sources à l’actualisation. Les [essais en processus isolé](src/imports/restart.rs) utilisent des comptes fictifs différents et un cache temporaire. Ils couvrent les profils ambigus, les chemins passant par un autre compte, les copies, les exports répartis et la restriction à une source explicite. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la sélection et le diff à 820 × 480 dans les deux thèmes.
+
+**Vérification.** Les 191 tests réussis incluent 54 parcours GPUI. Les deux essais WSLg passent séparément malgré les avertissements Mesa/EGL. Le formatage, la compilation, Clippy et les 239 liens et ancres ont été vérifiés.
+
+**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, en profil de développement sans symboles, hors compilation. Le binaire de test a été isolé et chaque paire a utilisé un cache neuf.
+
+| Démarrage en ms | 1 | 2 | 3 | 4 | 5 | Médiane |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| À froid | 973,5 | 435,3 | 433,6 | 427,6 | 432,4 | 433,6 |
+| À chaud | 430,9 | 434,5 | 419,5 | 421,0 | 423,5 | 423,5 |
+
+Chaque import à froid lit 8 831 octets. Les cinq démarrages à chaud et les dix actualisations ne relisent aucun octet de journal. Le diff Codex demande 300 octets. Sur une copie de test instrumentée, après deux secondes de stabilisation sur la synthèse Codex, cinq secondes au repos donnent zéro rendu, zéro import et zéro octet relu.
+
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, entre `8845c6f` et la tâche 23, la première trame après import passe de 63,3 à 35,1 ms, le chargement de 1 006,4 à 908,8 ms, le zoom de 34,6 à 32,2 ms, le déplacement de 34,6 à 35,8 ms et le pic mémoire de 100 104 à 100 592 Kio. Un essai par version ne suffit pas à établir une tendance.
 
 ### 16 décembre 2026 — Tâche 19, synthèse et recherche par titre
 

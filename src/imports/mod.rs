@@ -11,6 +11,7 @@ mod index;
 mod installations;
 mod instructions;
 mod otel;
+mod profiles;
 #[cfg(test)]
 mod restart;
 #[cfg(test)]
@@ -25,6 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use edition::DiffRequest;
 pub(crate) use instructions::{InstructionFile, InstructionRequest};
+pub(crate) use profiles::Systems;
 pub(crate) use sources::local_path;
 pub use sources::{Sources, USAGE};
 
@@ -97,6 +99,8 @@ pub struct Change {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
+    #[serde(default)]
+    pub(crate) systems: Systems,
     #[serde(skip)]
     journal: Option<usize>,
     pub(crate) stats: stats::Statistics,
@@ -193,6 +197,7 @@ impl Session {
     }
 
     fn merge(&mut self, mut other: Self) {
+        self.systems = self.systems.union(other.systems);
         if self.title.is_none() || other.title.is_some() && other.last_event_at > self.last_event_at
         {
             self.title = other.title.take();
@@ -258,6 +263,13 @@ impl Session {
         }
     }
 
+    fn set_system(&mut self, system: Systems) {
+        self.systems = system;
+        for agent in &mut self.agents {
+            agent.set_system(system);
+        }
+    }
+
     fn finish_statistics(&mut self) {
         if !self.agents.is_empty() {
             self.stats.restore_own_usage();
@@ -295,6 +307,12 @@ pub(crate) enum CacheStatus {
 pub struct Library {
     #[serde(skip)]
     pub(crate) cache: CacheStatus,
+    #[serde(skip)]
+    pub(crate) installed: Option<Systems>,
+    #[serde(skip)]
+    pub(crate) journals: Option<Systems>,
+    #[serde(skip)]
+    pub(crate) windows_unavailable: bool,
     files: Vec<index::Source>,
     pub sessions: Vec<Session>,
     pub warnings: Vec<String>,

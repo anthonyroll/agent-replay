@@ -425,7 +425,8 @@ impl Browser {
         let files = changed_files(thread);
         let edits = edits(thread.changes.len());
         let tokens = statistics::format_metric(thread.stats.consumed_tokens(), false);
-        let action = format!("{action} · {model} · {files} · {tokens} tokens · {edits}");
+        let system = thread.systems.label();
+        let action = format!("{action} · {model} · {files} · {tokens} tokens · {edits} · {system}");
         let lane = self
             .timeline
             .trace()
@@ -538,7 +539,12 @@ impl Browser {
                             .truncate(),
                         ),
                     )
-                    .child(p.note(files).truncate())
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(p.note(files).min_w_0().flex_1().truncate())
+                            .child(p.note(system).flex_shrink_0()),
+                    )
                     .child(
                         row()
                             .gap_2()
