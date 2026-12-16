@@ -80,7 +80,11 @@ Les essais sur données fictives couvrent la navigation au clavier et à la sour
 
 **Revue.** Le test de reprise vérifie qu’un renommage Copilot ou Claude Code étranger au fil ne change pas son titre. Les taux et les écarts partagent leur formatage. Les cumuls de l’arbre et de la synthèse utilisent le même calcul. Le parcours des trois sous-agents contrôle leurs mesures distinctes et le cumul partiel de 150 tokens. Le changement de mode modifie la densité des pistes en conservant la période et le curseur.
 
-**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, avec deux binaires de test isolés en profil de développement sans symboles, hors compilation.
+**Vérification.** Les 53 parcours GPUI font partie des 186 tests réussis. Les deux essais WSLg passent séparément. La vérification inclut le formatage, Clippy et 236 liens et ancres.
+
+**Repos.** Une copie de test instrumentée de `2f923cc` a compté les octets lus, les imports et les rendus de la fenêtre WSLg deux secondes après l’ouverture de la synthèse Codex fictive. Aucun nouvel import ni octet lu. En mode détaillé, un premier essai a compté 42 rendus en quatre secondes. Les répétitions sur dix secondes puis quatre secondes en ont compté zéro, comme le mode simple et la référence sur quatre secondes. L’origine du premier écart reste inconnue.
+
+**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, avec des binaires de test isolés en profil de développement sans symboles, hors compilation.
 
 | Version | Cinq démarrages à froid (ms) | Médiane | Cinq démarrages à chaud (ms) | Médiane |
 | --- | --- | ---: | --- | ---: |
