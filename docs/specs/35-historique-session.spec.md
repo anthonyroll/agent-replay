@@ -67,7 +67,7 @@ Prévoir des commandes visibles et utilisables au clavier. Animer brièvement le
 
 ## Stratégie de test
 
-Utiliser des traces fictives des quatre harness. Couvrir les cas de regroupement et de rattachement par des tests unitaires. Dans les [E2E GPUI](../../src/ui/sessions/interaction.rs), rejouer le parcours au clavier et à la souris en clair et sombre, notamment à 820 × 480. Vérifier les états accessibles et le contraste effectif sans capture. Exécuter `.\scripts\check.ps1 -E2e` puis `.\scripts\check.ps1 -Ui` lors de l’implémentation.
+Utiliser des traces fictives des quatre harness. Couvrir les cas de regroupement et de rattachement par des tests unitaires. Dans les [E2E GPUI](../../src/ui/sessions/interaction.rs), rejouer le parcours au clavier et à la souris en clair et sombre, notamment à 820 × 480. Vérifier les états accessibles et le contraste effectif sans capture. Contrôler le résultat des [tests sur la PR](../usage.md#vérification).
 
 Sur une session fictive longue déjà chargée, mesurer séparément le temps pour retrouver un compactage et identifier l’action qui le précède, ou constater que la preuve manque. Viser moins de 30 secondes et appliquer les [critères de performance](../../PRODUCT.md#performance-et-vérification).
 
