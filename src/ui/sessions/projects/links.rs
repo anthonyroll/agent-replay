@@ -1,5 +1,5 @@
 //! Les corrections appartiennent à l'état de travail. Ne jamais les appliquer aux imports.
-use super::{AgentReplay, Harness, Project, Session, list};
+use super::{AgentReplay, Harness, Project, Session, Worktrees, list, worktrees};
 use gpui_kit::{AppContext, Context};
 use std::{
     collections::BTreeMap,
@@ -29,24 +29,30 @@ impl Links {
     }
 
     pub(super) fn label(&self, harness: Harness, s: &Session) -> String {
-        if let Some(value) = self.overrides.get(&list::identity(harness, s)) {
-            return format!(
+        let origin = super::root(s);
+        let label = if let Some(value) = self.overrides.get(&list::identity(harness, s)) {
+            format!(
                 "Rattachement manuel · {}",
                 value.as_deref().unwrap_or("Sans projet")
-            );
-        }
-        match super::root(s) {
-            Some(path) => format!("{} · {path}", s.roots[path].field()),
-            None if s.roots.is_empty() => "Sans projet · racine inconnue".into(),
-            None => "Sans projet · rattachement ambigu".into(),
+            )
+        } else {
+            match origin {
+                Some(path) => format!("{} · {path}", s.roots[path].field()),
+                None if s.roots.is_empty() => "Sans projet · racine inconnue".into(),
+                None => "Sans projet · rattachement ambigu".into(),
+            }
+        };
+        match origin.and_then(worktrees::id) {
+            Some(id) => format!("Worktree {id} · {label}"),
+            None => label,
         }
     }
 
-    pub(super) fn choice(&self, id: &str) -> Project {
+    pub(super) fn choice(&self, id: &str, trees: &Worktrees) -> Project {
         match self.overrides.get(id) {
             None => Project::All,
             Some(None) => Project::Unassigned,
-            Some(Some(path)) => Project::Root(path.clone()),
+            Some(Some(path)) => Project::Root(trees.project(path).to_owned()),
         }
     }
 
