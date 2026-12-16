@@ -59,8 +59,12 @@ fn transcript(dir: &Path, suffix: &str) -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+pub(super) fn conversation_dir(path: &Path) -> Option<&Path> {
+    path.ancestors().nth(3).filter(|_| path.ends_with(LOG))
+}
+
 fn location(path: &Path) -> (Origin, Option<&str>) {
-    let Some(conversation) = path.ancestors().nth(3).filter(|_| path.ends_with(LOG)) else {
+    let Some(conversation) = conversation_dir(path) else {
         return (Origin::Antigravity, None);
     };
     let brain = conversation.parent().filter(|p| p.ends_with("brain"));

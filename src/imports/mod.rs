@@ -20,6 +20,7 @@ mod sources;
 pub(crate) mod stats;
 mod time;
 mod timeline;
+mod titles;
 mod windows;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -184,7 +185,11 @@ impl Session {
 
     // Uniquement depuis les champs de métadonnées reconnus par chaque lecteur.
     fn explicit_title(value: &serde_json::Value) -> Option<String> {
-        let title = value.as_str()?.trim();
+        Self::valid_title(value.as_str()?)
+    }
+
+    fn valid_title(title: &str) -> Option<String> {
+        let title = title.trim();
         (!title.is_empty() && title.len() <= 1024 && !title.contains(char::is_control))
             .then(|| title.to_owned())
     }

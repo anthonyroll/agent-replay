@@ -12,6 +12,7 @@ pub(super) struct Reader {
     session: Option<Session>,
     event_ids: HashSet<String>,
     editing: HashMap<(String, String), String>,
+    renames: HashMap<(String, String), String>,
     completed: HashSet<(String, String)>,
     conflicting_ids: bool,
 }
@@ -228,6 +229,12 @@ impl Reader {
                 {
                     let name = text(&data["mcpToolName"]).unwrap_or(tool);
                     session.mcp.invoked.insert(format!("{server}/{name}"));
+                } else if tool == "rename_session"
+                    && data.get("sessionId").is_none_or(|id| id == &session.id)
+                    && let Some(id) = text(&data["toolCallId"])
+                    && let Some(title) = Session::explicit_title(&data["arguments"]["title"])
+                {
+                    self.renames.insert((session.id.clone(), id.into()), title);
                 } else if matches!(
                     tool,
                     "apply_patch" | "edit" | "create" | "write_file" | "edit_file" | "multi_edit"
@@ -244,6 +251,12 @@ impl Reader {
                     let key = (session.id.clone(), id.into());
                     if !self.completed.insert(key.clone()) {
                         return;
+                    }
+                    if let Some(title) = self.renames.remove(&key)
+                        && failed == Some(false)
+                        && data.get("sessionId").is_none_or(|id| id == &session.id)
+                    {
+                        session.title = Some(title);
                     }
                     session.stats.tool(
                         Some(id),

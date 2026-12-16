@@ -8,6 +8,12 @@ L’accueil, la liste, la recherche et la fiche utilisent le même titre. Pour C
 
 Au démarrage et à l’actualisation, prendre en compte un renommage ou le retrait de l’index même si le journal n’a pas changé. Ne pas importer de session depuis cet index seul. Garder les profils Windows et WSL séparés et respecter les chemins fournis explicitement.
 
+- Copilot CLI conserve le titre explicite du journal, y compris les renommages `rename_session` confirmés. À défaut, utiliser le champ `summary` de `workspace.yaml` si son `id` correspond au fil.
+- Claude Code privilégie le renommage dans `custom-title.json`, puis le dernier `custom-title` du journal, puis le dernier `ai-title`. Ne pas transmettre le titre aux sous-agents.
+- Antigravity ne recherche des titres que sur les systèmes où l’exécutable a été détecté. Sans détection, ne préparer aucun identifiant et ne consulter aucune base ou annotation. Regrouper les conversations importées par profil et interroger sa base en lecture seule, sans charger les aperçus. Réserver les annotations aux titres manquants.
+
+Les fichiers de titres restent facultatifs. Les relire après restauration du cache et limiter leur consultation aux dossiers autorisés. Un fichier journal fourni seul reste autonome.
+
 ## Synthèse
 
 En mode simple, afficher dans la session uniquement ces cinq indicateurs de tête. Garder les détails consultables à la demande. L’accueil reste [minimal](34-navigation.spec.md).

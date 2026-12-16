@@ -13,7 +13,7 @@ use std::{
 
 // À changer dès que l’interprétation des journaux ou les calculs évoluent,
 // même si les anciennes données restent désérialisables.
-const FORMAT: u32 = 8;
+const FORMAT: u32 = 9;
 
 #[derive(Serialize, Deserialize)]
 struct Index<T> {
@@ -249,7 +249,7 @@ pub(super) fn open(
     harness: Harness,
     mut files: Vec<Source>,
     mut warnings: Vec<String>,
-    codex_profiles: &[PathBuf],
+    title_roots: &[PathBuf],
 ) -> Library {
     // Deux chemins vers le même fichier ne prouvent pas l'existence de deux copies.
     let mut seen = HashSet::new();
@@ -296,9 +296,11 @@ pub(super) fn open(
         }
     }
 
-    // Un renommage Codex ne modifie pas le journal. Appliquer les noms après
+    // Un renommage peut laisser le journal intact. Appliquer les noms après
     // le cache des journaux, avant de réunir les copies Windows et WSL.
-    codex::apply_titles(codex_profiles, &mut parts);
+    if !title_roots.is_empty() && !parts.is_empty() {
+        super::titles::apply(harness, title_roots, &mut parts);
+    }
     let mut sessions = Vec::new();
     let journals = parts
         .iter()

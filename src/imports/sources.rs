@@ -150,7 +150,8 @@ impl Sources {
         let mut warnings = Vec::new();
         let discover = self.initial().is_none();
         let profiles = Profiles::current(discover);
-        let mut codex_profiles = Vec::new();
+        let installed = discover.then(|| profiles.installation(harness)).flatten();
+        let mut title_roots = Vec::new();
         if discover {
             self.exports
                 .extend(discovered_export().and_then(|p| profiles.export(p)));
@@ -164,8 +165,8 @@ impl Sources {
                         .collect()
                 }
                 Harness::Codex => {
-                    codex_profiles = profiles.bases(harness).filter_map(&mut directory).collect();
-                    self.codex = codex_profiles
+                    title_roots = profiles.bases(harness).filter_map(&mut directory).collect();
+                    self.codex = title_roots
                         .iter()
                         .flat_map(|p| [p.join("sessions"), p.join("archived_sessions")])
                         .filter_map(directory)
@@ -179,17 +180,32 @@ impl Sources {
                         .collect()
                 }
                 Harness::Antigravity => {
-                    self.antigravity = profiles
+                    for brain in profiles
                         .homes()
                         .flat_map(|p| antigravity::roots(&p.join(".gemini")))
-                        .filter_map(directory)
-                        .collect()
+                    {
+                        // Les journaux seuls n’autorisent aucune recherche de titres.
+                        if installed.is_some_and(|s| s.contains(profiles.system(&brain))) {
+                            title_roots.push(brain.clone());
+                        }
+                        self.antigravity.extend(directory(brain));
+                    }
                 }
             }
-        } else if harness == Harness::Codex {
-            // Un fichier ou un sous-dossier explicite n’autorise pas à remonter au profil.
-            codex_profiles.extend(self.codex.iter().filter(|p| p.is_dir()).cloned());
         }
+        // Un fichier explicite n’autorise pas la lecture de ses voisins.
+        let folders: &[PathBuf] = match harness {
+            Harness::Copilot => &self.journals,
+            Harness::Claude => &self.claude,
+            Harness::Codex if !discover => &self.codex,
+            _ => &[],
+        };
+        title_roots.extend(
+            folders
+                .iter()
+                .filter(|p| p.is_dir())
+                .filter_map(|p| std::path::absolute(p).ok()),
+        );
         let cache = directory.and_then(|dir| index::entry(dir, harness, self.inputs()).ok());
         let journals = match harness {
             Harness::Codex => Some((Kind::Codex, codex::files(self.codex, &mut warnings))),
@@ -224,9 +240,9 @@ impl Sources {
             );
             files
         };
-        let mut library = index::open(cache, harness, files, warnings, &codex_profiles);
+        let mut library = index::open(cache, harness, files, warnings, &title_roots);
         if discover {
-            library.installed = profiles.installation(harness);
+            library.installed = installed;
             library.windows_unavailable = profiles.wsl && profiles.windows.is_none();
         }
         library

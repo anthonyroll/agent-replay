@@ -57,18 +57,23 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
     let mut edits = BTreeMap::new();
     let mut messages = BTreeSet::new();
     let mut conflict = false;
-    let mut custom_title = None;
+    let mut custom_titles = BTreeMap::new();
+    let mut ai_titles = BTreeMap::new();
     import_while(path, 0, warnings, |event, at| {
         // Le renommage peut précéder le premier événement du fil.
-        if event["type"] == "custom-title" && event["isSidechain"] != true {
-            if let Some(id) = event["sessionId"].as_str()
+        let title = match event["type"].as_str() {
+            Some("custom-title") => Some((&mut custom_titles, "customTitle")),
+            Some("ai-title") => Some((&mut ai_titles, "aiTitle")),
+            _ => None,
+        };
+        if let Some((titles, field)) = title {
+            if event["isSidechain"] != true
+                && let Some(id) = event["sessionId"].as_str()
                 && !id.is_empty()
-                && (session.id == id
-                    || session.id.is_empty()
-                        && custom_title.as_ref().is_none_or(|(owner, _)| owner == id))
-                && let Some(title) = Session::explicit_title(&event["customTitle"])
+                && (session.id.is_empty() || session.id == id)
+                && let Some(title) = Session::explicit_title(&event[field])
             {
-                custom_title = Some((id.to_owned(), title));
+                titles.insert(id.to_owned(), title);
             }
             return true;
         }
@@ -188,11 +193,10 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
         warnings.push("Journal Claude Code sans identifiant de fil unique.".into());
         return Ok(None);
     }
-    if session.origin == Origin::Claude
-        && let Some((id, title)) = custom_title
-        && session.id == id
-    {
-        session.title = Some(title);
+    if session.origin == Origin::Claude {
+        session.title = custom_titles
+            .remove(&session.id)
+            .or_else(|| ai_titles.remove(&session.id));
     }
     Ok(Some(session))
 }
