@@ -8,7 +8,7 @@ use list::Threads;
 use std::collections::BTreeSet;
 
 use gpui_kit::{
-    Context, Div, Pixels, ScrollStrategy, UniformListScrollHandle, Window,
+    Context, Div, Pixels, ScrollStrategy, TestSupportExt, UniformListScrollHandle, Window,
     component::{Disableable, scroll::ScrollableElement},
     div,
     prelude::*,
@@ -384,12 +384,20 @@ impl Browser {
                         .child(heading(agent_label(session)).flex_1().truncate()),
                 );
             }
+            let model = match session.models.len() {
+                0 => "Modèle non renseigné".into(),
+                1 => format!("Modèle · {}", models(session)),
+                _ => format!("Modèles · {}", models(session)),
+            };
             detail = detail.child(
-                row()
+                div()
+                    .flex()
+                    .flex_col()
+                    .justify_center()
                     .flex_shrink_0()
                     .h(rems(3.75))
                     .px_4()
-                    .gap_4()
+                    .gap_1()
                     .child(
                         p.tabs(
                             "section",
@@ -415,17 +423,21 @@ impl Browser {
                                 }
                             },
                         )
-                        .flex_1()
+                        .w_full()
                         .min_w_0(),
                     )
-                    .when(!compact, |bar| {
-                        bar.child(
-                            p.note(short_id(session))
-                                .max_w(rems(8.))
-                                .text_right()
-                                .truncate(),
-                        )
-                    }),
+                    .child(
+                        row()
+                            .gap_4()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .truncate()
+                                    .child(p.status("session-model", model)),
+                            )
+                            .child(p.note(short_id(session)).max_w(rems(8.)).truncate()),
+                    ),
             );
             let key = format!("{}:{}", list::identity(self.harness, session), self.section);
             detail = match self.section {
@@ -648,6 +660,29 @@ fn agent_label(agent: &Session) -> String {
         .unwrap_or_else(|| format!("Agent {}", agent.id.rsplit('-').next().unwrap_or_default()))
 }
 
+fn models(session: &Session) -> String {
+    match session.models.len() {
+        0 => "—".into(),
+        1 => session.models.first().unwrap().clone(),
+        _ => session
+            .models
+            .iter()
+            .map(String::as_str)
+            .collect::<Vec<_>>()
+            .join(", "),
+    }
+}
+
+fn agent_columns(identity: Div, files: Div, tokens: Div, edits: Div, arrow: Div) -> Div {
+    row()
+        .gap_3()
+        .child(identity.flex_1().min_w_0())
+        .child(files.flex_1().min_w_0().truncate())
+        .child(tokens.w(rems(8.5)).text_right().truncate())
+        .child(edits.w(rems(4.)).text_right().truncate())
+        .child(arrow.w(rems(1.)).text_right())
+}
+
 fn agents(session: &Session, view: &AgentReplay, cx: &Context<AgentReplay>, p: Palette) -> Div {
     div()
         .flex()
@@ -655,60 +690,61 @@ fn agents(session: &Session, view: &AgentReplay, cx: &Context<AgentReplay>, p: P
         .flex_1()
         .min_h_0()
         .child(
-            row()
-                .px_5()
-                .border_x_1()
-                .border_color(gpui_kit::transparent_black())
-                .py_2()
-                .gap_3()
-                .child(p.note("Sous-agent").flex_1())
-                .child(p.note("Modèle").flex_1())
-                .child(p.note("Éditions").w(rems(5.5))),
+            agent_columns(
+                p.note("Sous-agent"),
+                p.note("Fichiers modifiés"),
+                p.note("Tokens consommés"),
+                p.note("Éditions"),
+                div(),
+            )
+            .px_5()
+            .border_x_1()
+            .border_color(gpui_kit::transparent_black())
+            .py_2(),
         )
         .child(Threads::Agents.render(view, session.agents.len(), cx))
 }
 
-fn agent_row(agent: &Session, p: Palette) -> Div {
+fn agent_row(agent: &Session, p: Palette) -> (String, Div) {
+    let name = agent_label(agent);
+    let model = if agent.models.is_empty() {
+        "Modèle non renseigné".into()
+    } else {
+        models(agent)
+    };
+    let tokens = statistics::format_metric(agent.stats.consumed_tokens(), false);
     let files = agent
         .changes
         .iter()
         .map(|change| change.label.as_str())
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .take(4)
-        .collect::<Vec<_>>()
-        .join(", ");
-    let models = if agent.models.is_empty() {
-        "Non renseigné".to_owned()
-    } else {
-        agent
-            .models
-            .iter()
-            .map(String::as_str)
-            .collect::<Vec<_>>()
-            .join(", ")
+        .collect::<BTreeSet<_>>();
+    let files = match files.len() {
+        0 => "Aucun fichier".into(),
+        n => {
+            let mut names = files.into_iter().take(4).collect::<Vec<_>>().join(", ");
+            if n > 4 {
+                names.push_str(", …");
+            }
+            names
+        }
     };
-    row()
-        .h(rems(3.5))
-        .px_3()
-        .gap_3()
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .child(div().truncate().child(agent_label(agent)))
-                .when(!files.is_empty(), |name| {
-                    name.child(p.note(files).truncate())
-                }),
-        )
-        .child(p.note(models).flex_1().min_w_0().truncate())
-        .child(
-            row()
-                .w(rems(5.5))
-                .justify_between()
-                .child(agent.changes.len().to_string())
-                .child(p.note("›")),
-        )
+    let label = format!(
+        "Ouvrir le sous-agent {name} · {} · {model} · {files} · {tokens} tokens · {}",
+        agent.id,
+        edits(agent.changes.len())
+    );
+    let content = agent_columns(
+        div()
+            .child(div().truncate().child(name).id("agent-name").test_support())
+            .child(p.note(model).truncate().id("agent-model").test_support()),
+        p.note(files),
+        div().child(tokens),
+        div().child(agent.changes.len().to_string()),
+        p.note("›"),
+    )
+    .h(rems(3.5))
+    .px_3();
+    (label, content)
 }
 
 fn context(session: &Session, p: Palette) -> Div {

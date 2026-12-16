@@ -6,7 +6,7 @@
 
 **16 décembre 2026. Étape suivante après intégration · [26. Suivre les sous-agents en parallèle](docs/specs/26-sous-agents.spec.md) ([#19](https://github.com/anthonyroll/agent-replay/issues/19)).** Conserver la sélection du fil et de l’instant en passant de l’arbre aux pistes. Distinguer les mesures du fil des cumuls.
 
-**Point de départ.** La branche `codex-feat/18-contexte` intègre `main` à `30162d7` et ajoute la [répartition du contexte](docs/usage.md#répartition-du-contexte) à la timeline pour [#18](https://github.com/anthonyroll/agent-replay/issues/18). Les historiques sont calculés à l’ouverture du fil, hors index. La fiche 29 prolongera la revue des règles existante.
+**Point de départ.** La [répartition du contexte](docs/usage.md#répartition-du-contexte) est intégrée à la timeline depuis [#33](https://github.com/anthonyroll/agent-replay/pull/33). Les historiques sont calculés à l’ouverture du fil, hors index. L’en-tête affiche les modèles du fil ouvert et la [liste des sous-agents](docs/usage.md#retrouver-une-modification) présente leurs fichiers, tokens et éditions. La fiche 29 prolongera la revue des règles existante.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,12 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Modèles et activité des sous-agents
+
+L’en-tête présente les modèles du fil sélectionné. Dans **Sous-agents**, le modèle apparaît sous le nom, à côté des fichiers modifiés, des tokens consommés et des éditions. Le [calcul](src/imports/stats.rs) additionne les entrées et sorties du seul fil concerné. Si un seul compteur est connu, il reste visible avec un astérisque. L’affichage réutilise les données de l’index sans relire de diff.
+
+**Vérifications.** Les [parcours GPUI](src/ui/sessions/interaction.rs) couvrent le changement de fil, le retour au parent et la disposition à 820 × 480. Les tests unitaires distinguent les zéros, les valeurs inconnues, les totaux partiels et les dépassements de capacité.
 
 ### 16 décembre 2026 — Tâche 25, contexte au curseur
 

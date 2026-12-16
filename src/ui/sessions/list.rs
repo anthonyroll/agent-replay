@@ -1,5 +1,5 @@
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, agent_label, edits, row, short_id, statistics,
+    AgentReplay, Browser, Harness, Palette, Session, agent_row, edits, row, short_id, statistics,
     time,
 };
 use gpui_kit::{
@@ -186,9 +186,8 @@ impl Threads {
                             }
                             Self::Agents => {
                                 let s = library.sessions.get(browser.session)?.agents.get(ix)?;
-                                let name =
-                                    format!("Ouvrir le sous-agent {} · {}", agent_label(s), s.id);
-                                (browser.harness, s, name, super::agent_row(s, p), false)
+                                let (name, content) = agent_row(s, p);
+                                (browser.harness, s, name, content, false)
                             }
                             Self::Candidates => {
                                 let col = statistics::candidate(browser, others, ix)?;

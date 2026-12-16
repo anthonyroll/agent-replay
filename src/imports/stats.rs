@@ -65,6 +65,17 @@ pub(crate) struct Statistics {
 }
 
 impl Statistics {
+    pub(crate) fn consumed_tokens(&self) -> Metric {
+        match (self.input.value, self.output.value) {
+            (Some(input), Some(output)) => Metric {
+                value: input.checked_add(output),
+                partial: self.incomplete || self.input.partial || self.output.partial,
+            },
+            (Some(value), None) | (None, Some(value)) => Metric::new(value, true),
+            (None, None) => Metric::default(),
+        }
+    }
+
     pub(super) fn observe_time(&mut self, at: &str) {
         if !at.is_empty() && self.first.as_deref().is_none_or(|first| at < first) {
             self.first = Some(at.into());
@@ -409,5 +420,39 @@ mod tests {
         stats.usage(Some(0), Some(1));
         assert_eq!(stats.input, Metric::new(0, true));
         assert!(stats.output.partial);
+    }
+
+    #[test]
+    fn consumed_tokens_distinguish_missing_partial_and_zero_counts() {
+        let mut stats = Statistics::default();
+        assert_eq!(stats.consumed_tokens(), Metric::default());
+
+        stats.input = Metric::new(0, false);
+        assert_eq!(stats.consumed_tokens(), Metric::new(0, true));
+        stats.input = Metric::default();
+        stats.output = Metric::new(3, false);
+        assert_eq!(stats.consumed_tokens(), Metric::new(3, true));
+        stats.input = Metric::new(0, false);
+        stats.output = Metric::new(0, false);
+        assert_eq!(stats.consumed_tokens(), Metric::new(0, false));
+
+        stats.input = Metric::new(4, false);
+        stats.output = Metric::new(2, false);
+        assert_eq!(stats.consumed_tokens(), Metric::new(6, false));
+        stats.input.partial = true;
+        assert_eq!(stats.consumed_tokens(), Metric::new(6, true));
+        stats.input.partial = false;
+        stats.incomplete = true;
+        assert_eq!(stats.consumed_tokens(), Metric::new(6, true));
+    }
+
+    #[test]
+    fn consumed_tokens_overflow_is_unknown() {
+        let stats = Statistics {
+            input: Metric::new(u64::MAX, false),
+            output: Metric::new(1, false),
+            ..Default::default()
+        };
+        assert_eq!(stats.consumed_tokens(), Metric::default());
     }
 }
