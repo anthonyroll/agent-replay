@@ -1,4 +1,5 @@
 mod agents;
+mod detail;
 #[cfg(test)]
 mod interaction;
 pub(super) mod list;
@@ -514,11 +515,6 @@ impl Browser {
                         .child(self.thread_header(root, cx, p)),
                 );
             }
-            let model = match session.models.len() {
-                0 => "Modèle non renseigné".into(),
-                1 => format!("Modèle · {}", models(session)),
-                _ => format!("Modèles · {}", models(session)),
-            };
             detail = detail.child(
                 div()
                     .flex()
@@ -562,14 +558,9 @@ impl Browser {
                     )
                     .child(
                         row()
-                            .gap_4()
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .child(p.status("session-model", model)),
-                            )
+                            .gap_2()
+                            .child(detail::session_title(root, &view.time_zone))
+                            .child(detail::model(session, compact, p))
                             .when(matches!(self.section, 0 | 2), |r| {
                                 r.child(measures::controls(view, cx))
                             })

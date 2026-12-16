@@ -6,7 +6,9 @@
 
 **16 décembre 2026. Étape suivante après intégration · [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)).**
 
-**Point de départ.** La [tâche 27](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)) réunit les quatre bibliothèques dans [Projets](docs/usage.md#projets). L’index local au format 7 conserve les racines déclarées avant fusion. Les corrections restent dans `projects.json`, hors index et hors export. Préserver les filtres et la position lors des retours de recherche. L’optimisation aura sa propre vue avec la tâche 30.
+**Point de départ.** La [tâche 27](docs/specs/27-projets.spec.md) ([#21](https://github.com/anthonyroll/agent-replay/issues/21)) réunit les quatre bibliothèques dans [Projets](docs/usage.md#projets). L’index local au format 8 conserve les racines déclarées avant fusion et impose une relecture des titres à la mise à niveau. Les corrections restent dans `projects.json`, hors index et hors export. Préserver les filtres et la position lors des retours de recherche. L’optimisation aura sa propre vue avec la tâche 30.
+
+**Titres des sessions.** La fiche conserve le titre de la session ouverte quand un filtre masque sa ligne. Garder ce comportement avec la recherche et distinguer les homonymes par leur identité de fil.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +73,14 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Import et affichage des titres
+
+Le lecteur Codex utilise `title` si `thread_name` est invalide. Un renommage inexploitable dans Codex ou Copilot CLI conserve le titre précédent. Les [tests de reprise](src/imports/restart.rs) couvrent le premier import et la réouverture de l’index. Antigravity garde le repli sur la date faute de titre vérifiable.
+
+L’accueil et la liste laissent deux lignes au titre. La fiche et les colonnes de comparaison donnent le nom complet au survol et au focus clavier. Le modèle partage la ligne du titre pour conserver la hauteur de la timeline et la largeur des onglets. Les [parcours GPUI](src/ui/sessions/interaction.rs) couvrent le changement de fil, le filtre, les comparaisons entre harness et un titre de 1 024 caractères sans espace à 820 × 480.
+
+**Vérification après intégration de Projets.** 203 tests réussis, dont 64 parcours GPUI. Les deux essais WSLg passent séparément malgré les avertissements Mesa/EGL. Formatage, compilation, Clippy et 245 liens et ancres vérifiés.
 
 ### 16 décembre 2026 — Tâche 27, projets et sessions (#21)
 

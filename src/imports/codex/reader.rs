@@ -85,11 +85,12 @@ impl Reader {
                 .unwrap_or_default();
             let mut session = Session {
                 id: id.into(),
-                title: Session::explicit_title(if stream {
-                    &record["title"]
+                title: if stream {
+                    Session::explicit_title(&record["title"])
                 } else {
-                    data.get("thread_name").unwrap_or(&data["title"])
-                }),
+                    Session::explicit_title(&data["thread_name"])
+                        .or_else(|| Session::explicit_title(&data["title"]))
+                },
                 started_at: started_at.into(),
                 origin: if stream { Origin::Cli } else { origin(data) },
                 native: true,
@@ -142,7 +143,9 @@ impl Reader {
             ("event_msg", "thread_name_updated")
                 if text(&data["thread_id"]) == Some(&session.id) =>
             {
-                session.title = Session::explicit_title(&data["thread_name"]);
+                if let Some(title) = Session::explicit_title(&data["thread_name"]) {
+                    session.title = Some(title);
+                }
             }
             ("response_item", "function_call" | "custom_tool_call") => {
                 if let Some(name) = text(&data["name"]) {

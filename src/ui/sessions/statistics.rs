@@ -3,12 +3,12 @@ pub(super) use overview::{details, impact};
 mod protocol;
 
 use super::{
-    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, heading, models, row,
-    short_id, time,
+    AgentReplay, Browser, Harness, Palette, Session, Threads, agent_label, detail, heading, list,
+    models, row, short_id, time,
 };
 use crate::imports::{Library, Origin, stats::Metric};
 use gpui_kit::{
-    Context, Div, FontWeight, ScrollStrategy,
+    Context, Div, ScrollStrategy,
     component::{Disableable, Sizable, button::Button},
     div,
     prelude::*,
@@ -70,6 +70,14 @@ impl Column<'_> {
             && self.session.source() == key.source
             && self.session.id == key.id
             && self.session.parent_id == key.parent
+    }
+
+    fn title(self, zone: &jiff::tz::TimeZone) -> String {
+        if self.session.origin == Origin::Agent && self.session.title.is_none() {
+            agent_label(self.session)
+        } else {
+            list::title(self.session, zone)
+        }
     }
 
     fn origin(self) -> String {
@@ -316,8 +324,11 @@ impl Comparison {
         for col in visible {
             if !col.session.stats.compactions.is_empty() {
                 content = content
-                    .child(heading(format!("Compactages · {}", short_id(col.session))).mt_5())
-                    .child(p.note(col.origin()).mt_1())
+                    .child(heading(format!("Compactages · {}", col.title(&view.time_zone))).mt_5())
+                    .child(
+                        p.note(format!("{} · {}", col.origin(), short_id(col.session)))
+                            .mt_1(),
+                    )
                     .child(compactions(col, view, p, false));
             }
         }
@@ -354,7 +365,8 @@ impl Comparison {
             )
             .child(
                 p.note(format!(
-                    "Référence · {} · {}",
+                    "Référence · {} · {} · {}",
+                    reference.title(&view.time_zone),
                     reference.origin(),
                     session.id
                 ))
@@ -429,23 +441,25 @@ impl<'a> Column<'a> {
     ) -> (Harness, &'a Session, String, Div, bool) {
         let selected = comparison.selected.iter().any(|key| self.matches(key));
         let (date, time) = time::activity(self.session.activity_at(), zone);
-        let name = format!("{} · {}", self.origin(), self.session.id);
+        let name = self.title(zone);
+        let source = format!("{} · {}", self.origin(), self.session.id);
         let detail = format!(
             "{date} {time} · {} · {}",
             models(self.session),
             self.scope()
         );
         let action = if selected { "Retirer" } else { "Ajouter" };
-        let label = format!("{action} · {name}");
+        let label = format!("{action} · {name} · {source}");
         let content = row()
-            .h(rems(3.5))
+            .h(rems(4.5))
             .gap_3()
             .px_3()
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .child(div().child(name).truncate())
+                    .child(heading(name).truncate())
+                    .child(p.note(source).truncate())
                     .child(p.note(detail).truncate()),
             )
             .child(p.note(action));
@@ -471,13 +485,21 @@ fn table(columns: &[Column<'_>], offset: usize, view: &AgentReplay, p: Palette) 
     let mut table = div()
         .child(
             line("Session").children(columns.iter().enumerate().map(|(i, col)| {
+                let id = list::identity(col.harness, col.session);
+                let role = if i == 0 {
+                    "Référence".to_string()
+                } else {
+                    format!("Session {}", offset + i)
+                };
                 cell()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(if i == 0 {
-                        "Référence".to_string()
-                    } else {
-                        format!("Session {}", offset + i)
-                    }))
-                    .child(p.note(short_id(col.session)))
+                    .child(detail::title(
+                        format!("comparison-title-{id}"),
+                        col.title(&view.time_zone),
+                    ))
+                    .child(
+                        p.note(format!("{role} · {}", short_id(col.session)))
+                            .truncate(),
+                    )
             })),
         )
         .child(line("Source").children(columns.iter().map(|col| cell().child(col.origin()))))
@@ -530,7 +552,7 @@ fn delta_cell(
     from: Metric,
     to: Metric,
     text: String,
-) -> super::measures::Measure {
+) -> detail::WithDetail {
     let (a, b) = from
         .value
         .zip(to.value)
