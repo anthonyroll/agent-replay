@@ -33,7 +33,11 @@ Appliquer des transitions courtes et cohérentes aux changements de vue. La dern
 
 Utiliser le parcours complet sous WSLg avec un diff long, des sous-agents et plusieurs sessions fictives. Reprendre les scénarios de sélection après reclassement, de fermeture de comparaison au clavier et de changement des thèmes. Comparer les états finaux obtenus avec et sans mouvement, y compris lorsque deux lectures se terminent dans l’ordre inverse des demandes.
 
+Dans les [parcours E2E GPUI](../../src/ui/sessions/interaction.rs), passer d’un projet fictif à une session, puis à une piste de sous-agent. Lancer une recherche, l’annuler et revenir au projet. Refaire le parcours à mouvement réduit.
+
 ### Critères d’acceptation
+
+- [ ] Le retour au projet conserve les filtres et la position de lecture. Replier la barre pendant le chargement ne déplace ni le focus ni le curseur.
 
 - [ ] Enchaîner plusieurs pages et onglets affiche immédiatement la dernière destination. Attendre ensuite ne fait réapparaître aucune vue intermédiaire.
 - [ ] Ouvrir un sous-agent, changer de diff puis revenir au parent rétablit l’édition attendue. Le titre, le contexte et le diff appartiennent toujours au même fil.

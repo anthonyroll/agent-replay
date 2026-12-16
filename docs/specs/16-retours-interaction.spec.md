@@ -32,7 +32,11 @@ Donner un retour discret et cohérent à chaque action. Distinguer visuellement 
 
 Parcourir les mêmes écrans avec la souris puis avec Tab, Maj+Tab, Entrée, Échap et les touches de défilement prises en charge. Tester les résultats visibles sans dépendre de la durée exacte d’un effet. Reprendre les contrôles de contraste et la navigation WSLg existante avec des sessions fictives et un diff long.
 
+Dans les [parcours E2E GPUI](../../src/ui/sessions/interaction.rs), ouvrir la barre latérale, sélectionner une piste et ouvrir la recherche au clavier, puis recommencer à la souris. Distinguer visuellement focus, survol et sélection dans les deux thèmes.
+
 ### Critères d’acceptation
+
+- [ ] Un onglet de harness grisé reste identifiable et atteignable. Sur la timeline, un survol ne déplace pas le curseur sélectionné et le focus donne accès au même aperçu.
 
 - [ ] Avec une session sélectionnée, le focus sur une seconde et le pointeur sur une troisième, les trois états restent distincts. Entrée active la cible du clavier une seule fois.
 - [ ] Une pression annulée, un simple survol ou un déplacement du focus ne changent pas la sélection.
