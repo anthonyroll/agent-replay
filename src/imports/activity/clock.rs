@@ -69,7 +69,9 @@ impl Thread {
         if !uncertain {
             clock.work.extend(without(&turns, &waits));
         }
-        clock.work.extend(self.tools);
+        clock.work.extend(self.tools.iter().cloned());
+        clock.tools.extend(self.tools);
+        clock.waits.extend(waits.iter().cloned());
         clock.breaks.extend(waits);
         if !self.pending.keys().any(|(e, _)| *e == Edge::TurnStart) {
             clock
@@ -83,6 +85,8 @@ impl Thread {
 pub(super) struct Clock {
     pub work: Vec<Span>,
     pub breaks: Vec<Span>,
+    pub tools: Vec<Span>,
+    pub waits: Vec<Span>,
     pub partial: bool,
 }
 

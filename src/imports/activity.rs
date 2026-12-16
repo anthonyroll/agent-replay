@@ -120,7 +120,17 @@ impl Event {
 }
 
 #[derive(Default)]
+pub(crate) struct Details {
+    pub tools: Option<Nanos>,
+    pub waits: Option<Nanos>,
+    pub first_edit: Option<Nanos>,
+    pub rereads: Option<u64>,
+    pub peak_limit: Option<u64>,
+}
+
+#[derive(Default)]
 pub(crate) struct Trace {
+    pub details: Details,
     pub events: Vec<Event>,
     pub partial: bool,
     pub breaks: Vec<Span>,
@@ -186,6 +196,14 @@ impl Trace {
     }
 
     fn finish(mut self, mut clock: Clock) -> Self {
+        let duration = |spans: Vec<Span>| {
+            clock::union(spans)
+                .iter()
+                .map(|s| s.end - s.start)
+                .reduce(|a, b| a + b)
+        };
+        self.details.tools = duration(std::mem::take(&mut clock.tools));
+        self.details.waits = duration(std::mem::take(&mut clock.waits));
         for lane in self.lanes.values_mut() {
             lane.work = clock::union(std::mem::take(&mut lane.work));
             lane.active = lane
@@ -226,7 +244,11 @@ impl Trace {
         self.first = self.events.first().and_then(|e| e.at).unwrap_or_default();
         let mut removed = 0;
         let mut pauses = self.breaks.iter().peekable();
+        let mut first_own = None;
         for (i, event) in self.events.iter_mut().enumerate() {
+            if event.agent.is_none() && event.reread {
+                *self.details.rereads.get_or_insert(0) += 1;
+            }
             let Some(at) = event.at else {
                 if let Some(lane) = self.lanes.get_mut(&event.agent) {
                     lane.partial = true;
@@ -243,10 +265,21 @@ impl Trace {
             if event.agent.is_some() {
                 self.tracks[Track::Agent as usize].push(i);
             }
-            self.histories
-                .entry(event.agent)
-                .or_default()
-                .record(i, event);
+            let history = self.histories.entry(event.agent).or_default();
+            if event.agent.is_none() && event.track != Track::Break {
+                let start = *first_own.get_or_insert(at);
+                if event.edit.is_some() {
+                    self.details.first_edit.get_or_insert(at - start);
+                }
+                if let Some(reading) = &event.context
+                    && (Some(reading.tokens) > history.peak
+                        || Some(reading.tokens) == history.peak
+                            && self.details.peak_limit.is_none())
+                {
+                    self.details.peak_limit = reading.limit;
+                }
+            }
+            history.record(i, event);
             self.last = at;
             while let Some(pause) = pauses.next_if(|p| p.end <= at) {
                 removed += pause.end - pause.start;
@@ -444,6 +477,10 @@ impl Request {
                     clock.partial |= own.partial;
                     clock.breaks.extend(own.breaks);
                     clock.work.extend_from_slice(&own.work);
+                    if stream.agent.is_none() {
+                        clock.tools.extend(own.tools);
+                        clock.waits.extend(own.waits);
+                    }
                     lane.work = own.work;
                 } else {
                     stream.clock.finish(&mut clock);
@@ -459,6 +496,9 @@ impl Request {
             let start = start.and_then(timestamp);
             let end = end.and_then(timestamp);
             let span = start.zip(end).filter(|(a, b)| a <= b).map(|(a, b)| a..b);
+            if agent.is_none() && track == Track::Tool {
+                clock.tools.extend(span.clone());
+            }
             clock.work.extend(span.clone());
             if let Some(lane) = self.trace.lanes.get_mut(&agent) {
                 lane.work.extend(span.clone());

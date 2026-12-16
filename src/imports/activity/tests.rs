@@ -47,6 +47,8 @@ fn context_counts_only_confirmed_rereads_of_the_same_path_in_the_same_thread() {
         .read()
         .unwrap();
     let pair = trace.history(None).unwrap().around(3).unwrap();
+    assert_eq!(trace.details.rereads, Some(1));
+    assert_eq!(trace.details.tools, Some(3 * super::SECOND));
     assert_eq!(pair.errors, [0, 1]);
     assert_eq!(pair.rereads, [0, 1]);
     assert_eq!(
@@ -83,6 +85,7 @@ fn context_codex_preserves_evidence_without_counting_a_total_or_exposing_content
     assert!(trace.reading(1).is_none());
     assert!(trace.history(None).unwrap().initial.is_none());
     let (_, reading) = trace.reading(4).unwrap();
+    assert_eq!(trace.details.peak_limit, Some(500));
     assert_eq!((reading.limit, reading.remainder()), (Some(500), Some(12)));
     let groups = trace.groups(4);
     let system = groups
@@ -146,6 +149,9 @@ fn session_clock_excludes_only_attested_breaks_and_counts_overlaps_once() {
         .unwrap();
     assert_eq!(trace.elapsed(), 3_645_000_000_000);
     assert_eq!(trace.active(), Some(225_000_000_000));
+    assert_eq!(trace.details.waits, Some(720 * super::SECOND));
+    assert_eq!(trace.details.tools, Some(25 * super::SECOND));
+    assert_eq!(trace.details.first_edit, Some(3570 * super::SECOND));
     assert!(!trace.partial);
     assert_eq!(trace.breaks.len(), 2);
     assert_eq!(trace.events[0].stamp(), "2026-12-10 14:00:00");
@@ -266,6 +272,7 @@ fn an_unresolved_wait_never_turns_elapsed_time_into_work() {
         .read()
         .unwrap();
     assert_eq!(trace.active(), None);
+    assert_eq!(trace.details.waits, None);
     assert!(trace.partial);
     assert!(trace.breaks.is_empty());
 }

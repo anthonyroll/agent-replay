@@ -48,6 +48,9 @@ pub(crate) struct Statistics {
     pub output: Metric,
     pub calls: Metric,
     pub errors: Metric,
+    pub(super) cached_input: Metric,
+    pub(super) cache_input: Metric,
+    failure_counts: Option<(u64, u64)>,
     pub compactions: Vec<Compaction>,
     compactions_partial: bool,
     pub files: [Metric; 3],
@@ -68,6 +71,60 @@ pub(crate) struct Statistics {
 }
 
 impl Statistics {
+    pub(crate) fn failure_ratio(&self) -> Option<(u64, u64)> {
+        if self.outcomes.is_empty() {
+            return self
+                .failure_counts
+                .filter(|_| !self.incomplete && !self.calls.partial);
+        }
+        if self.incomplete || self.calls.partial || self.calls.value? != self.outcomes.len() as u64
+        {
+            return None;
+        }
+        let mut failed = 0;
+        for outcome in self.outcomes.values() {
+            failed += u64::from((*outcome)?);
+        }
+        let total = self.outcomes.len() as u64;
+        (total > 0).then_some((failed, total))
+    }
+
+    pub(crate) fn cache_ratio(&self) -> Option<(u64, u64)> {
+        if self.incomplete
+            || self.ambiguous_usage
+            || self.cached_input.partial
+            || self.cache_input.partial
+            || self.input.partial
+        {
+            return None;
+        }
+        let cached = self.cached_input.value?;
+        let input = self.cache_input.value?;
+        (input > 0 && cached <= input && self.input.value == Some(input)).then_some((cached, input))
+    }
+
+    pub(super) fn cache_usage(
+        &mut self,
+        input: Option<u64>,
+        cached: Option<u64>,
+        cumulative: bool,
+    ) {
+        let cached = cached.filter(|n| input.is_some_and(|total| *n <= total));
+        for (metric, value) in [
+            (&mut self.cache_input, input),
+            (&mut self.cached_input, cached),
+        ] {
+            if cumulative {
+                metric.value = value;
+                metric.partial = value.is_none();
+            } else if let Some(value) = value {
+                metric.add(value);
+            } else {
+                metric.partial = true;
+            }
+        }
+    }
+
     pub(crate) fn consumed_tokens(&self) -> Metric {
         match (self.input.value, self.output.value) {
             (Some(input), Some(output)) => Metric {
@@ -222,6 +279,8 @@ impl Statistics {
     // Un span ne prouve pas qu’il s’agit d’une opération supplémentaire. Sans clé
     // commune, conserver une source par mesure et signaler la couverture incertaine.
     pub(super) fn supplement(&mut self, spans: Self) {
+        self.failure_counts = None;
+        self.cache_input.partial = true;
         self.include_start(&spans);
         self.ambiguous_usage |=
             spans.ambiguous_usage && self.input.value.is_none() && self.output.value.is_none();
@@ -291,6 +350,7 @@ impl Statistics {
     pub(super) fn finish_calls(&mut self) {
         self.costs.finish(self.incomplete);
         self.errors.partial |= self.outcomes.values().any(Option::is_none);
+        self.failure_counts = self.failure_ratio();
         self.outcomes.clear();
     }
 
