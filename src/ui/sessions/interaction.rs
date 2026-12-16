@@ -623,6 +623,8 @@ async fn agent_export_cannot_link_a_missing_parent_to_the_session(cx: &mut TestA
     let file = dir.0.join("spans.jsonl");
     std::fs::write(&file, r#"{"traceId":"t","spanId":"root","name":"invoke_agent","attributes":{"gen_ai.conversation.id":"parent"}}
 {"traceId":"t","spanId":"x","parentSpanId":"missing","name":"invoke_agent","startTime":[1796803200,0],"endTime":[1796803260,0],"attributes":{"gen_ai.usage.input_tokens":30,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"chat","parentSpanId":"x","name":"chat","attributes":{"gen_ai.usage.input_tokens":20,"gen_ai.usage.output_tokens":0}}
+{"traceId":"t","spanId":"y","parentSpanId":"x","name":"invoke_agent","startTime":[1796803210,0],"endTime":[1796803230,0],"attributes":{"gen_ai.usage.input_tokens":10,"gen_ai.usage.output_tokens":0}}
 "#).unwrap();
     let sources =
         Sources::parse(["--otel".into(), file.display().to_string()].into_iter()).unwrap();
@@ -658,6 +660,22 @@ async fn agent_export_cannot_link_a_missing_parent_to_the_session(cx: &mut TestA
                 .label()
                 .unwrap()
                 .contains("1 min 00 s")
+        );
+        click_label(window, "Sous-agents (1)", cx);
+        assert!(
+            window
+                .find("agent-track-t-y")
+                .label()
+                .unwrap()
+                .contains("20 s")
+        );
+        window.click("agents-total", cx);
+        assert!(
+            window
+                .find("agents-measures")
+                .label()
+                .unwrap()
+                .contains("30 tokens")
         );
     })
     .unwrap();
@@ -762,6 +780,7 @@ async fn agent_with_no_unique_parent_stays_independent(cx: &mut TestAppContext) 
         ("double", "b"),
         ("petit", "double"),
         ("seul", "absent"),
+        ("enfant", "seul"),
     ]
     .into_iter()
     .enumerate()
@@ -798,9 +817,11 @@ async fn agent_with_no_unique_parent_stays_independent(cx: &mut TestAppContext) 
         window.press("end", cx);
         let orphan = window.find("orphan-scope").label().unwrap().to_string();
         assert!(
-            orphan.contains("Orphelin") && orphan.contains("absent") && orphan.contains("Fil seul"),
+            orphan.contains("Orphelin") && orphan.contains("absent") && orphan.contains("1 enfant"),
             "{orphan}"
         );
+        click_label(window, "Sous-agents (1)", cx);
+        assert!(window.find("agent-track-enfant").visible());
     })
     .unwrap();
 }

@@ -87,31 +87,30 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
 // Un sous-agent garde son contexte et ses propres modifications. Ne jamais agréger
 // les outils ou les diffs des enfants dans les observations de la conversation.
 pub(super) fn group_agents(library: &mut Library) {
-    let (agents, mut roots): (Vec<_>, Vec<_>) = library
-        .sessions
-        .drain(..)
-        .partition(|s| s.origin == Origin::Agent);
-    let mut by_id = BTreeMap::new();
-    for (index, root) in roots.iter().enumerate() {
-        by_id
-            .entry(root.id.clone())
-            .and_modify(|slot| *slot = None)
-            .or_insert(Some(index));
+    // Un parent absent ou ambigu arrête la branche à son premier fil connu.
+    // Ses propres enfants restent rattachés si les deux identités sont uniques.
+    let mut counts = BTreeMap::new();
+    for session in &library.sessions {
+        *counts.entry(session.id.clone()).or_insert(0usize) += 1;
     }
-    // Deux parents déclarés pour le même identifiant rendent aussi la
-    // filiation de ses descendants ambiguë. Ne pas choisir le dernier lu.
-    let mut parents = BTreeMap::new();
-    for agent in &agents {
-        let parent = (!by_id.contains_key(&agent.id))
-            .then(|| agent.parent_id.clone())
-            .flatten();
-        parents
-            .entry(agent.id.clone())
-            .and_modify(|slot| *slot = None)
-            .or_insert(parent);
-    }
+    let (agents, mut roots): (Vec<_>, Vec<_>) = library.sessions.drain(..).partition(|s| {
+        s.origin == Origin::Agent
+            && counts[&s.id] == 1
+            && s.parent_id
+                .as_ref()
+                .is_some_and(|id| counts.get(id) == Some(&1))
+    });
+    let by_id: BTreeMap<_, _> = roots
+        .iter()
+        .enumerate()
+        .map(|(index, root)| (root.id.clone(), index))
+        .collect();
+    let parents: BTreeMap<_, _> = agents
+        .iter()
+        .filter_map(|s| Some((s.id.clone(), s.parent_id.clone()?)))
+        .collect();
     for agent in agents {
-        let mut parent = parents[&agent.id].as_ref();
+        let mut parent = agent.parent_id.as_ref();
         let mut seen = BTreeSet::new();
         while let Some(id) = parent
             && let Some(next) = parents.get(id)
@@ -120,9 +119,9 @@ pub(super) fn group_agents(library: &mut Library) {
                 parent = None;
                 break;
             }
-            parent = next.as_ref();
+            parent = Some(next);
         }
-        if let Some(index) = parent.and_then(|id| by_id.get(id)).copied().flatten() {
+        if let Some(&index) = parent.and_then(|id| by_id.get(id)) {
             roots[index].record_activity_utc(&agent.last_event_at);
             roots[index].agents.push(agent);
         } else {

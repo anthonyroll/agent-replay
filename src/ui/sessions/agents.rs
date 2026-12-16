@@ -2,12 +2,27 @@ use super::{
     AgentReplay, Browser, Palette, Session, Threads, agent_label, row, statistics,
     timeline::{Timeline, duration},
 };
-use crate::imports::{activity::date, stats::Metric};
+use crate::imports::{Origin, activity::date, stats::Metric};
 use gpui_kit::{
     Bounds, Context, Div, Role, ScrollStrategy, TestSupportExt, canvas, div, fill, point,
     prelude::*, px, rems, size,
 };
 use std::collections::HashMap;
+
+pub(super) fn orphan_scope(root: &Session) -> Option<String> {
+    if root.origin != Origin::Agent {
+        return None;
+    }
+    let parent = root.parent_id.as_deref().unwrap_or("inconnu");
+    let scope = match root.agents.len() {
+        0 => "Fil seul".into(),
+        1 => "1 enfant".into(),
+        n => format!("{n} descendants"),
+    };
+    Some(format!(
+        "Orphelin · {scope} · Parent absent ou ambigu ({parent})"
+    ))
+}
 
 struct Node {
     agent: Option<usize>,
@@ -154,7 +169,7 @@ impl Node {
     }
 
     fn name(&self, root: &Session) -> String {
-        if self.agent.is_none() {
+        if self.agent.is_none() && root.origin != Origin::Agent {
             "Fil principal".into()
         } else {
             agent_label(self.thread(root))
@@ -199,6 +214,7 @@ impl Browser {
         };
         self.tree = Tree::new(root);
         self.comparison.choosing = false;
+        self.timeline.in_diff = false;
         self.section = 3;
         self.cursor = self.tree.position(self.timeline.selected_agent());
         self.detail_scroll
@@ -371,7 +387,7 @@ impl Browser {
         let node = self.tree.nodes.get(*self.tree.visible.get(ix)?)?;
         let thread = node.thread(root);
         let label = node.name(root);
-        let action = if node.agent.is_some() {
+        let action = if node.agent.is_some() || root.origin == Origin::Agent {
             format!("Ouvrir le sous-agent {label} · {}", thread.id)
         } else {
             format!("Ouvrir le fil principal · {}", thread.id)

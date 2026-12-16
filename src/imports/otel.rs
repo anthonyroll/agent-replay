@@ -26,10 +26,12 @@ struct Span {
     skills: Vec<Option<u64>>,
 }
 
-enum Owner {
-    Root,
-    Child(String, Option<String>),
-    Orphan(String, String),
+#[derive(Default)]
+struct Owner {
+    root: String,
+    missing_parent: Option<String>,
+    child: Option<String>,
+    parent: Option<String>,
 }
 
 enum Operation {
@@ -256,33 +258,47 @@ impl Reader {
 
     // L’invocation la plus proche identifie le fil. L’invocation englobante
     // identifie son parent, même si des spans d’outil les séparent.
-    fn owner(&self, span: &Span) -> Owner {
+    fn owner(&self, span: &Span) -> Option<Owner> {
+        let mut owner = Owner {
+            root: self.assigned(span)?.clone(),
+            ..Default::default()
+        };
         let Some(mut id) = span.id.as_ref() else {
-            return Owner::Root;
+            return Some(owner);
         };
         let mut seen = BTreeSet::new();
-        let mut child = None;
-        let mut enclosing = None;
-        while seen.insert(id) {
+        let mut highest = None;
+        loop {
+            if !seen.insert(id) {
+                // Un cycle ne désigne aucune racine légitime.
+                highest = owner.child.clone();
+                break;
+            }
             let Some((parent, agent)) = self.links.get(&(span.trace.clone(), id.clone())) else {
                 break;
             };
             let Some(parent) = parent else {
-                return child.map_or(Owner::Root, |id| Owner::Child(id, enclosing));
+                return Some(owner);
             };
-            if *agent && enclosing.is_none() {
+            if *agent {
                 let name = format!("{}-{id}", span.trace);
-                if child.is_some() {
-                    enclosing = Some(name);
-                } else {
-                    child = Some(name);
+                if owner.child.is_none() {
+                    owner.child = Some(name.clone());
+                } else if owner.parent.is_none() {
+                    owner.parent = Some(name.clone());
                 }
+                highest = Some(name);
             }
             id = parent;
         }
-        child.map_or(Owner::Root, |child| {
-            Owner::Orphan(child, format!("{}-{id}", span.trace))
-        })
+        if let Some(highest) = highest {
+            owner.root = highest;
+            owner.missing_parent = Some(format!("{}-{id}", span.trace));
+            if owner.child.as_ref() == Some(&owner.root) {
+                owner.child = None;
+            }
+        }
+        Some(owner)
     }
 
     fn assigned<'a>(&'a self, span: &'a Span) -> Option<&'a String> {
@@ -299,7 +315,7 @@ impl Reader {
         use super::activity::Track;
         let Some(times) = &self.times else { return };
         for (span, (start, end)) in self.pending.iter().zip(times) {
-            let Some(root) = self.assigned(span) else {
+            let Some(owner) = self.owner(span) else {
                 continue;
             };
             let track = match span.operation {
@@ -310,31 +326,27 @@ impl Reader {
                 Operation::Tool { .. } => Track::Tool,
                 _ => Track::Turn,
             };
-            let owner = self.owner(span);
-            let (session, child) = match &owner {
-                Owner::Root => (root, None),
-                Owner::Child(id, _) => (root, Some(id.as_str())),
-                Owner::Orphan(id, _) => (id, None),
-            };
-            emit(session, child, start.as_deref(), end.as_deref(), track);
+            emit(
+                &owner.root,
+                owner.child.as_deref(),
+                start.as_deref(),
+                end.as_deref(),
+                track,
+            );
         }
     }
 
     pub(super) fn finish(mut self) -> Vec<Session> {
         let mut sessions = BTreeMap::new();
         for span in std::mem::take(&mut self.pending) {
-            let Some(id) = self.assigned(&span) else {
+            let Some(owner) = self.owner(&span) else {
                 continue;
             };
-            let owner = self.owner(&span);
-            let (id, orphan) = match &owner {
-                Owner::Orphan(id, parent) => (id, Some(parent.clone())),
-                _ => (id, None),
-            };
+            let orphan = owner.missing_parent;
             let root = sessions
-                .entry((id.clone(), orphan.is_some()))
+                .entry((owner.root.clone(), orphan.is_some()))
                 .or_insert_with(|| Session {
-                    id: id.clone(),
+                    id: owner.root,
                     origin: if orphan.is_some() {
                         Origin::Agent
                     } else {
@@ -344,7 +356,7 @@ impl Reader {
                     otel: true,
                     ..Session::default()
                 });
-            let target = if let Owner::Child(child, parent) = owner {
+            let target = if let Some(child) = owner.child {
                 let index = root
                     .agents
                     .iter()
@@ -352,7 +364,7 @@ impl Reader {
                     .unwrap_or_else(|| {
                         root.agents.push(Session {
                             id: child,
-                            parent_id: Some(parent.unwrap_or_else(|| root.id.clone())),
+                            parent_id: Some(owner.parent.unwrap_or_else(|| root.id.clone())),
                             origin: Origin::Agent,
                             otel: true,
                             ..Session::default()

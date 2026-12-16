@@ -78,16 +78,18 @@ Après les lectures déléguées des imports et de la navigation, l’agent prin
 
 Les [parcours GPUI](src/ui/sessions/interaction.rs) couvrent les trois pistes simultanées de la [session fictive](tests/fixtures/parallel/events.jsonl), les durées par union et par somme, les cumuls imbriqués, les doublons, les sources exclues et les orphelins. Un bilan Copilot ou une invocation OpenTelemetry ne s’ajoute pas aux compteurs qu’il peut déjà inclure. Les valeurs manquantes rendent le cumul partiel. Si le périmètre est ambigu, le cumul reste indéterminé.
 
+La revue de la fiche a mis en évidence la perte des enfants attestés quand un ancêtre manque. Les tests Codex et OpenTelemetry vérifient désormais que la branche orpheline conserve ces enfants sans rejoindre la session principale. La revue des conventions a conduit à nommer les champs du rattachement OpenTelemetry.
+
 **Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, hors compilation. Les deux binaires de test ont été copiés séparément pour éviter la réutilisation d’un autre worktree.
 
 | Version | Cinq démarrages à froid (ms) | Médiane | Cinq démarrages à chaud (ms) | Médiane |
 | --- | --- | ---: | --- | ---: |
 | `b1d95f6` | 953,3 · 1 456,4 · 450,6 · 493,5 · 445,0 | 493,5 | 464,2 · 914,7 · 480,8 · 415,8 · 439,6 | 464,2 |
-| Tâche 26 | 901,6 · 445,0 · 532,4 · 479,0 · 492,1 | 492,1 | 428,8 · 413,4 · 404,0 · 464,2 · 538,3 | 428,8 |
+| Tâche 26 après revue | 843,8 · 428,8 · 441,7 · 449,1 · 448,3 | 448,3 | 411,5 · 420,2 · 400,8 · 402,6 · 408,2 | 408,2 |
 
 Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
 
-**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 29,5 ms avant et 28,6 ms après. La timeline est prête en 963,9 et 914,5 ms. Le zoom prend 28,2 et 30,1 ms, le déplacement 27,9 et 28,6 ms. Le pic mémoire du processus de test passe de 102 208 à 102 196 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 29,5 ms avant et 24,2 ms après revue. La timeline est prête en 963,9 et 834,0 ms. Le zoom prend 28,2 et 25,1 ms, le déplacement 27,9 et 26,9 ms. Le pic mémoire du processus de test passe de 102 208 à 103 948 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
 
 ### 16 décembre 2026 — Tâche 25, contexte au curseur
 

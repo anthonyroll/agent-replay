@@ -374,14 +374,15 @@ impl Browser {
         }
         if let Some(root) = sessions.get(self.session) {
             let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
-            if root.origin == crate::imports::Origin::Agent {
-                let parent = root.parent_id.as_deref().unwrap_or("inconnu");
-                detail = detail.child(div().px_4().pt_2().truncate().flex_shrink_0().child(
-                    p.status(
-                        "orphan-scope",
-                        format!("Orphelin · Fil seul · Parent absent ou ambigu ({parent})"),
-                    ),
-                ));
+            if let Some(scope) = agents::orphan_scope(root) {
+                detail = detail.child(
+                    div()
+                        .px_4()
+                        .pt_2()
+                        .truncate()
+                        .flex_shrink_0()
+                        .child(p.status("orphan-scope", scope)),
+                );
             }
             if self.agent.is_some() && !self.timeline.in_diff {
                 detail = detail.child(
