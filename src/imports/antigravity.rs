@@ -132,6 +132,9 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
             "USER_INPUT" | "PLANNER_RESPONSE" | "CODE_ACTION" | "RUN_COMMAND" | "GENERIC"
         );
         recognized |= known;
+        if known {
+            session.record_root(event, super::RootSource::WorkspaceRoot);
+        }
         if !known && step.is_none() {
             return true;
         }

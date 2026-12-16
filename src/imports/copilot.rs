@@ -3,7 +3,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use serde_json::Value;
 
 use super::{
-    Change, Origin, Session,
+    Change, Origin, RootSource, Session,
     diff::{file_name, hunks_end, sanitize_label},
 };
 
@@ -26,8 +26,22 @@ impl Reader {
             let Some(id) = text(&data["sessionId"]) else {
                 return;
             };
+            let context = &data["context"];
+            let (metadata, root) = if context.get("gitRoot").is_some_and(|v| !v.is_null()) {
+                (context, RootSource::GitRoot)
+            } else {
+                (
+                    if context.get("cwd").is_some() {
+                        context
+                    } else {
+                        data
+                    },
+                    RootSource::Cwd,
+                )
+            };
             if let Some(session) = &mut self.session {
                 self.conflicting_ids |= session.id != id;
+                session.record_root(metadata, root);
                 for stamp in [text(&record["timestamp"]), text(&data["startTime"])]
                     .into_iter()
                     .flatten()
@@ -46,6 +60,7 @@ impl Reader {
                 native: true,
                 ..Default::default()
             };
+            session.record_root(metadata, root);
             session.record_activity(started_at);
             if let Some(stamp) = text(&record["timestamp"]) {
                 session.record_activity(stamp);
