@@ -1,11 +1,12 @@
 mod links;
+mod worktrees;
 use super::{
     AgentReplay, Browser, Harness, Palette, Session, edits, heading, list, row, statistics, time,
 };
 use crate::ui::Page;
 use gpui_kit::{
-    Context, Div, Entity, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy,
-    TestSupportExt, UniformListScrollHandle, Window,
+    Context, Div, Entity, FocusHandle, KeyDownEvent, Role, ScrollStrategy, TestSupportExt,
+    UniformListScrollHandle, Window,
     component::{
         Disableable, Sizable,
         input::{Input, InputEvent, InputState},
@@ -17,6 +18,7 @@ use gpui_kit::{
 };
 use jiff::civil::Date;
 use std::{collections::BTreeSet, ops::Range};
+use worktrees::Worktrees;
 
 #[derive(Clone, Default, PartialEq, Eq)]
 enum Project {
@@ -27,11 +29,51 @@ enum Project {
 }
 
 impl Project {
-    fn label(&self) -> &str {
-        match self {
+    fn item(&self, assigning: bool, selected: bool, trees: &Worktrees, p: Palette) -> list::Item {
+        let name = match self {
+            Self::All if assigning => "Automatique",
             Self::All => "Tous les projets",
             Self::Unassigned => "Sans projet",
-            Self::Root(path) => path,
+            Self::Root(path) => worktrees::name(path),
+        };
+        let mut content = div()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .px_2()
+            .h(rems(if assigning { 2.5 } else { 3.5 }));
+        let title = heading(name.to_owned()).truncate().min_w_0().flex_1();
+        let (key, label) = if let Self::Root(path) = self {
+            let count = trees.count(path);
+            let badge = match count {
+                0 => None,
+                1 => Some("1 worktree".to_owned()),
+                n => Some(format!("{n} worktrees")),
+            };
+            let label = match &badge {
+                Some(text) => format!("{name}, {text}, {path}"),
+                None => path.clone(),
+            };
+            content = content
+                .child(row().gap_1().child(title).when_some(badge, |r, text| {
+                    r.child(p.note(text).text_xs().flex_shrink_0())
+                }))
+                .child(
+                    p.note(wrap_path(path))
+                        .text_xs()
+                        .line_height(rems(1.))
+                        .line_clamp(if assigning { 1 } else { 2 }),
+                );
+            (path.as_str(), label)
+        } else {
+            content = content.child(row().child(title));
+            (name, name.to_owned())
+        };
+        list::Item {
+            id: format!("root-{key}"),
+            label,
+            content,
+            selected,
         }
     }
 
@@ -48,9 +90,8 @@ impl Project {
         if path.chars().count() <= 22 {
             return None;
         }
-        let text = path.replace('/', "/\u{200b}").replace('\\', "\\\u{200b}");
         let content = p
-            .note(text)
+            .note(wrap_path(path))
             .px_2()
             .id("project-path")
             .test_support()
@@ -67,6 +108,10 @@ impl Project {
                 )),
         )
     }
+}
+
+fn wrap_path(path: &str) -> String {
+    path.replace('/', "/\u{200b}").replace('\\', "\\\u{200b}")
 }
 
 fn root(session: &Session) -> Option<&str> {
@@ -124,6 +169,7 @@ impl Filters {
 
 pub(in crate::ui) struct Projects {
     choices: Vec<Project>,
+    worktrees: Worktrees,
     filters: Filters,
     dates: [Entity<InputState>; 2],
     roots: Position,
@@ -192,6 +238,7 @@ impl AgentReplay {
             });
             self.projects = Some(Projects {
                 choices: Vec::new(),
+                worktrees: Worktrees::default(),
                 dates,
                 filters: Filters::default(),
                 rows: Vec::new(),
@@ -240,10 +287,18 @@ impl AgentReplay {
         if let Project::Root(path) = &projects.filters.selected {
             roots.insert(path);
         }
+        projects.worktrees = Worktrees::group(&roots);
+        let roots = roots
+            .into_iter()
+            .map(|path| projects.worktrees.project(path))
+            .collect::<BTreeSet<_>>();
         projects.choices = [Project::All, Project::Unassigned]
             .into_iter()
             .chain(roots.into_iter().map(|s| Project::Root(s.to_owned())))
             .collect();
+        if let Project::Root(path) = &projects.filters.selected {
+            projects.filters.selected = Project::Root(projects.worktrees.project(path).to_owned());
+        }
         projects.assigning = None;
         projects.roots.cursor = projects
             .choices
@@ -278,6 +333,11 @@ impl AgentReplay {
 }
 
 impl Projects {
+    fn assignment(&self) -> Project {
+        self.links
+            .choice(self.opened.as_ref().unwrap(), &self.worktrees)
+    }
+
     pub(in crate::ui) fn leave_session(&mut self) {
         self.opened = None;
         self.assigning = None;
@@ -329,8 +389,7 @@ impl Projects {
                             .on_click(cx.listener(|view, _, window, cx| {
                                 if !view.cancel_assignment(window, cx) {
                                     let projects = view.projects.as_mut().unwrap();
-                                    let choice =
-                                        projects.links.choice(projects.opened.as_ref().unwrap());
+                                    let choice = projects.assignment();
                                     let cursor = projects
                                         .choices
                                         .iter()
@@ -367,11 +426,11 @@ impl Projects {
                 continue;
             };
             for (ix, session) in lib.sessions.iter().enumerate() {
-                if !self
-                    .filters
-                    .selected
-                    .matches(self.links.root(browser.harness, session))
-                {
+                let project = self
+                    .links
+                    .root(browser.harness, session)
+                    .map(|path| self.worktrees.project(path));
+                if !self.filters.selected.matches(project) {
                     continue;
                 }
                 if self.filters.includes(session, &view.time_zone) {
@@ -642,52 +701,32 @@ impl Pane {
                 range
                     .map(|ix| {
                         let active = ix == cursor;
-                        let (id, label, content, selected) = match self {
+                        let item = match self {
                             Self::Roots | Self::Assignment => {
                                 let project = &projects.choices[ix];
                                 let assigning = self == Self::Assignment;
                                 let selected = if assigning {
-                                    *project
-                                        == projects.links.choice(projects.opened.as_ref().unwrap())
+                                    *project == projects.assignment()
                                 } else {
                                     *project == projects.filters.selected
                                 };
-                                let name = if assigning && *project == Project::All {
-                                    "Automatique".to_owned()
-                                } else {
-                                    project.label().to_owned()
-                                };
-                                let shown = match name.char_indices().rev().nth(21) {
-                                    Some((start, _)) if start > 0 => format!("…{}", &name[start..]),
-                                    _ => name.clone(),
-                                };
-                                let content = div()
-                                    .px_2()
-                                    .py_2()
-                                    .truncate()
-                                    .font_weight(if selected {
-                                        FontWeight::SEMIBOLD
-                                    } else {
-                                        FontWeight::NORMAL
-                                    })
-                                    .child(shown);
-                                (format!("root-{name}"), name, content, selected)
+                                project.item(assigning, selected, &projects.worktrees, p)
                             }
                             Self::Sessions => {
                                 let (id, label, content) = projects.session_row(view, ix, p);
-                                (id, label, content, active)
+                                list::Item {
+                                    id,
+                                    label,
+                                    content,
+                                    selected: active,
+                                }
                             }
                         };
-                        let button = list::Item {
-                            id,
-                            label,
-                            content,
-                            selected,
-                        }
-                        .button(ix, count, cursor, focused, p)
-                        .on_click(cx.listener(
-                            move |view, _, window, cx| self.activate(ix, view, window, cx),
-                        ));
+                        let button =
+                            item.button(ix, count, cursor, focused, p)
+                                .on_click(cx.listener(move |view, _, window, cx| {
+                                    self.activate(ix, view, window, cx)
+                                }));
                         div().px_2().py_0p5().child(button)
                     })
                     .collect()

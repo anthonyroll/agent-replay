@@ -24,7 +24,11 @@ Sélectionne un projet à gauche, puis un harness et, si nécessaire, une ou deu
 
 Clique sur une session ou sélectionne-la avec les flèches et appuie sur Entrée. Depuis **Synthèse**, ouvre les [sous-agents](#sous-agents-en-parallèle) ou consulte **Modifications** et les [règles](#règles-et-contrôles) d’une édition. **← Sous-agents** revient à l’arbre. **← Projets** retrouve les filtres et la position de lecture. Échap remonte aussi d’un niveau après avoir fermé le détail actif.
 
-Le rattachement compare les chemins absolus indiqués dans les métadonnées. Codex et Claude Code utilisent `cwd`, Copilot CLI privilégie `context.gitRoot` puis le dossier de lancement, et Antigravity utilise `workspaceRoot` quand il est présent. Deux chemins distincts restent séparés, même si les noms des dossiers sont identiques. AgentReplay ne cherche pas la racine sur le disque. Les chemins cités dans les conversations ne servent pas au rattachement.
+La liste affiche le nom du dossier et son chemin en plus petit. Sélectionne une ligne pour lire un chemin long en entier. Le compteur indique le nombre de worktrees distincts. Chaque session issue d’un worktree porte son identifiant.
+
+Les worktrees Codex situés dans `.codex/worktrees/<id>/<projet>` rejoignent le projet du même nom si une seule racine correspond dans le dossier utilisateur. Si aucune racine ne correspond, ils apparaissent ensemble sous le premier chemin de worktree par ordre alphabétique. Si plusieurs racines correspondent, elles et leurs worktrees restent séparés. Les worktrees Claude Code sous `<projet>/.claude/worktrees/<id>` rejoignent directement le projet parent.
+
+Le rattachement utilise les chemins absolus des métadonnées. Codex et Claude Code utilisent `cwd`, Copilot CLI privilégie `context.gitRoot` puis le dossier de lancement, et Antigravity utilise `workspaceRoot` quand il est présent. AgentReplay ne cherche pas la racine sur le disque. Les chemins cités dans les conversations ne servent pas au rattachement.
 
 Dans **Sans projet**, ouvre une session dont la racine manque ou dont les sources se contredisent. **Modifier le projet…** permet de choisir une racine connue ou de laisser le fil sans projet. **Automatique** retire la correction. Le fichier local `projects.json` se trouve à côté de `appearance.json`. Il reste indépendant du cache et des préférences exportables. La correction conserve l’identité et les provenances du fil.
 
