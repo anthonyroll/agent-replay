@@ -127,7 +127,7 @@ pub(super) struct Appearance {
     pub(super) code: usize,
 }
 
-fn path() -> Option<PathBuf> {
+pub(super) fn path() -> Option<PathBuf> {
     env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
@@ -176,11 +176,15 @@ impl Appearance {
         });
     }
 
-    pub(super) fn load() -> Self {
-        path()
+    pub(super) fn load(path: Option<&std::path::Path>) -> (Self, Indicators) {
+        let raw = path
             .and_then(|p| fs::read_to_string(p).ok())
-            .map(|s| Self::parse(&s))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        let v = serde_json::from_str::<Value>(&raw).unwrap_or_default();
+        (
+            Self::parse(&raw),
+            serde_json::from_value(v["indicators"].clone()).unwrap_or_default(),
+        )
     }
 
     fn parse(raw: &str) -> Self {
@@ -197,12 +201,40 @@ impl Appearance {
         }
     }
 
-    pub(super) fn save(&self) -> io::Result<()> {
-        let path =
-            path().ok_or_else(|| io::Error::other("Dossier de configuration introuvable"))?;
+    pub(super) fn save(&self, path: &std::path::Path, indicators: &Indicators) -> io::Result<()> {
         fs::create_dir_all(path.parent().unwrap())?;
-        let data = json!({"interface": MODES[self.interface], "code": SCHEMES[self.code]});
+        let data = json!({"interface": MODES[self.interface], "code": SCHEMES[self.code], "indicators": indicators});
         fs::write(path, data.to_string())
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct Indicators {
+    pub(super) detailed: bool,
+    pub(super) colors: std::collections::BTreeMap<String, Tint>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Tint {
+    Blue,
+    Purple,
+    Green,
+    Orange,
+}
+
+impl Tint {
+    pub(super) fn color(self, appearance: Appearance) -> Hsla {
+        let [dark, light] = match self {
+            Self::Blue => [0x93c5fd, 0x184f9d],
+            Self::Purple => [0xd8b4fe, 0x6b21a8],
+            Self::Green => [0x86efac, 0x16603b],
+            Self::Orange => [0xfdba74, 0x94380e],
+        };
+        color(if appearance.interface == 0 {
+            dark
+        } else {
+            light
+        })
     }
 }
 
@@ -249,6 +281,9 @@ mod tests {
                     check(rgb(t.tab_foreground), bg);
                     check(rgb(t.tab_active_foreground), bg);
                     check(rgb(t.ring), bg);
+                    for tint in [Tint::Blue, Tint::Purple, Tint::Green, Tint::Orange] {
+                        check(rgb(tint.color(Appearance { interface, code: 0 })), bg);
+                    }
                 }
                 check(
                     rgb(t.button_foreground),

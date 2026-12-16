@@ -32,7 +32,13 @@ fn hit(marks: &[Mark], bounds: Bounds<Pixels>, pos: Point<Pixels>, lanes: usize)
 }
 
 impl Timeline {
-    pub(super) fn plot(&self, tr: &Trace, p: Palette, cx: &Context<AgentReplay>) -> Div {
+    pub(super) fn plot(
+        &self,
+        tr: &Trace,
+        expanded: bool,
+        p: Palette,
+        cx: &Context<AgentReplay>,
+    ) -> Div {
         use Track::*;
         let mut lanes = vec![
             (Context, "Contexte"),
@@ -44,7 +50,7 @@ impl Timeline {
         if !tr.breaks.is_empty() {
             lanes.push((Break, "Pauses"));
         }
-        if self.expanded {
+        if expanded {
             lanes.extend([
                 (Tool, "Outils"),
                 (Skill, "Skills"),
@@ -53,7 +59,7 @@ impl Timeline {
             ]);
         }
         let count = lanes.len();
-        let lane_height = if self.expanded && self.reference.is_some() {
+        let lane_height = if expanded && self.reference.is_some() {
             0.875
         } else {
             1.

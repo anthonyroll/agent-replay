@@ -1,4 +1,5 @@
-use super::{AgentReplay, Column, Context, Div, FontWeight, Palette, div, heading, models, row};
+use super::super::measures::{self, display, metric, milliseconds, reading};
+use super::{AgentReplay, Column, Context, Div, LABELS, Palette, div, heading, models, row};
 use super::{amount, format_metric};
 use crate::imports::stats::Compaction;
 use gpui_kit::prelude::*;
@@ -11,57 +12,6 @@ pub(super) fn render(
     p: Palette,
 ) -> Div {
     let stats = &col.session.stats;
-    let values = stats.measures();
-    let value = |i: usize| super::format_metric(values[i], i == 0);
-    let primary = [
-        ("Durée observée", 0),
-        ("Tokens entrants", 2),
-        ("Tokens sortants", 3),
-        ("Erreurs", 5),
-    ];
-    let strip = row()
-        .bg(p.panel)
-        .rounded_md()
-        .border_1()
-        .border_color(p.line)
-        .py_3()
-        .children(primary.into_iter().map(|(name, i)| {
-            let text = value(i);
-            div()
-                .flex_1()
-                .min_w_0()
-                .px_2()
-                .when(i != 0, |d| d.border_l_1().border_color(p.line))
-                .child(p.note(name))
-                .child(
-                    div()
-                        .mt_1()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_lg()
-                        .child(text),
-                )
-        }));
-    let item = |name, i| {
-        row()
-            .py_2()
-            .gap_2()
-            .border_b_1()
-            .border_color(p.line)
-            .child(p.note(name).flex_1().min_w_0())
-            .child(value(i))
-    };
-    let activity = div()
-        .flex_1()
-        .min_w_0()
-        .child(item("Tours", 1))
-        .child(item("Appels d’outils", 4))
-        .child(item("Compactages", 6));
-    let edits = div()
-        .flex_1()
-        .min_w_0()
-        .child(item("Fichiers modifiés", 7))
-        .child(item("Lignes ajoutées", 8))
-        .child(item("Lignes supprimées", 9));
     div()
         .px_5()
         .child(
@@ -78,9 +28,6 @@ pub(super) fn render(
                 )
                 .child(super::picker_button("Comparer…", view, cx)),
         )
-        .child(strip)
-        .child(row().mt_2().gap_6().child(activity).child(edits))
-        .child(p.note("— Indisponible     * Total partiel").mt_2())
         .when(!stats.compactions.is_empty(), |d| {
             let can_compare = stats.compactions.iter().any(|e| e.periods.is_some());
             let title =
@@ -99,9 +46,107 @@ pub(super) fn render(
                         }))
                     });
             d.child(title)
-                .child(super::compactions(col, &view.time_zone, p, periods))
+                .child(super::compactions(col, view, p, periods))
         })
-        .child(costs(col, p))
+        .child(details(view, col.session, p))
+}
+
+pub(in crate::ui::sessions) fn details(
+    view: &AgentReplay,
+    session: &crate::imports::Session,
+    p: Palette,
+) -> Div {
+    let stats = &session.stats;
+    let values = stats.measures();
+    let trace = view.browsers().0.timeline.trace();
+    let partial =
+        trace.is_some_and(|tr| tr.lanes.get(&None).map_or(tr.partial, |lane| lane.partial));
+    let detail = trace.map(|tr| &tr.details);
+    let item = |name: &'static str, value| {
+        row()
+            .py_1()
+            .gap_1()
+            .border_b_1()
+            .border_color(p.line)
+            .child(p.note(name).flex_1().min_w_0())
+            .child(reading(view, format!("stat-{name}"), name, value))
+    };
+    let section = |indices: &[usize]| {
+        div()
+            .flex_1()
+            .min_w_0()
+            .children(indices.iter().map(|&ix| item(LABELS[ix], values[ix])))
+    };
+    let activity = section(&[0, 1, 4, 5, 6])
+        .child(item(
+            measures::TOOLS,
+            milliseconds(detail.and_then(|d| d.tools), partial),
+        ))
+        .child(item(
+            measures::WAITS,
+            milliseconds(detail.and_then(|d| d.waits), partial),
+        ))
+        .child(item(
+            measures::FIRST_EDIT,
+            milliseconds(detail.and_then(|d| d.first_edit), partial),
+        ));
+    let edits = section(&[2, 3, 7, 8, 9])
+        .child(item(measures::CONSUMED, stats.consumed_tokens()))
+        .child(item(
+            measures::REREADS,
+            metric(detail.and_then(|d| d.rereads), stats.incomplete),
+        ));
+    let rate =
+        |id: &'static str, name: &'static str, pair: Option<(u64, u64)>, unit: &'static str| {
+            let mut line = row().gap_2().py_1().child(p.note(name).flex_1());
+            if let Some((n, d)) = pair {
+                let percent = format!("{:.1}", n as f64 * 100. / d as f64)
+                    .trim_end_matches(".0")
+                    .replace('.', ",");
+                let text = format!("{percent} % · {n} / {d} {unit}");
+                line = line.child(display(view, id, name, text.clone(), text, true));
+            } else {
+                line = line.child(p.status(id, "—"));
+            }
+            line
+        };
+    let frequency = values[6]
+        .value
+        .zip(values[1].value)
+        .filter(|&(_, turns)| turns > 0 && !values[1].partial && !values[6].partial);
+    div().mt_3()
+        .child(heading("Mesures du fil"))
+        .child(row().gap_4().child(activity).child(edits))
+        .when(!session.agents.is_empty(), |d| {
+            let threads = std::iter::once(session).chain(&session.agents);
+            let mut total = metric(None, false);
+            let mut complete_scope = true;
+            for thread in threads {
+                let own = thread.stats.consumed_tokens();
+                if thread.stats.ambiguous_usage {
+                    complete_scope = false;
+                    break;
+                }
+                total.partial |= own.partial || own.value.is_none();
+                if let Some(n) = own.value {
+                    total.value = total.value.unwrap_or(0).checked_add(n);
+                    if total.value.is_none() { break; }
+                }
+            }
+            let value = if complete_scope { total } else { metric(None, false) };
+            d.child(row().gap_2().py_2()
+                .child(p.note(format!("Cumul des {} fils · tokens", session.agents.len()+1)).flex_1())
+                .child(reading(view, "all-threads-consumed", measures::CONSUMED, value)))
+                .child(p.note("Sous-agents présente les mesures de chaque fil et de ses descendants."))
+        })
+        .child(p.note("— Indisponible     * Total partiel").mt_2())
+        .child(p.note("Durées des outils et attentes explicites sans chevauchement. Délai depuis le premier événement daté. Une relecture ne prouve pas une correction."))
+        .child(heading("Taux du fil").mt_4())
+        .child(rate("failure-rate", measures::FAILURE, stats.failure_ratio(), "appels terminés"))
+        .child(rate("cache-rate", measures::CACHE, stats.cache_ratio(), "tokens entrants"))
+        .child(rate("compaction-rate", measures::FREQUENCY, frequency, "tours"))
+        .child(p.note("Appels identifiés et dédupliqués, entrées incluant le cache, compactages pour 100 tours. Une base absente, nulle ou incertaine exclut le taux."))
+        .child(costs(session, view, p))
 }
 
 fn line(label: &str, values: [String; 3], p: Palette) -> Div {
@@ -114,8 +159,8 @@ fn line(label: &str, values: [String; 3], p: Palette) -> Div {
         .children(values.map(|value| div().flex_1().min_w_0().text_right().text_sm().child(value)))
 }
 
-fn costs(col: Column<'_>, p: Palette) -> Div {
-    let c = &col.session.stats.costs;
+fn costs(session: &crate::imports::Session, view: &AgentReplay, p: Palette) -> Div {
+    let c = &session.stats.costs;
     let items = [
         ("Skills", &c.skills),
         ("Compactages", &c.compact),
@@ -130,15 +175,35 @@ fn costs(col: Column<'_>, p: Palette) -> Div {
         ));
         for (name, cost) in items {
             if cost.count > 0 {
-                body = body.child(line(
-                    name,
-                    [
-                        cost.count.to_string(),
-                        format_metric(cost.tokens, false),
-                        format_metric(cost.bytes, false),
-                    ],
-                    p,
-                ));
+                let label = format!("{name} · {} relevés", cost.count);
+                let mut line = row().py_1().child(p.note(name).flex_1());
+                for (unit, value) in [
+                    (
+                        "relevés",
+                        metric(Some(cost.count), session.stats.incomplete),
+                    ),
+                    ("tokens", cost.tokens),
+                    ("octets", cost.bytes),
+                ] {
+                    let full = value.value.map_or_else(
+                        || "Indisponible".to_string(),
+                        |v| {
+                            format!(
+                                "{label} · {v} {unit}{}",
+                                if value.partial { " (partiel)" } else { "" }
+                            )
+                        },
+                    );
+                    line = line.child(div().flex_1().text_right().child(display(
+                        view,
+                        format!("cost-{name}-{unit}"),
+                        measures::COST,
+                        format_metric(value, false),
+                        full,
+                        value.value.is_some(),
+                    )));
+                }
+                body = body.child(line);
             }
         }
     } else {
@@ -146,20 +211,22 @@ fn costs(col: Column<'_>, p: Palette) -> Div {
             p.note("Aucun coût attribuable à un skill, un compactage ou une sortie d’outil."),
         );
     }
-    let metric = |name, value| {
+    let billing = row().mt_3().gap_6().child(
         div()
             .flex_1()
-            .child(p.note(name))
-            .child(format_metric(value, false))
-    };
-    let billing = row()
-        .mt_3()
-        .gap_6()
-        .child(metric("Tokens facturés", c.billed))
-        .when(c.rtk.value.is_some(), |r| {
-            r.child(metric("Tokens économisés · estimation RTK", c.rtk))
-        });
-    let note = if c.rtk.value.is_some() {
+            .child(p.note(measures::BILLED))
+            .child(reading(view, "billed", measures::BILLED, c.billed)),
+    );
+    let rtk = view.rtk && c.rtk.value.is_some();
+    let billing = billing.when(rtk, |r| {
+        r.child(
+            div()
+                .flex_1()
+                .child(p.note("Tokens économisés · estimation RTK"))
+                .child(reading(view, "rtk", measures::RTK, c.rtk)),
+        )
+    });
+    let note = if rtk {
         "Les économies RTK restent séparées de la facturation. Les octets mesurent le volume de texte."
     } else {
         "Les octets mesurent le volume de texte."
@@ -167,11 +234,22 @@ fn costs(col: Column<'_>, p: Palette) -> Div {
     body.child(billing).child(p.note(note).mt_2())
 }
 
-fn volume(event: &Compaction) -> String {
+fn volume(event: &Compaction, compact: bool) -> String {
     if event.before.is_none() && event.after.is_none() {
         return "Volume de contexte inconnu".into();
     }
-    let tokens = |n: Option<u64>| n.map_or_else(|| "—".into(), |v| v.to_string());
+    let tokens = |n: Option<u64>| {
+        n.map_or_else(
+            || "—".into(),
+            |v| {
+                if compact {
+                    amount(v, false)
+                } else {
+                    v.to_string()
+                }
+            },
+        )
+    };
     let mut result = format!(
         "Contexte · {} → {} tokens",
         tokens(event.before),
@@ -185,7 +263,12 @@ fn volume(event: &Compaction) -> String {
     result
 }
 
-pub(in crate::ui::sessions) fn impact(event: &Compaction, periods: bool, p: Palette) -> Div {
+pub(in crate::ui::sessions) fn impact(
+    event: &Compaction,
+    periods: bool,
+    view: &AgentReplay,
+    p: Palette,
+) -> Div {
     let mut evidence = Vec::new();
     if let Some(count) = event.removed {
         evidence.push(format!("Messages retirés · {count}"));
@@ -205,7 +288,14 @@ pub(in crate::ui::sessions) fn impact(event: &Compaction, periods: bool, p: Pale
         .p_3()
         .rounded_md()
         .bg(p.panel)
-        .child(volume(event))
+        .child(display(
+            view,
+            format!("volume-{}", event.position),
+            measures::VOLUME,
+            volume(event, true),
+            volume(event, false),
+            event.before.is_some() || event.after.is_some(),
+        ))
         .child(p.note(evidence.join(" · ")).mt_1());
     let unknown = || p.note("Impact indéterminé").mt_2();
     let Some([a, b]) = &event.periods else {
@@ -238,17 +328,40 @@ pub(in crate::ui::sessions) fn impact(event: &Compaction, periods: bool, p: Pale
         "Écart".into(),
     ];
     let metrics = rows.map(|(label, left, right, duration)| {
-        let value = |n: Option<u64>| n.map_or_else(|| "—".into(), |n| amount(n, duration));
-        let delta = match left.zip(right) {
-            Some((v, w)) if v == w => "=".into(),
-            Some((v, w)) => format!(
-                "{}{}",
-                if v > w { "−" } else { "+" },
-                amount(v.abs_diff(w), duration)
-            ),
-            None => "—".into(),
-        };
-        line(label, [value(left), value(right), delta], p)
+        let mut line = row().py_1().gap_1().child(p.note(label).flex_1());
+        for (side, value) in [("avant", left), ("après", right)] {
+            line = line.child(div().flex_1().text_right().child(reading(
+                view,
+                format!("{}-{label}-{side}", event.position),
+                label,
+                metric(value, false),
+            )));
+        }
+        let delta = left.zip(right).map(|(a, b)| {
+            (
+                if a > b {
+                    "−"
+                } else if a == b {
+                    ""
+                } else {
+                    "+"
+                },
+                a.abs_diff(b),
+            )
+        });
+        let cell = div().flex_1().text_right();
+        line.child(if let Some((sign, n)) = delta {
+            cell.child(display(
+                view,
+                format!("{}-{label}-delta", event.position),
+                label,
+                format!("{sign}{}", amount(n, duration)),
+                format!("{sign}{}", measures::exact(metric(Some(n), false), label)),
+                true,
+            ))
+        } else {
+            cell.child("—")
+        })
     });
     let note = "Répétitions par nom d’outil. Essais jusqu’à la première édition confirmée. Ces écarts ne prouvent aucun lien de cause à effet.";
     body.child(line(&format!("{count} par période"), headers, p))

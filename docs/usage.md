@@ -1,16 +1,20 @@
 # Utiliser AgentReplay
 
-Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de chaque bibliothèque. Codex regroupe Desktop et CLI. Antigravity regroupe l’application, la CLI et l’IDE. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
+Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de chaque bibliothèque. Codex regroupe Desktop et CLI. Antigravity regroupe l’application, la CLI et l’IDE. Clique sur une session pour ouvrir **Synthèse**, même si elle ne contient aucune édition. **Modifications** ouvre la dernière édition depuis l’accueil. Le diff reste sur disque jusqu’à sa consultation.
+
+Dans chaque bibliothèque, **Rechercher un titre** filtre les noms sans tenir compte de la casse ni des accents français. Entrée ouvre le premier résultat. **Effacer** rétablit la liste sans changer le fil ouvert. Deux sessions de même nom conservent chacune leur ligne. Si le journal ne donne pas de titre, la date d’activité sert de repère. Sans date, la ligne indique « Session sans titre ».
+
+Le lecteur accepte les titres déclarés dans les métadonnées et les renommages du même fil ([Codex](https://github.com/openai/codex/issues/21344), [Copilot CLI](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/streaming-events.md), [Claude Code](https://github.com/anthropics/claude-code/issues/88603)). Pour Antigravity, les étapes reconnues ne fournissent pas de titre de session vérifiable. Aucun message, nom de fichier ou index externe ne sert à le deviner. L’index local conserve le titre explicite. L’identifiant reste accessible dans **Contexte** et apparaît sous le titre dans la liste si le fil a des éditions.
 
 L’accueil, les listes, les éditions et les statistiques suivent le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil et la liste des sessions indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ». La timeline conserve les heures en UTC.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
+L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Synthèse**. Les fils retirés quittent la comparaison.
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
 ## Timeline en temps actif
 
-Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Contexte**. **Inventaire** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.
+Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Synthèse**. **Contexte** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.
 
 Les pistes et la liste suivent le même intervalle. **Pistes** (D) déplie les outils, skills, appels MCP et sous-agents. La courbe utilise les relevés d’occupation disponibles. Survole un repère ou parcours les événements avec les flèches. Un clic ou Entrée ouvre le détail ou le diff. **← Timeline** ou Échap revient au même zoom. Les événements sans date restent accessibles par leur position dans la vue **Tout**.
 
@@ -111,7 +115,7 @@ Le format des [étapes Antigravity](https://harnessnotes.com/session-transcripts
 
 ## Retrouver une modification
 
-L’en-tête indique le modèle du fil ouvert. Si le journal en mentionne plusieurs, il les affiche tous. Dans **Contexte**, ouvre **Inventaire** pour retrouver les modèles, les outils, les skills et les serveurs MCP.
+L’en-tête indique le modèle du fil ouvert. Si le journal en mentionne plusieurs, il les affiche tous. Dans **Synthèse**, ouvre **Contexte** pour retrouver les modèles, les outils, les skills et les serveurs MCP.
 
 Dans **Sous-agents**, le modèle figure sous le nom de chaque agent. La liste donne un aperçu des fichiers modifiés, les tokens consommés (entrées et sorties du fil) et le nombre d’éditions. Un tiret indique une consommation inconnue et un astérisque un total partiel. Ouvre un sous-agent pour consulter ses modifications et ses statistiques.
 
@@ -122,6 +126,12 @@ Le lecteur affiche uniquement les changements attestés. Si le journal contient 
 Avant de partager une capture, vérifie les diffs. Ils peuvent contenir du code sensible et des chemins locaux.
 
 ## Statistiques et comparaison
+
+**Synthèse** présente la durée active, les tokens consommés, le pic de contexte et sa capacité connue, les compactages et les erreurs du fil ouvert. La timeline de la session inclut aussi l’activité des sous-agents. Clique sur la valeur des compactages pour retrouver leur état. Survole une mesure ou utilise Tab pour lire sa valeur exacte avec son unité. Les écarts sont calculés avant arrondi.
+
+**Mode détaillé** déplie les pistes et les mesures sous la timeline. Reviens au **Mode simple** pour les replier sans déplacer le curseur. Ce choix s’applique aux quatre bibliothèques et reste local. Dans **Couleurs**, choisis l’indicateur avec les flèches puis une teinte. **Neutre** retire ce choix pour le seul indicateur affiché. Les valeurs inconnues restent neutres.
+
+Le taux d’échec porte sur les appels terminés identifiés du fil. Le cache rapporte les entrées réutilisées aux entrées totales compatibles de Codex. L’application additionne les entrées et les sorties une seule fois. La fréquence indique le nombre de compactages pour cent tours. Si la base manque, est nulle ou incertaine, le taux reste indisponible. Les temps d’outils et d’attente regroupent séparément les intervalles attestés qui se chevauchent.
 
 La fiche **Statistiques** affiche la durée observée, les tokens entrants et sortants et les erreurs du fil sélectionné. Les compteurs du parent excluent les sous-agents. Un tiret indique une valeur inconnue et un astérisque un total partiel. Les décomptes de lignes couvrent les diffs disponibles avant la limite d’aperçu.
 
@@ -139,7 +149,7 @@ Dans les [exemples fictifs](../tests/fixtures/analysis), le premier compactage C
 
 ### Coûts observés
 
-Les coûts des skills, des compactages et des sorties d’outils peuvent déjà faire partie de la consommation du fil. Les volumes en octets UTF-8 mesurent la taille du texte. Le lecteur affiche séparément les tokens facturés et les économies estimées par RTK, uniquement si le journal les précise. Il ne consulte aucune base RTK.
+Les coûts des skills, des compactages et des sorties d’outils peuvent déjà faire partie de la consommation du fil. Les volumes en octets UTF-8 mesurent la taille du texte. Le lecteur distingue les tokens facturés de l’estimation RTK. Celle-ci apparaît seulement si le fil donne une valeur, zéro compris, et si le lecteur repère un exécutable `rtk` dans son `PATH`. Il vérifie cette présence à chaque chargement sans lancer RTK ni consulter sa base.
 
 ### Essai de comparaison
 
@@ -151,7 +161,7 @@ agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statisti
 
 ### Protocole A/B/C
 
-Dans **Statistiques → Comparer…**, ajoute deux autres fils et termine la sélection. Choisis **Protocole A/B/C**. Au clavier, après avoir coché les deux fils avec Espace, appuie sur Échap, Tab puis Entrée. Les touches de défilement par page parcourent les mesures et les contrôles. **Quitter** ou Échap ramène à la fiche de départ. Le retrait d’un fil lors d’une actualisation annule le triplet.
+Active **Mode détaillé**. Dans **Statistiques → Comparer…**, ajoute deux autres fils et termine la sélection. Choisis **Protocole A/B/C**. Au clavier, après avoir coché les deux fils avec Espace, appuie sur Échap, Tab puis Entrée. Les touches de défilement par page parcourent les mesures et les contrôles. **Quitter** ou Échap ramène à la fiche de départ. Le retrait d’un fil lors d’une actualisation annule le triplet.
 
 Ouvre un [rapport de conditions JSONL](../tests/fixtures/triplet/conditions.jsonl) pour attribuer les rôles dans l’ordre de ton choix. Utilise une ligne par fil et des identifiants locaux, sans recopier la consigne ni le test. Le fichier reste en mémoire, hors de l’index. Il doit être en UTF-8 et ne pas dépasser 1 Mio.
 

@@ -138,6 +138,7 @@ fn advance(phase: &str, view: &mut AgentReplay, cx: &mut Context<AgentReplay>) {
             start("Édition");
             view.page = Page::Harness(Harness::Codex);
             view.codex.open_latest();
+            view.codex.open_changes();
         }
         _ => unreachable!("Étape inconnue"),
     }

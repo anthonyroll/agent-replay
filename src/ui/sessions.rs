@@ -1,7 +1,8 @@
 mod agents;
 #[cfg(test)]
 mod interaction;
-mod list;
+pub(super) mod list;
+mod measures;
 mod statistics;
 mod timeline;
 use list::Threads;
@@ -9,8 +10,12 @@ use list::Threads;
 use std::collections::BTreeSet;
 
 use gpui_kit::{
-    Context, Div, Pixels, ScrollStrategy, UniformListScrollHandle, Window,
-    component::{Disableable, scroll::ScrollableElement},
+    Context, Div, Focusable, Pixels, ScrollStrategy, UniformListScrollHandle, Window,
+    component::{
+        Disableable, Sizable,
+        input::{Input, InputEvent, InputState},
+        scroll::ScrollableElement,
+    },
     div,
     prelude::*,
     rems,
@@ -46,6 +51,9 @@ pub(super) struct Browser {
     timeline: timeline::Timeline,
     tree: agents::Tree,
     scroll: UniformListScrollHandle,
+    search: Option<gpui_kit::Entity<InputState>>,
+    query: String,
+    results: Vec<usize>,
     detail_scroll: UniformListScrollHandle,
     cursor: usize,
     // L'ordre aplati est reconstruit uniquement quand la bibliothèque change.
@@ -56,6 +64,49 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    pub(super) fn with_search(
+        mut self,
+        window: &mut Window,
+        cx: &mut Context<AgentReplay>,
+    ) -> Self {
+        let harness = self.harness;
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("Rechercher un titre"));
+        cx.subscribe_in(
+            &input,
+            window,
+            move |view, input, event, window, cx| match event {
+                InputEvent::Change => {
+                    let zone = view.time_zone.clone();
+                    let b = view.browser(harness);
+                    b.query = input.read(cx).value().to_string();
+                    b.filter(&zone);
+                    cx.notify();
+                }
+                InputEvent::PressEnter { .. } => {
+                    let b = view.browser(harness);
+                    if let Some(&ix) = b.results.first() {
+                        b.select(ix, false);
+                        window.focus(&view.list_focus, cx);
+                        view.selection_changed(cx);
+                    }
+                }
+                _ => {}
+            },
+        )
+        .detach();
+        self.search = Some(input);
+        self
+    }
+
+    fn filter(&mut self, zone: &jiff::tz::TimeZone) {
+        let Some(lib) = &self.library else { return };
+        self.results = list::results(&lib.sessions, &self.query, zone);
+        if !self.results.is_empty() {
+            let ix = self.results.binary_search(&self.session).unwrap_or(0);
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
+    }
+
     pub(super) fn review_target(&self) -> Option<crate::imports::InstructionRequest> {
         let library = self.library.as_ref()?;
         let root = library.sessions.get(self.session)?;
@@ -82,6 +133,9 @@ impl Browser {
             timeline: timeline::Timeline::default(),
             tree: agents::Tree::default(),
             scroll: UniformListScrollHandle::new(),
+            search: None,
+            query: String::new(),
+            results: Vec::new(),
             detail_scroll: UniformListScrollHandle::new(),
             cursor: 0,
             threads: Vec::new(),
@@ -150,10 +204,13 @@ impl Browser {
             return;
         }
         self.loading = true;
-        let import = cx.background_spawn(async move { sources.open(harness) });
+        let import = cx.background_spawn(async move {
+            open_library(sources, harness, std::env::var_os("PATH").as_deref())
+        });
         cx.spawn(async move |view, cx| {
-            let library = import.await;
+            let (library, rtk) = import.await;
             let _ = view.update(cx, |view, cx| {
+                view.rtk = rtk;
                 statistics::refresh(view.all_browsers_mut(), harness, library);
                 view.clear_when_idle(cx);
                 #[cfg(test)]
@@ -247,11 +304,8 @@ impl Browser {
                 std::iter::once((ix, None)).chain((0..s.agents.len()).map(move |a| (ix, Some(a))))
             })
             .collect();
-        if !library.sessions.is_empty() {
-            self.scroll
-                .scroll_to_item(self.session, ScrollStrategy::Nearest);
-        }
         self.library = Some(library);
+        self.filter(&jiff::tz::TimeZone::system());
         self.loading = false;
     }
 
@@ -260,9 +314,15 @@ impl Browser {
             && let Some(index) = lib.latest_index()
         {
             self.select(index, true);
+            self.open_timeline();
             return true;
         }
         false
+    }
+
+    pub(super) fn open_changes(&mut self) {
+        self.timeline.in_diff = false;
+        self.section = 1;
     }
 
     fn select(&mut self, index: usize, latest: bool) {
@@ -280,17 +340,13 @@ impl Browser {
         } else if !latest {
             return;
         }
-        self.scroll.scroll_to_item(index, ScrollStrategy::Nearest);
+        if let Ok(ix) = self.results.binary_search(&index) {
+            self.scroll.scroll_to_item(ix, ScrollStrategy::Nearest);
+        }
         self.timeline.in_diff = false;
         self.session = index;
         self.agent = None;
-        self.section = if latest && !session.changes.is_empty() {
-            1
-        } else if latest || self.section == 3 {
-            0
-        } else {
-            self.section
-        };
+        self.section = 0;
         self.change = if latest {
             session.changes.len().saturating_sub(1)
         } else {
@@ -353,7 +409,52 @@ impl Browser {
                     ),
             )
             .when(!sessions.is_empty(), |s| {
-                s.child(Threads::Sessions.render(view, sessions.len(), cx))
+                s.when_some(self.search.as_ref(), |s, input| {
+                    s.child(
+                        row()
+                            .px_2()
+                            .pb_2()
+                            .gap_1()
+                            .child(
+                                div().min_w_0().flex_1().child(
+                                    Input::new(input)
+                                        .small()
+                                        .id("session-search")
+                                        .aria_label("Rechercher un titre"),
+                                ),
+                            )
+                            .when(!self.query.is_empty(), |r| {
+                                let input = input.clone();
+                                r.child(
+                                    gpui_kit::component::button::Button::new("search-clear")
+                                        .small()
+                                        .label("Effacer")
+                                        .on_click(cx.listener(move |view, _, window, cx| {
+                                            input.update(cx, |state, cx| {
+                                                state.set_value("", window, cx)
+                                            });
+                                            let zone = view.time_zone.clone();
+                                            let b = view.current_browser();
+                                            b.query.clear();
+                                            b.filter(&zone);
+                                            window.focus(&input.focus_handle(cx), cx);
+                                            cx.notify();
+                                        })),
+                                )
+                            }),
+                    )
+                })
+                .when(self.results.is_empty(), |s| {
+                    s.child(
+                        div()
+                            .px_3()
+                            .flex_1()
+                            .child(p.status("search-empty", "Aucune session trouvée.")),
+                    )
+                })
+                .when(!self.results.is_empty(), |s| {
+                    s.child(Threads::Sessions.render(view, self.results.len(), cx))
+                })
             })
             .child(
                 p.note(time::label(&view.time_zone).to_owned())
@@ -423,7 +524,7 @@ impl Browser {
                     .child(
                         p.tabs(
                             "section",
-                            ["Contexte", "Modifications", "Statistiques"]
+                            ["Synthèse", "Modifications", "Statistiques"]
                                 .into_iter()
                                 .map(gpui_kit::SharedString::from)
                                 .chain((!session.agents.is_empty()).then(|| {
@@ -439,6 +540,8 @@ impl Browser {
                                 browser.reset_cursor();
                                 if i == 3 {
                                     browser.open_agents();
+                                } else if i == 1 {
+                                    browser.open_changes();
                                 } else if i == 0 && browser.timeline.in_diff {
                                     browser.return_to_timeline();
                                 } else {
@@ -460,9 +563,17 @@ impl Browser {
                                     .truncate()
                                     .child(p.status("session-model", model)),
                             )
-                            .child(p.note(short_id(session)).max_w(rems(8.)).truncate()),
+                            .when(matches!(self.section, 0 | 2), |r| {
+                                r.child(measures::controls(view, cx))
+                            })
+                            .when(!matches!(self.section, 0 | 2), |r| {
+                                r.child(p.note(short_id(session)).truncate())
+                            }),
                     ),
             );
+            if view.color_picker.is_some() && matches!(self.section, 0 | 2) {
+                detail = detail.child(measures::colors(view, session, cx, p));
+            }
             let key = format!("{}:{}", list::identity(self.harness, session), self.section);
             detail = match self.section {
                 1 => detail.child(self.changes(session, cx, view, width - panel, rem)),
@@ -488,6 +599,26 @@ impl Browser {
                             .pb_6(),
                     )
                     .vertical_scrollbar(&self.comparison.scroll),
+                ),
+                _ if view.indicators.detailed && self.timeline.showing_charts() => detail.child(
+                    div()
+                        .id(format!("detailed-{key}"))
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .h(rems(25.))
+                                .child(self.timeline.render(view, session, key, cx, p)),
+                        )
+                        .child(
+                            div()
+                                .px_4()
+                                .pb_5()
+                                .child(statistics::details(view, session, p)),
+                        ),
                 ),
                 _ => detail.child(self.timeline.render(view, session, key, cx, p)),
             };
@@ -677,6 +808,24 @@ impl Browser {
     }
 }
 
+fn open_library(
+    sources: Sources,
+    harness: Harness,
+    path: Option<&std::ffi::OsStr>,
+) -> (Library, bool) {
+    use std::os::unix::fs::PermissionsExt;
+    let rtk = path.is_some_and(|path| {
+        std::env::split_paths(path)
+            .filter(|dir| dir.is_absolute())
+            .any(|dir| {
+                dir.join("rtk")
+                    .metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            })
+    });
+    (sources.open(harness), rtk)
+}
+
 fn agent_label(agent: &Session) -> String {
     agent
         .agent_name
@@ -789,10 +938,13 @@ mod tests {
         browser.replace_library(sources.load(Harness::Codex));
         assert!(browser.request_diff(false).is_none());
         browser.open_latest();
+        browser.section = 1;
         let (old, pending) = browser.request_diff(true).unwrap();
         assert!(matches!(browser.diff, DiffState::Loading));
         assert!(browser.request_diff(true).is_none());
         browser.select(1, false);
+        assert!(browser.request_diff(true).is_none());
+        browser.section = 1;
         let (active, current) = browser.request_diff(true).unwrap();
         let current = current.read().unwrap();
         assert!(current.contains("+    stock > 0"));
@@ -808,7 +960,7 @@ mod tests {
     }
 
     #[test]
-    fn home_opens_latest_parent_and_edit_or_context_without_edits() {
+    fn home_opens_latest_parent_summary_with_or_without_edits() {
         let sources = Sources::parse(
             [
                 "--copilot",
@@ -828,7 +980,7 @@ mod tests {
         copilot.open_latest();
         assert_eq!(
             (copilot.session, copilot.section, copilot.change),
-            (0, 1, 1)
+            (0, 0, 1)
         );
         assert!(copilot.request_diff(true).is_none());
         assert!(matches!(copilot.diff, DiffState::Absent));
@@ -836,7 +988,7 @@ mod tests {
         codex.replace_library(sources.load(Harness::Codex));
         codex.agent = Some(0);
         codex.open_latest();
-        assert_eq!((codex.session, codex.agent, codex.section), (0, None, 1));
+        assert_eq!((codex.session, codex.agent, codex.section), (0, None, 0));
         let latest = &mut codex.library.as_mut().unwrap().sessions[0];
         assert_eq!(latest.id, "demo-panier");
         latest.changes.clear();

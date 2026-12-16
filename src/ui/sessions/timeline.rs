@@ -23,7 +23,7 @@ pub(super) struct Timeline {
     inventory: bool,
     inspection: Option<inspection::Inspection>,
     context_back: Option<usize>,
-    expanded: bool,
+    pub(super) expanded: Option<bool>,
     elapsed: bool,
     // Fenêtre normalisée sur l’axe choisi. Chaque cran divise la largeur par deux.
     zoom_level: u8,
@@ -53,7 +53,7 @@ impl Browser {
         self.timeline.context_back = None;
         self.timeline.in_diff = false;
         self.timeline.hover = None;
-        self.timeline.expanded = false;
+        self.timeline.expanded = None;
         self.timeline.clear();
         self.timeline.zoom_level = 0;
         self.timeline.elapsed = false;
@@ -98,7 +98,7 @@ impl Browser {
     }
 
     pub(super) fn sync_timeline(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
-        if !visible || self.loading || !matches!(self.section, 0 | 3) {
+        if !visible || self.loading || !matches!(self.section, 0 | 2 | 3) {
             return;
         }
         let key = (self.session, self.agent);
@@ -194,13 +194,14 @@ enum Action {
 }
 
 fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Context<AgentReplay>) {
+    let detailed = view.indicators.detailed;
     let b = view.current_browser();
     let t = &mut b.timeline;
     t.hover = None;
     let len = t.trace.as_ref().map_or(0, |tr| tr.events.len());
     match action {
         Action::Inventory => t.inventory = !t.inventory,
-        Action::Expand => t.expanded = !t.expanded,
+        Action::Expand => t.expanded = Some(!t.expanded.unwrap_or(detailed)),
         Action::Scale => {
             t.elapsed = !t.elapsed;
             t.center();
@@ -289,6 +290,10 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
 }
 
 impl Timeline {
+    pub(super) fn showing_charts(&self) -> bool {
+        !self.inventory && (self.inspection.is_none() || self.context_back.is_some())
+    }
+
     pub(super) fn selected_agent(&self) -> Option<usize> {
         self.selected()?.agent
     }

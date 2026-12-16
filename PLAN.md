@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**16 décembre 2026. Étape suivante après intégration · [19. Lire les statistiques et retrouver une session par son titre](docs/specs/19-statistiques-et-sessions.spec.md) ([#20](https://github.com/anthonyroll/agent-replay/issues/20)).** Conserver la distinction entre la session, le fil sélectionné et ses descendants dans la synthèse.
+**16 décembre 2026. Étape suivante après intégration · [23. Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](docs/specs/23-sources-wsl-windows.spec.md) ([#12](https://github.com/anthonyroll/agent-replay/issues/12)).**
 
-**Point de départ.** La [PR #35](https://github.com/anthonyroll/agent-replay/pull/35) ajoute les [pistes des sous-agents](docs/usage.md#sous-agents-en-parallèle) pour [#19](https://github.com/anthonyroll/agent-replay/issues/19). Elle intègre les [modèles et compteurs de chaque fil](https://github.com/anthonyroll/agent-replay/pull/34). L’index local passe au format 4 pour les rattachements OpenTelemetry et le périmètre des compteurs. Les intervalles et les historiques de [contexte](docs/usage.md#répartition-du-contexte) restent hors index.
+**Point de départ.** La [tâche 19](docs/specs/19-statistiques-et-sessions.spec.md) ([#20](https://github.com/anthonyroll/agent-replay/issues/20)) ouvre les sessions sur **Synthèse**. L’index local passe au format 5 pour les titres explicites et les compteurs. Les intervalles et les historiques restent hors index. Le mode détaillé et les couleurs sont communs aux bibliothèques. La recherche par titre reste propre à chacune.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -55,7 +55,7 @@ Les tâches 1 à 9 incluent le protocole de démarrage, les mesures par fil, la 
 
 La V0 Rust et GPUI sous WSLg comprend deux démos et quatre snapshots fictifs, les imports Copilot CLI et OpenTelemetry, Codex Desktop et CLI, la navigation dans les sous-agents et le lecteur de diffs. La migration GPUI Kit 1.0.0, les thèmes indépendants, Inter et JetBrains Mono sont conservés.
 
-Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le retour à **Système** restent prévus dans la tâche 22. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
+Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le retour à **Système** restent prévus dans la tâche 22. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
 
 ### Tâche 10
 
@@ -71,6 +71,23 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Tâche 19, synthèse et recherche par titre
+
+Les travaux délégués ont couvert les taux, les intervalles par fil et le filtrage de la liste. L’agent principal a intégré les lecteurs, les indicateurs, le réglage des couleurs et les [parcours GPUI](src/ui/sessions/interaction.rs). La [recherche](docs/usage.md) garde les indices d’origine des homonymes. Antigravity utilise la date faute de titre vérifiable. La lecture des diffs reste explicite.
+
+Les essais sur données fictives couvrent la navigation au clavier et à la souris, le retour au fil et à la période, les valeurs partielles, les deux thèmes et la reprise avec un index chaud. La réutilisation du cache exige des compteurs compatibles. La présence de RTK est réévaluée dans le PATH à chaque chargement, sans exécution.
+
+**Accueil.** Cinq paires sur les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), sous Ubuntu 24.04 dans WSLg, avec deux binaires de test isolés en profil de développement sans symboles, hors compilation.
+
+| Version | Cinq démarrages à froid (ms) | Médiane | Cinq démarrages à chaud (ms) | Médiane |
+| --- | --- | ---: | --- | ---: |
+| `34b5738` | 894,1 · 910,6 · 825,0 · 885,8 · 902,2 | 894,1 | 406,5 · 978,6 · 904,2 · 885,3 · 892,6 | 892,6 |
+| Tâche 19 | 742,6 · 440,0 · 438,5 · 429,7 · 450,7 | 440,0 | 432,6 · 411,6 · 450,9 · 429,9 · 418,8 | 429,9 |
+
+Dans les deux versions, chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import passe de 24,5 à 34,0 ms et le chargement de 866,8 à 913,4 ms. Le zoom passe de 26,4 à 28,7 ms, le déplacement de 25,7 à 31,5 ms et le pic mémoire de 102 864 à 103 064 Kio. Les variations de ces mesures isolées et des démarrages ne permettent pas de conclure à un gain ou à une régression durable.
 
 ### 16 décembre 2026 — Tâche 26, sous-agents en parallèle
 

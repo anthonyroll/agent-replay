@@ -1,5 +1,5 @@
 mod overview;
-pub(super) use overview::impact;
+pub(super) use overview::{details, impact};
 mod protocol;
 
 use super::{
@@ -15,7 +15,7 @@ use gpui_kit::{
     rems,
 };
 
-const LABELS: [&str; 10] = [
+pub(super) const LABELS: [&str; 10] = [
     "Durée observée",
     "Tours",
     "Tokens en entrée",
@@ -251,7 +251,8 @@ impl Comparison {
             return overview::render(view, reference, self.periods, cx, p);
         }
         let count = self.selected.len();
-        if let Some(panel) = &self.protocol
+        if view.indicators.detailed
+            && let Some(panel) = &self.protocol
             && let [first, second] = self.selected.as_slice()
             && let Some(one) = candidates().find(|col| col.matches(first))
             && let Some(two) = candidates().find(|col| col.matches(second))
@@ -301,8 +302,10 @@ impl Comparison {
         let mut content = div()
             .px_5()
             .child(bar)
-            .when(count == 2, |d| d.child(protocol::open_button(cx)))
-            .child(table(&visible, offset, p))
+            .when(count == 2 && view.indicators.detailed, |d| {
+                d.child(protocol::open_button(cx))
+            })
+            .child(table(&visible, offset, view, p))
             .child(p.note("— Indisponible     * Total partiel").mt_3())
             .child(
                 p.note(
@@ -315,7 +318,7 @@ impl Comparison {
                 content = content
                     .child(heading(format!("Compactages · {}", short_id(col.session))).mt_5())
                     .child(p.note(col.origin()).mt_1())
-                    .child(compactions(col, &view.time_zone, p, false));
+                    .child(compactions(col, view, p, false));
             }
         }
         content
@@ -450,7 +453,7 @@ impl<'a> Column<'a> {
     }
 }
 
-fn table(columns: &[Column<'_>], offset: usize, p: Palette) -> Div {
+fn table(columns: &[Column<'_>], offset: usize, view: &AgentReplay, p: Palette) -> Div {
     let reference = columns[0];
     let measures = columns
         .iter()
@@ -482,22 +485,72 @@ fn table(columns: &[Column<'_>], offset: usize, p: Palette) -> Div {
         .child(
             line("Modèles").children(columns.iter().map(|col| cell().child(models(col.session)))),
         );
-    for (i, label) in LABELS.iter().enumerate() {
-        table = table.child(line(*label).children(columns.iter().enumerate().map(
+    for (i, label) in LABELS
+        .into_iter()
+        .chain([super::measures::CONSUMED])
+        .enumerate()
+    {
+        let value_at = |index: usize| {
+            if i == LABELS.len() {
+                columns[index].session.stats.consumed_tokens()
+            } else {
+                measures[index][i]
+            }
+        };
+        let base = value_at(0);
+        table = table.child(line(label).children(columns.iter().enumerate().map(
             |(index, col)| {
-                let value = measures[index][i];
-                let delta = if index > 0 && comparable(reference, *col, i) {
-                    difference(measures[0][i], value, i == 0)
+                let value = value_at(index);
+                let definition = if i == LABELS.len() { 2 } else { i };
+                let delta = if index > 0 && comparable(reference, *col, definition) {
+                    difference(base, value, i == 0)
                 } else {
                     None
                 };
+                let id = format!("comparison-{index}-{i}");
                 cell()
-                    .child(div().child(format_metric(value, i == 0)))
-                    .when_some(delta, |c, text| c.child(p.note(text)))
+                    .child(div().child(super::measures::reading(view, id.clone(), label, value)))
+                    .when_some(delta, |c, text| {
+                        c.child(
+                            div()
+                                .text_xs()
+                                .child(delta_cell(view, id, label, base, value, text)),
+                        )
+                    })
             },
         )));
     }
     table
+}
+
+fn delta_cell(
+    view: &AgentReplay,
+    id: String,
+    label: &'static str,
+    from: Metric,
+    to: Metric,
+    text: String,
+) -> super::measures::Measure {
+    let (a, b) = from
+        .value
+        .zip(to.value)
+        .expect("écart calculé sur deux mesures");
+    let sign = if b < a {
+        "−"
+    } else if b == a {
+        ""
+    } else {
+        "+"
+    };
+    let full = super::measures::exact(super::measures::metric(Some(a.abs_diff(b)), false), label);
+    super::measures::display(
+        view,
+        format!("{id}-delta"),
+        label,
+        text,
+        format!("Écart · {sign}{full}"),
+        true,
+    )
 }
 
 fn comparable(a: Column<'_>, b: Column<'_>, index: usize) -> bool {
@@ -515,22 +568,32 @@ fn comparable(a: Column<'_>, b: Column<'_>, index: usize) -> bool {
     index != 1 || (a.harness == b.harness && a.session.native == b.session.native)
 }
 
-fn amount(n: u64, duration: bool) -> String {
+pub(super) fn amount(n: u64, duration: bool) -> String {
     if !duration {
-        return n.to_string();
+        let (scale, suffix) = match n {
+            0..1000 => return n.to_string(),
+            1000..1_000_000 => (1_000, "k"),
+            1_000_000..1_000_000_000 => (1_000_000, "M"),
+            _ => (1_000_000_000, "G"),
+        };
+        let tenths = ((n as u128 * 10 + scale / 2) / scale) as u64;
+        return if tenths.is_multiple_of(10) {
+            format!("{}{suffix}", tenths / 10)
+        } else {
+            format!("{},{}{suffix}", tenths / 10, tenths % 10)
+        };
     }
     if n < 1000 {
         return format!("{n} ms");
     }
     let seconds = n / 1000;
-    let millis = n % 1000;
-    if seconds >= 60 && millis == 0 {
+    if seconds >= 3600 {
+        return format!("{} h {:02} min", seconds / 3600, seconds / 60 % 60);
+    }
+    if seconds >= 60 {
         return format!("{} min {:02} s", seconds / 60, seconds % 60);
     }
-    if millis == 0 {
-        return format!("{seconds} s");
-    }
-    format!("{seconds},{millis:03} s")
+    format!("{seconds} s")
 }
 
 pub(super) fn format_metric(metric: Metric, duration: bool) -> String {
@@ -562,30 +625,35 @@ fn difference(base: Metric, other: Metric, duration: bool) -> Option<String> {
     Some(text)
 }
 
-fn compactions(col: Column<'_>, zone: &jiff::tz::TimeZone, p: Palette, periods: bool) -> Div {
-    div().children(
-        col.session
-            .stats
-            .compactions
-            .iter()
-            .enumerate()
-            .map(|(i, event)| {
-                let time = event
-                    .timestamp
-                    .as_deref()
-                    .and_then(|stamp| time::local(stamp, zone))
-                    .map(|at| format!(" · {}", at.strftime("%F %T")))
-                    .unwrap_or_default();
-                div()
-                    .mt_2p5()
-                    .child(format!("{} · Événement {}{time}", i + 1, event.position))
-                    .child(p.note(format!(
-                        "{} · {}",
-                        event.model.as_deref().unwrap_or("Modèle inconnu"),
-                        event.status
-                    )))
-                    .child(overview::impact(event, periods, p))
-            }),
+fn compactions(col: Column<'_>, view: &AgentReplay, p: Palette, periods: bool) -> Div {
+    let zone = &view.time_zone;
+    div().child(
+        div()
+            .id(super::list::identity(col.harness, col.session))
+            .children(
+                col.session
+                    .stats
+                    .compactions
+                    .iter()
+                    .enumerate()
+                    .map(|(i, event)| {
+                        let time = event
+                            .timestamp
+                            .as_deref()
+                            .and_then(|stamp| time::local(stamp, zone))
+                            .map(|at| format!(" · {}", at.strftime("%F %T")))
+                            .unwrap_or_default();
+                        div()
+                            .mt_2p5()
+                            .child(format!("{} · Événement {}{time}", i + 1, event.position))
+                            .child(p.note(format!(
+                                "{} · {}",
+                                event.model.as_deref().unwrap_or("Modèle inconnu"),
+                                event.status
+                            )))
+                            .child(overview::impact(event, periods, view, p))
+                    }),
+            ),
     )
 }
 
@@ -629,6 +697,14 @@ mod tests {
         );
         assert_eq!(format_metric(Metric::default(), false), "—");
         assert_eq!(format_metric(metric(0), false), "0");
+        assert_eq!(format_metric(metric(140237), false), "140,2k");
+        assert_eq!(format_metric(metric(754386), true), "12 min 34 s");
+        assert_eq!(format_metric(metric(4080123), true), "1 h 08 min");
+        assert_eq!(format_metric(metric(123), true), "123 ms");
+        assert_eq!(
+            difference(metric(140_237), metric(140_238), false).as_deref(),
+            Some("+1 · +0,0 %")
+        );
     }
 
     #[test]

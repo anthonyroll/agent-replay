@@ -1,12 +1,57 @@
-use super::{
-    AgentReplay, Browser, Harness, Palette, Session, edits, row, short_id, statistics, time,
-};
+use super::{AgentReplay, Browser, Harness, Palette, Session, edits, row, statistics, time};
 use gpui_kit::{
     Context, Div, FocusHandle, FontWeight, KeyDownEvent, Role, ScrollStrategy, TestSupportExt,
     UniformListScrollHandle, Window, base::Button, component::scroll::ScrollableElement, div,
     prelude::*, rems, uniform_list,
 };
 use std::ops::Range;
+
+pub(in crate::ui) fn title(session: &Session, zone: &jiff::tz::TimeZone) -> String {
+    session.title.clone().unwrap_or_else(|| {
+        let last = session.activity_at();
+        time::short_activity(
+            if last.is_empty() {
+                &session.started_at
+            } else {
+                last
+            },
+            zone,
+        )
+    })
+}
+
+pub(super) fn results(sessions: &[Session], query: &str, zone: &jiff::tz::TimeZone) -> Vec<usize> {
+    if query.trim().is_empty() {
+        return (0..sessions.len()).collect();
+    }
+    let query = fold(query.trim());
+    sessions
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, s)| fold(&title(s, zone)).contains(&query).then_some(ix))
+        .collect()
+}
+
+fn fold(value: &str) -> String {
+    value
+        .chars()
+        .flat_map(char::to_lowercase)
+        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
+        .map(|c| match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'ç' => 'c',
+            'è' | 'é' | 'ê' | 'ë' => 'e',
+            'ì' | 'í' | 'î' | 'ï' => 'i',
+            'ñ' => 'n',
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o',
+            'ù' | 'ú' | 'û' | 'ü' => 'u',
+            'ý' | 'ÿ' => 'y',
+            c => c,
+        })
+        .collect::<String>()
+        .replace('œ', "oe")
+        .replace('æ', "ae")
+}
 
 fn source(session: &Session) -> &'static str {
     if session.origin == crate::imports::Origin::Agent {
@@ -55,7 +100,7 @@ impl Threads {
 
     fn cursor(self, browser: &Browser) -> usize {
         match self {
-            Self::Sessions => browser.session,
+            Self::Sessions => browser.results.binary_search(&browser.session).unwrap_or(0),
             _ => browser.cursor,
         }
     }
@@ -71,6 +116,9 @@ impl Threads {
         match self {
             Self::Sessions => {
                 let browser = view.current_browser();
+                let Some(&ix) = browser.results.get(ix) else {
+                    return;
+                };
                 let changed = browser.session != ix || browser.agent.is_some();
                 browser.select(ix, false);
                 if changed {
@@ -145,8 +193,10 @@ impl Threads {
         cx.stop_propagation();
         scroll.scroll_to_item(next, ScrollStrategy::Nearest);
         if self == Self::Sessions {
-            if ix != next {
-                browser.select(next, false);
+            if let Some(&index) = browser.results.get(next)
+                && index != browser.session
+            {
+                browser.select(index, false);
             }
             view.selection_changed(cx);
         } else {
@@ -176,21 +226,27 @@ impl Threads {
                         let library = browser.library.as_ref()?;
                         let (harness, session, name, content, selected) = match self {
                             Self::Sessions => {
-                                let s = library.sessions.get(ix)?;
+                                let index = *browser.results.get(ix)?;
+                                let s = library.sessions.get(index)?;
                                 let (date, time) = time::activity(s.activity_at(), &view.time_zone);
+                                let title = title(s, &view.time_zone);
+                                let id = if s.changes.is_empty() {
+                                    String::new()
+                                } else {
+                                    format!(", {}", s.id)
+                                };
                                 let name = format!(
-                                    "{}, {date} {time} {}, {}, {}",
-                                    source(s),
+                                    "{title}, {date} {time} {}, {}, {}{id}",
                                     time::label(&view.time_zone),
-                                    edits(s.changes.len()),
-                                    s.id
+                                    source(s),
+                                    edits(s.changes.len())
                                 );
                                 (
                                     browser.harness,
                                     s,
                                     name,
-                                    session_row(s, date, time, p),
-                                    ix == browser.session,
+                                    session_row(s, date, time, title, p),
+                                    index == browser.session,
                                 )
                             }
                             Self::Agents => {
@@ -260,7 +316,7 @@ impl Threads {
     }
 }
 
-fn session_row(session: &Session, date: String, time: String, p: Palette) -> Div {
+fn session_row(session: &Session, date: String, time: String, title: String, p: Palette) -> Div {
     div()
         .h_20()
         .px_3()
@@ -268,27 +324,28 @@ fn session_row(session: &Session, date: String, time: String, p: Palette) -> Div
         .flex_col()
         .justify_center()
         .child(
-            row()
-                .justify_between()
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(date))
-                .child(p.note(time)),
+            div()
+                .font_weight(FontWeight::SEMIBOLD)
+                .truncate()
+                .child(title),
         )
+        .when(!session.changes.is_empty(), |d| {
+            d.child(p.note(session.id.clone()).text_xs().truncate())
+        })
         .child(
             row()
                 .gap_2()
-                .child(p.note(source(session)).flex_1().min_w_0().truncate())
+                .child(
+                    p.note(format!("{date} {time}"))
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
                 .when(!session.changes.is_empty(), |r| {
                     r.child(p.note(edits(session.changes.len())).flex_shrink_0())
+                })
+                .when(session.changes.is_empty(), |r| {
+                    r.child(p.note(source(session)).truncate())
                 }),
-        )
-        .child(
-            p.note(
-                session
-                    .changes
-                    .last()
-                    .map(|c| c.label.clone())
-                    .unwrap_or_else(|| short_id(session)),
-            )
-            .truncate(),
         )
 }
