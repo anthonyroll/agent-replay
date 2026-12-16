@@ -184,7 +184,7 @@ fn volume(event: &Compaction) -> String {
     result
 }
 
-pub(super) fn impact(event: &Compaction, periods: bool, p: Palette) -> Div {
+pub(in crate::ui::sessions) fn impact(event: &Compaction, periods: bool, p: Palette) -> Div {
     let mut evidence = Vec::new();
     if let Some(count) = event.removed {
         evidence.push(format!("Messages retirés · {count}"));

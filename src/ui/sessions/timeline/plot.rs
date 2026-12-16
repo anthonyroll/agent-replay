@@ -14,6 +14,7 @@ struct Mark {
     index: usize,
     count: usize,
     height: Option<f32>,
+    segment: usize,
 }
 
 fn relative(bounds: Bounds<Pixels>, pos: Point<Pixels>) -> f64 {
@@ -52,19 +53,29 @@ impl Timeline {
             ]);
         }
         let count = lanes.len();
+        let lane_height = if self.expanded && self.reference.is_some() {
+            0.875
+        } else {
+            1.
+        };
         let mut labels = div().w(rems(5.)).flex_shrink_0();
         let mut marks = Vec::new();
         let visible = self.visible(tr);
+        let history = tr.history(self.selected().and_then(|e| e.agent));
         for (lane, &(track, name)) in lanes.iter().enumerate() {
             labels = labels.child(
                 div()
                     .text_size(rems(0.75))
                     .text_color(p.muted)
-                    .h(rems(1.))
-                    .line_height(rems(1.))
+                    .h(rems(lane_height))
+                    .line_height(rems(lane_height))
                     .child(name),
             );
-            let indices = &tr.tracks[track as usize];
+            let indices: &[usize] = if track == Context {
+                history.map_or(&[], |h| h.samples.as_slice())
+            } else {
+                &tr.tracks[track as usize]
+            };
             let mut start = indices.partition_point(|&ix| ix < visible.start);
             let stop = indices.partition_point(|&ix| ix < visible.end);
             // Sauter directement à la prochaine colonne occupée, même pour
@@ -82,9 +93,19 @@ impl Timeline {
                     lane,
                     index,
                     count: n,
-                    height: tr.events[index]
-                        .context
-                        .map(|tokens| tokens as f32 / tr.peak.max(1) as f32),
+                    height: if track == Context {
+                        tr.events[index].context.as_ref().map(|r| {
+                            r.tokens as f32
+                                / history.and_then(|h| h.peak).unwrap_or(1).max(1) as f32
+                        })
+                    } else {
+                        None
+                    },
+                    segment: if track == Context {
+                        history.unwrap().segment_start(index)
+                    } else {
+                        0
+                    },
                 });
                 start += n;
             }
@@ -209,18 +230,18 @@ impl Timeline {
                             ));
                         }
                         let mut curve = PathBuilder::stroke(px(1.5));
-                        let mut has_sample = false;
+                        let mut segment = None;
                         for mark in painted.iter() {
                             let top = b.top() + h * mark.lane as f32;
                             let mut y = top + h * 0.5;
                             if let Some(height) = mark.height {
                                 y = top + h * (0.8 - 0.6 * height);
                                 let pt = point(x(mark.x), y);
-                                if has_sample {
+                                if segment == Some(mark.segment) {
                                     curve.line_to(pt);
                                 } else {
                                     curve.move_to(pt);
-                                    has_sample = true;
+                                    segment = Some(mark.segment);
                                 }
                             }
                             let (w, height) = if lanes[mark.lane].0 == Break {
@@ -238,7 +259,9 @@ impl Timeline {
                                 p.text,
                             ));
                         }
-                        if has_sample && let Ok(path) = curve.build() {
+                        if segment.is_some()
+                            && let Ok(path) = curve.build()
+                        {
                             window.paint_path(path, p.focus);
                         }
                         if let Some(pos) = cursor.filter(|x| (0. ..=1.).contains(x)) {
@@ -252,7 +275,7 @@ impl Timeline {
                 .size_full(),
             );
         row()
-            .h(rems(count as f32))
+            .h(rems(count as f32 * lane_height))
             .flex_shrink_0()
             .child(labels)
             .child(graph)

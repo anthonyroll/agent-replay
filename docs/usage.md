@@ -28,6 +28,20 @@ Les temps de travail des fils se recouvrent parfois. Chaque seconde compte une f
 
 La timeline relit à la demande les journaux du fil et de ses sous-agents. Pour un fil Copilot présent à la fois dans un journal natif et dans un export, elle privilégie le journal natif. Pour les fils disponibles uniquement via OpenTelemetry, elle rapproche les spans des exports du périmètre et affiche une couverture partielle.
 
+### Répartition du contexte
+
+Lance `agent-replay --copilot tests/fixtures/context/events.jsonl` pour essayer la [trace fictive](../tests/fixtures/context/events.jsonl). Sous le curseur, la date est celle du dernier relevé applicable au fil sélectionné. La courbe s’interrompt à chaque compactage ou changement de modèle. Avant le premier relevé daté et après une rupture sans nouveau relevé, l’occupation reste inconnue.
+
+Ouvre **Répartition** (I). Les flèches gauche et droite changent d’événement. **Initial** (Début) rejoint le relevé que la source identifie comme initial. Le pic porte sur les relevés observés du fil entier. Les compteurs de consommation des tours et de la session restent séparés.
+
+Dans l’exemple, le [relevé Copilot](https://github.com/microsoft/copilot-sdk/blob/main/docs/features/streaming-events.md) indique 85 000 tokens sur 100 000. Le système, la conversation et les définitions d’outils en expliquent 60 000. Il reste donc 25 000 tokens non attribués et 15 000 disponibles. Sans capacité compatible dans le même relevé, le lecteur masque le pourcentage et la place disponible.
+
+Déplie une catégorie et ouvre son événement source. Entrée déplie la première catégorie, puis ouvre sa contribution la plus volumineuse. **← Répartition** ou Échap retrouve le même fil et le même instant. Les lignes **Événements** couvrent les éléments documentés depuis la dernière rupture. Leurs volumes peuvent déjà faire partie du relevé. Un outil disponible ou une consigne trouvée ne prouvent pas leur présence dans le contexte.
+
+Un total partiel ne cumule que les valeurs observées de la catégorie. Quand seul le texte est disponible, le lecteur estime sa taille en divisant le nombre d’octets UTF-8 par quatre, arrondi au supérieur. Cette approximation dépend du texte et du modèle. Elle n’entre ni dans l’occupation ni dans le calcul du reste.
+
+**Compactage** rejoint la prochaine rupture de ce type dans le fil. La comparaison distingue les volumes déclarés lors du compactage des relevés voisins datés. Elle affiche les [tours comparables](#compactages), les erreurs et les relectures attestées entre compactages. Une relecture correspond ici à deux appels Copilot `view` réussis sur le même chemin dans ce fil. **Règles** ouvre l’édition sélectionnée ou, sur le compactage, la première édition datée qui le suit avant le prochain compactage. Une baisse du volume ne prouve aucune perte de consigne.
+
 ## Index local
 
 Au premier lancement, AgentReplay lit les journaux et crée un index par bibliothèque dans `$XDG_CACHE_HOME/agent-replay/` ou, par défaut, dans `~/.cache/agent-replay/`. Ces fichiers contiennent les chemins locaux des sources, les identifiants des fils et des appels à rapprocher, les dates, les indicateurs, les noms de fichiers affichés et les repères des éditions. Sans identifiant d’appel, une empreinte permet de retrouver l’édition. L’index exclut les prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs.
