@@ -66,15 +66,25 @@ pub(in crate::ui::sessions::timeline) fn description(e: &Event, zone: &TimeZone)
     }
 }
 
-pub(in crate::ui::sessions::timeline) fn summary(e: &Event, zone: &TimeZone) -> String {
+pub(in crate::ui::sessions::timeline) fn summary(
+    e: &Event,
+    zone: &TimeZone,
+    detailed: bool,
+) -> String {
     let thread = e
         .agent
         .map_or(String::new(), |i| format!(" · Agent {}", i + 1));
-    format!(
-        "{} · {}{thread}",
-        time::stamp(e, zone),
+    let stamp = if detailed {
+        time::stamp(e, zone)
+    } else {
+        e.at.map_or_else(|| "Sans date".into(), |at| time::clock(at, zone))
+    };
+    let label = if !detailed && e.track == Track::Break {
+        "Pause".into()
+    } else {
         description(e, zone)
-    )
+    };
+    format!("{stamp} · {label}{thread}")
 }
 
 fn metadata(e: &Event, zone: &TimeZone, source: &str) -> String {
@@ -106,23 +116,23 @@ fn metadata(e: &Event, zone: &TimeZone, source: &str) -> String {
 }
 
 fn group_label(step: Step, count: usize) -> String {
-    let noun = match step {
-        Step::Action(ActionKind::Read) => "lectures",
-        Step::Action(ActionKind::Search) => "recherches",
-        Step::Action(ActionKind::Edit) => "éditions",
-        Step::Action(ActionKind::EditRequest) => "demandes d’édition",
-        Step::Action(ActionKind::Command) => "commandes",
-        Step::Action(ActionKind::Skill) => "appels de skills",
-        Step::Action(ActionKind::Agent) => "lancements de sous-agents",
-        Step::Action(ActionKind::Mcp) => "appels MCP",
-        Step::Failure => "tentatives en échec",
-        _ => "actions",
+    let (one, many) = match step {
+        Step::Action(ActionKind::Read) => ("lecture", "lectures"),
+        Step::Action(ActionKind::Search) => ("recherche", "recherches"),
+        Step::Action(ActionKind::Edit) => ("édition", "éditions"),
+        Step::Action(ActionKind::EditRequest) => ("demande d’édition", "demandes d’édition"),
+        Step::Action(ActionKind::Command) => ("commande", "commandes"),
+        Step::Action(ActionKind::Skill) => ("appel de skill", "appels de skills"),
+        Step::Action(ActionKind::Agent) => ("lancement de sous-agent", "lancements de sous-agents"),
+        Step::Action(ActionKind::Mcp) => ("appel MCP", "appels MCP"),
+        Step::Failure => ("erreur", "erreurs"),
+        _ => ("autre action", "autres actions"),
     };
-    format!("{count} {noun}")
+    format!("{count} {}", if count == 1 { one } else { many })
 }
 
 impl Line {
-    fn label(self, tr: &Trace, agent: &str, zone: &TimeZone) -> String {
+    fn label(&self, tr: &Trace, agent: &str, zone: &TimeZone, detailed: bool) -> String {
         let e = &tr.events[self.event];
         match self.content {
             Content::Event(Step::Model) => e
@@ -135,24 +145,34 @@ impl Line {
                 ),
             Content::Messages => "Messages intermédiaires".into(),
             Content::Before => "Avant la période · Vous".into(),
+            Content::Agent(0) if !detailed => format!("Sous-agent · {agent}"),
             Content::Agent(n) => format!(
                 "Sous-agent · {agent} · {n} erreur{}",
                 if n > 1 { "s" } else { "" }
             ),
-            Content::Exchange { groups, edits } => {
+            Content::Exchange { ref categories, .. } if !categories.is_empty() => categories
+                .iter()
+                .map(|&(step, n)| group_label(step, n))
+                .collect::<Vec<_>>()
+                .join(" · "),
+            Content::Exchange { groups, edits, .. } => {
                 let mut label = match groups {
                     0 => "Messages intermédiaires".into(),
                     1 => "1 groupe d’actions".into(),
                     _ => format!("{groups} groupes d’actions"),
                 };
                 if edits > 0 {
-                    label.push_str(&format!(
-                        " · {edits} édition{}",
-                        if edits > 1 { "s" } else { "" }
-                    ));
+                    label.push_str(" · ");
+                    label.push_str(&group_label(Step::Action(ActionKind::Edit), edits));
                 }
                 label
             }
+            Content::Group {
+                step: Step::Failure,
+                count,
+                ..
+            } if detailed => format!("{count} tentatives en échec"),
+            Content::Event(Step::Pause) if !detailed => "Pause".into(),
             Content::Group { step, count, files } => {
                 let mut label = group_label(step, count);
                 if let Some(n) = files {
@@ -176,7 +196,7 @@ impl Line {
         }
     }
 
-    fn marker(self, p: Palette) -> (&'static str, gpui_kit::Hsla) {
+    fn marker(&self, p: Palette) -> (&'static str, gpui_kit::Hsla) {
         match self.content {
             Content::Event(Step::Failure)
             | Content::Group {
@@ -201,8 +221,9 @@ impl Fold {
     fn id(self) -> String {
         match self {
             Self::Agent(i) => format!("branch-{i}"),
-            Self::Exchange(i) => format!("exchange-{i}"),
+            Self::Exchange(i, _) => format!("exchange-{i}"),
             Self::Group(i) => format!("group-{i}"),
+            Self::Category(i) => format!("category-{i}"),
             Self::Messages(i) => format!("messages-{i}"),
             Self::Message(i) => format!("message-{i}"),
         }
@@ -284,7 +305,7 @@ impl History {
                 let browser = view.browsers().0;
                 let timeline = &browser.timeline;
                 let h = &timeline.history;
-                let Some(line) = h.rows.get(ix).copied() else {
+                let Some(line) = h.rows.get(ix) else {
                     return div().into_any_element();
                 };
                 let tr = timeline.trace.as_ref().unwrap();
@@ -296,7 +317,8 @@ impl History {
                 let agent = thread
                     .map(agent_label)
                     .unwrap_or_else(|| browser.harness.label().to_owned());
-                let mut label = line.label(tr, &agent, zone);
+                let detailed = h.detailed || h.journal;
+                let mut label = line.label(tr, &agent, zone, detailed);
                 // Les indices de piste restent ceux de la bibliothèque, même pour les descendants.
                 let parent = thread.and_then(|t| t.parent_id.as_deref());
                 let nested = parent.is_some_and(|id| id != root.id);
@@ -348,8 +370,6 @@ impl History {
                 {
                     label = format!("{agent} · {label}");
                 }
-                let detailed = view.indicators.detailed || line.content == Content::Technical;
-                let meta = metadata(e, zone, thread.unwrap_or(root).source());
                 let selectable = !matches!(
                     line.content,
                     Content::Exchange { .. }
@@ -407,8 +427,19 @@ impl History {
                             .child(text.clone()),
                     );
                 }
+                let mut spoken = label.clone();
+                if let Some(text) = body {
+                    spoken.push_str(" · ");
+                    spoken.push_str(text);
+                }
                 if detailed && selectable {
-                    content = content.child(p.note(meta.clone()).truncate());
+                    let meta = metadata(e, zone, thread.unwrap_or(root).source());
+                    spoken.push_str(" · ");
+                    spoken.push_str(&meta);
+                    content = content.child(p.note(meta).truncate());
+                } else if selectable && let Some(at) = e.at {
+                    spoken.push_str(" · ");
+                    spoken.push_str(&time::clock(at, zone));
                 }
                 let id = match line.content {
                     Content::Event(Step::Model) => format!("history-model-{i}"),
@@ -435,10 +466,6 @@ impl History {
                     selected.then(|| timeline.history_focus.clone()).flatten(),
                     window,
                     cx,
-                );
-                let spoken = format!(
-                    "{label} · {} · {meta}",
-                    body.map(String::as_str).unwrap_or_default()
                 );
                 let mut item = Button::new(id)
                     .role(Role::ListBoxOption)
@@ -484,11 +511,11 @@ impl History {
                     .flex_shrink_0()
                     .items_start()
                     .justify_between()
-                    .child(
-                        div()
-                            .text_color(p.muted)
-                            .child(e.at.map_or_else(|| "—".into(), |at| time::clock(at, zone))),
-                    )
+                    .child(div().text_color(p.muted).child(if detailed || selectable {
+                        e.at.map_or_else(|| "—".into(), |at| time::clock(at, zone))
+                    } else {
+                        String::new()
+                    }))
                     .child(
                         div()
                             .text_color(color)

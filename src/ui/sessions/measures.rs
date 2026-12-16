@@ -181,9 +181,10 @@ pub(super) fn controls(view: &AgentReplay, cx: &Context<AgentReplay>) -> Div {
                     "Mode détaillé"
                 })
                 .on_click(cx.listener(|v, _, _, cx| {
-                    v.indicators.detailed = !v.indicators.detailed;
+                    let detailed = !v.indicators.detailed;
+                    v.indicators.detailed = detailed;
                     for b in v.all_browsers_mut() {
-                        b.timeline.expanded = None;
+                        b.timeline.set_detailed(detailed);
                     }
                     v.save_appearance(cx);
                 })),

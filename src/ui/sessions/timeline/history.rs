@@ -16,13 +16,14 @@ use std::{
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(super) enum Fold {
     Agent(usize),
-    Exchange(usize),
+    Exchange(usize, bool),
     Group(usize),
+    Category(usize),
     Messages(usize),
     Message(usize),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(PartialEq, Eq, Debug)]
 enum Content {
     Event(Step),
     Before,
@@ -32,6 +33,7 @@ enum Content {
     Exchange {
         groups: usize,
         edits: usize,
+        categories: Vec<(Step, usize)>,
     },
     Group {
         step: Step,
@@ -40,9 +42,10 @@ enum Content {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(PartialEq, Eq, Debug)]
 struct Line {
     event: usize,
+    order: usize,
     content: Content,
     disclosure: Option<(Fold, bool)>,
 }
@@ -51,6 +54,7 @@ impl Line {
     fn new(event: usize, content: Content) -> Self {
         Self {
             event,
+            order: event,
             content,
             disclosure: None,
         }
@@ -64,6 +68,7 @@ impl Line {
 
 pub(super) struct History {
     rows: Vec<Line>,
+    pub(super) detailed: bool,
     visible_controls: RefCell<Vec<(FocusHandle, usize)>>,
     choices: HashMap<Fold, bool>,
     pub(super) journal: bool,
@@ -77,6 +82,7 @@ impl Default for History {
     fn default() -> Self {
         Self {
             rows: Vec::new(),
+            detailed: false,
             visible_controls: RefCell::default(),
             choices: HashMap::new(),
             journal: false,
@@ -92,6 +98,7 @@ impl Default for History {
 struct Counts {
     groups: usize,
     edits: usize,
+    categories: Vec<(Step, usize)>,
     messages: bool,
     reveal: bool,
     block_shown: bool,
@@ -101,6 +108,40 @@ struct Counts {
 
 fn within(items: &[usize], range: &Range<usize>) -> Range<usize> {
     items.partition_point(|i| *i < range.start)..items.partition_point(|i| *i < range.end)
+}
+
+// Une catégorie réunit des occurrences, sans supposer qu’il s’agit de la même opération.
+// Les groupes d’origine gardent leur ordre pour la vue détaillée et le curseur.
+fn categories(tr: &Trace, groups: &[Group], range: &Range<usize>) -> Vec<Group> {
+    let mut result = Vec::<Group>::new();
+    let mut positions = HashMap::<usize, Vec<(Step, usize)>>::new();
+    let blocked = |i: usize| {
+        matches!(
+            tr.events[i].fact.as_deref().map(|f| &f.kind),
+            Some(FactKind::Result { blocked: true, .. })
+        )
+    };
+    for g in groups {
+        let items = &g.items[within(&g.items, range)];
+        let Some(&first) = items.first() else {
+            continue;
+        };
+        if matches!(g.step, Step::Action(_)) || g.step == Step::Failure && !blocked(first) {
+            let entries = positions.entry(g.exchange).or_default();
+            if let Some((_, index)) = entries.iter().find(|(step, _)| *step == g.step) {
+                result[*index].items.extend_from_slice(items);
+                continue;
+            }
+            entries.push((g.step, result.len()));
+        }
+        result.push(Group {
+            step: g.step,
+            exchange: g.exchange,
+            request: g.request,
+            items: items.to_vec(),
+        });
+    }
+    result
 }
 
 fn read_files(tr: &Trace, items: &[usize]) -> Option<usize> {
@@ -123,6 +164,7 @@ fn group_counts(
     groups: &[Group],
     range: &Range<usize>,
     selected: Option<usize>,
+    detailed: bool,
 ) -> HashMap<usize, Counts> {
     let mut counts = HashMap::<usize, Counts>::with_capacity(groups.len().min(4096));
     for g in groups {
@@ -136,6 +178,9 @@ fn group_counts(
         let count = counts.entry(g.exchange).or_default();
         if matches!(g.step, Step::Action(_)) {
             count.groups += 1;
+            if !detailed {
+                count.categories.push((g.step, items.len()));
+            }
             if g.step == Step::Action(ActionKind::Edit) {
                 count.edits += items.len();
             }
@@ -199,7 +244,14 @@ impl History {
         let groups = &tr.exchanges.groups;
         let groups = &groups[groups.partition_point(|g| *g.items.last().unwrap() < range.start)
             ..groups.partition_point(|g| g.items[0] < range.end)];
-        let mut counts = group_counts(groups, &range, selected);
+        let simple;
+        let groups = if self.detailed {
+            groups
+        } else {
+            simple = categories(tr, groups, &range);
+            &simple
+        };
+        let mut counts = group_counts(groups, &range, selected, self.detailed);
         let mut rows = Vec::with_capacity(groups.len());
         let opened = self.branches(tr, range.clone(), selected, &mut rows);
         let choice = |key, default| self.choices.get(&key).copied().unwrap_or(default);
@@ -210,6 +262,9 @@ impl History {
                 continue;
             };
             let e = &tr.events[first];
+            if !self.detailed && g.step == Step::Pause && selected != Some(first) {
+                continue;
+            }
             if e.agent.is_some_and(|a| !opened.contains(&a))
                 && !matches!(g.step, Step::Failure | Step::Compaction | Step::Model)
             {
@@ -223,11 +278,15 @@ impl History {
             }
             if matches!(g.step, Step::Action(_) | Step::Message) {
                 let count = counts.get_mut(&g.exchange).unwrap();
-                let key = Fold::Exchange(g.exchange);
+                let key = Fold::Exchange(g.exchange, self.detailed);
                 let manual = self.choices.get(&key).copied();
-                let open = count.reveal || manual.unwrap_or((1..5).contains(&count.groups));
+                let single = !self.detailed && count.groups == 1 && !count.messages;
+                let open = count.reveal
+                    || manual.unwrap_or(self.detailed && (1..5).contains(&count.groups));
                 if !count.block_shown
-                    && (g.request.is_some_and(|i| range.contains(&i))
+                    && !single
+                    && (!self.detailed
+                        || g.request.is_some_and(|i| range.contains(&i))
                         || manual.is_some()
                         || count.groups >= 5
                         || count.messages)
@@ -239,15 +298,19 @@ impl History {
                             Content::Exchange {
                                 groups: count.groups,
                                 edits: count.edits,
+                                categories: std::mem::take(&mut count.categories),
                             },
                         )
                         .fold(key, open),
                     );
                 }
-                if !open {
+                if !single && !open {
                     continue;
                 }
-                if g.step == Step::Message && (1..5).contains(&count.groups) {
+                if g.step == Step::Message
+                    && count.groups > 0
+                    && (!self.detailed || count.groups < 5)
+                {
                     let key = Fold::Messages(g.exchange);
                     let show = choice(key, false) || count.reveal_messages;
                     if !count.messages_shown {
@@ -260,7 +323,11 @@ impl History {
                 }
             }
             if items.len() > 1 {
-                let key = Fold::Group(g.items[0]);
+                let key = if self.detailed {
+                    Fold::Group(g.items[0])
+                } else {
+                    Fold::Category(first)
+                };
                 let open =
                     choice(key, false) || selected.is_some_and(|i| items.binary_search(&i).is_ok());
                 rows.push(
@@ -280,6 +347,10 @@ impl History {
             }
             for &i in items {
                 let mut line = Line::new(i, Content::Event(g.step));
+                // Les sous-agents et le curseur ne doivent pas disperser une catégorie dépliée.
+                if !self.detailed {
+                    line.order = first;
+                }
                 if matches!(g.step, Step::Request | Step::Answer | Step::Message) {
                     let key = Fold::Message(i);
                     line = line.fold(key, choice(key, false));
@@ -295,7 +366,7 @@ impl History {
             rows.push(Line::new(i, Content::Technical));
         }
         if !tr.lanes.is_empty() || selected.is_some() {
-            rows.sort_by_key(|r| r.event);
+            rows.sort_by_key(|r| r.order);
         }
         rows
     }
@@ -321,7 +392,7 @@ impl Timeline {
         let rows = h.lines(tr, range);
         if rows != h.rows {
             let top = h.scroll.logical_scroll_top();
-            let before = h.rows.get(top.item_ix).copied();
+            let before = h.rows.get(top.item_ix);
             h.scroll.reset(rows.len());
             if let Some(old) = before
                 && let Some(item_ix) = rows.iter().position(|r| {

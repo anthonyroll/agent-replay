@@ -150,6 +150,7 @@ impl Browser {
         cx.spawn(async move |view, cx| {
             let result = read.await;
             let _ = view.update(cx, |view, cx| {
+                let detailed = view.indicators.detailed;
                 let timeline = &mut view.browser(harness).timeline;
                 if timeline
                     .pending
@@ -158,6 +159,7 @@ impl Browser {
                 {
                     timeline.pending = None;
                     timeline.trace = result;
+                    timeline.history.detailed = detailed;
                     if let Some((at, identity)) = target
                         && let Some(trace) = &timeline.trace
                     {
@@ -325,6 +327,15 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
 }
 
 impl Timeline {
+    pub(super) fn set_detailed(&mut self, detailed: bool) {
+        self.expanded = None;
+        self.history.detailed = detailed;
+        if !detailed {
+            self.history.journal = false;
+        }
+        self.refresh_history(self.history.revealed.is_some());
+    }
+
     pub(super) fn showing_charts(&self) -> bool {
         !self.inventory && (self.inspection.is_none() || self.context_back.is_some())
     }

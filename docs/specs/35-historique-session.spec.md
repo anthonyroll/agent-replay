@@ -26,13 +26,13 @@ Réserver la couleur aux repères utiles. Bleu pour la sélection, violet pour l
 - Identifier **Vous** par une icône, le harness par son logo et son nom, chaque sous-agent par un symbole et son nom disponible. Maintenir le fil vertical entre les étapes. Utiliser des verbes concrets et des quantités vérifiables. Afficher la durée d’un groupe uniquement si elle est établie.
 - Conserver les modifications, appels de skills, lancements de sous-agents, changements de modèle, compactages et erreurs. Masquer les mises à jour de compteurs et les demandes de permission ordinaires. Signaler un refus s’il bloque effectivement une action.
 - Le mode détaillé enrichit le même historique avec les pistes disponibles, heures précises, outils, mesures, identifiants et provenance. Proposer **Voir le journal technique** sur demande explicite, y compris pour les événements non reconnus. Conserver la sélection en changeant de mode. Le réglage de fenêtre reste indépendant.
-- Utiliser `HH:mm` dans le fuseau de l’utilisateur, celui du système par défaut, pour la timeline et l’historique. Insérer la date seulement au changement de jour local. Donner l’horodatage complet avec décalage au survol et au focus. En cas d’échec de détection, signaler « UTC (fuseau inconnu) ». Conserver les instants d’origine pour le tri, le zoom et les durées. Cette évolution remplace l’affichage UTC actuel de la timeline.
+- En mode simple, afficher la date locale de début de session et son ancienneté, par exemple « 16 déc. 2026 · il y a 2 h ». À défaut de début connu, utiliser le premier événement daté. Le déplacement du curseur ne change pas cette date. Utiliser `HH:mm` pour les événements et séparer les journées locales. Réserver les horodatages complets avec décalage au mode détaillé et au journal technique. En cas d’échec de détection, signaler « UTC (fuseau inconnu) ». Conserver les instants d’origine pour le tri, le zoom et les durées.
 
 ### Regroupement et exceptions
 
-- Regrouper uniquement des actions consécutives de même nature dans le même échange et le même fil, notamment lectures, recherches, éditions, commandes et appels MCP. Séparer les groupes à chaque changement d’action ou repère important. À heure égale, conserver l’ordre du journal. Un fichier lu trente fois représente trente lectures d’un fichier.
-- Compter les groupes après regroupement. Jusqu’à quatre, les montrer. Dès cinq, replier par défaut le bloc d’actions avec son nombre de groupes et les résultats connus. La demande, la réponse, les erreurs, les compactages et les changements de modèle restent visibles. Le lecteur peut replier ou déplier manuellement chaque échange.
-- Réunir les échecs identiques consécutifs d’une même opération avec leur nombre et l’accès à chaque tentative. Conserver l’erreur même après correction. Annoncer sa résolution seulement si une réussite ultérieure est rattachée à cette opération.
+- En mode simple, résumer les actions de chaque échange sur une ligne repliée, par catégorie, même si elles alternent. Limiter les comptes au fil et à la période affichés. Regrouper les erreurs de l’échange sur une ligne dépliable sans les déclarer identiques. Garder les refus bloquants, les compactages et les changements de modèle visibles. Laisser les pauses sur la timeline horizontale.
+- En mode détaillé, regrouper uniquement des actions consécutives de même nature dans le même échange et le même fil. Jusqu’à quatre groupes, les montrer. Dès cinq, replier le bloc d’actions avec le nombre de groupes et les résultats connus. Réunir les échecs identiques consécutifs d’une même opération avec accès à chaque tentative.
+- À heure égale, conserver l’ordre du journal dans chaque catégorie. Un fichier lu trente fois représente trente lectures d’un fichier. Conserver l’erreur même après correction. Annoncer sa résolution seulement si une réussite ultérieure est rattachée à cette opération.
 - Donner à chaque [sous-agent](26-sous-agents.spec.md) une sous-branche repliée par défaut, reliée à sa propre piste. Afficher le nombre d’erreurs sur la branche et rendre chaque erreur directement accessible, même si les actions du parent sont repliées. Garder séparés les fils sans parent attesté. Éviter les doubles comptes et préserver les chevauchements.
 
 Exemple fictif d’un échange replié. Les détails de l’échec restent consultables après la réussite.
@@ -40,8 +40,8 @@ Exemple fictif d’un échange replié. Les détails de l’échec restent consu
 ```text
 14:02  ● Vous       Corrige le filtre par projet.
        │
-       ├─ ▸ 6 groupes d’actions · 3 fichiers modifiés
-14:04  ├─ ▸ Sous-agent · Vérification · 1 erreur
+       ├─ ▸ 4 lectures · 2 commandes · 3 éditions
+       ├─ ▸ Sous-agent · Vérification · 1 erreur
 14:05  ├─ ◇ Compactage du contexte
 14:06  ├─ ✓ Test du filtre réussi après correction
 14:07  ● Copilot    Le filtre conserve le projet sélectionné.
@@ -74,7 +74,7 @@ Sur une session fictive longue déjà chargée, mesurer séparément le temps po
 ### Critères d’acceptation
 
 - [ ] En mode simple, une demande longue occupe deux lignes et sa réponse trois avant dépliage. Les messages intermédiaires, permissions ordinaires et compteurs ne saturent pas le fil. Un refus bloquant reste visible.
-- [ ] Trente lectures consécutives forment un groupe. Lecture, édition, lecture en forment trois. Quatre groupes restent visibles et cinq se replient sans masquer les repères importants.
+- [ ] En mode simple, lecture, édition, lecture donnent « 2 lectures · 1 édition ». En mode détaillé, ces actions forment trois groupes. Quatre groupes y restent visibles et cinq se replient sans masquer les repères importants.
 - [ ] Quinze échecs identiques forment une entrée dépliable de quinze tentatives. Une réussite sans lien ne les marque pas comme résolus.
 - [ ] Deux sous-agents simultanés gardent leurs propres branches et pistes. Une erreur d’un enfant replié reste dénombrée et accessible sur le bon fil.
 - [ ] Survol et focus ne déplacent pas la vue. Une sélection révèle la bonne branche dans les deux sens, y compris à horodatage égal, et respecte les autres replis.

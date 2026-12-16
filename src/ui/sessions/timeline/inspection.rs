@@ -151,13 +151,22 @@ fn number(n: u64) -> String {
     text
 }
 
-pub(super) fn current(trace: &Trace, cursor: usize, zone: &jiff::tz::TimeZone) -> String {
+pub(super) fn current(
+    trace: &Trace,
+    cursor: usize,
+    zone: &jiff::tz::TimeZone,
+    precise: bool,
+) -> String {
     let Some((source, reading)) = trace.reading(cursor) else {
         return "Occupation inconnue · aucun relevé daté applicable".into();
     };
     let mut text = format!(
         "{} · {} tokens observés",
-        crate::ui::time::stamp(source, zone),
+        if !precise && let Some(at) = source.at {
+            crate::ui::time::clock(at, zone)
+        } else {
+            crate::ui::time::stamp(source, zone)
+        },
         number(reading.tokens)
     );
     if let Some(limit) = reading.limit {
@@ -195,7 +204,7 @@ fn compaction(
         if let Some(tokens) = declared {
             format!("{name} {} tokens · compactage", number(tokens))
         } else if let Some(i) = index {
-            format!("{name} · {}", current(tr, i, &view.time_zone))
+            format!("{name} · {}", current(tr, i, &view.time_zone, true))
         } else {
             format!("{name} inconnu")
         }
@@ -270,16 +279,19 @@ impl Timeline {
         let button = |id: &'static str, text: &'static str, action: Action| {
             control(id.into(), text.into(), action, cx)
         };
-        let mut content = div()
-            .pb_6()
-            .child(p.status("context-current", current(tr, self.cursor, &view.time_zone)));
+        let mut content = div().pb_6().child(p.status(
+            "context-current",
+            current(tr, self.cursor, &view.time_zone, true),
+        ));
         let history = tr.history(selected.agent);
         let peak = history
             .and_then(|h| h.peak)
             .map_or_else(|| "inconnu".into(), number);
         let initial = history.and_then(|h| h.initial);
         let start = match initial {
-            Some(i) if i <= self.cursor => format!("Initial · {}", current(tr, i, &view.time_zone)),
+            Some(i) if i <= self.cursor => {
+                format!("Initial · {}", current(tr, i, &view.time_zone, true))
+            }
             Some(_) => "Avant le relevé initial".into(),
             None => "État initial inconnu".into(),
         };
