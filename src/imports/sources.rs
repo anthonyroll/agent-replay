@@ -1,8 +1,9 @@
 use super::{
-    Harness, Library, Session, antigravity, claude, codex, copilot,
+    Harness, Library, Session, Systems, antigravity, claude, codex, copilot,
     edition::Record,
     index::{self, Kind, Source},
     otel,
+    profiles::Profiles,
 };
 use serde_json::Value;
 use std::{
@@ -60,24 +61,6 @@ impl Sources {
         }
     }
 
-    fn copilot_profiles() -> impl Iterator<Item = PathBuf> {
-        let home = env::var_os("COPILOT_HOME")
-            .filter(|value| !value.is_empty())
-            .map(|value| local_path(&value.to_string_lossy()))
-            .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".copilot")));
-        // Sous WSL, ne jamais parcourir les profils des autres utilisateurs de Windows.
-        let windows = env::current_dir()
-            .ok()
-            .and_then(|cwd| windows_profile(&cwd).map(|p| p.join(".copilot")));
-        [home, windows].into_iter().flatten()
-    }
-
-    fn discover(&mut self) {
-        self.journals
-            .extend(Self::copilot_profiles().map(|p| p.join("session-state")));
-        self.journals.retain(|p| p.is_dir());
-    }
-
     // L'autorisation vient des dossiers choisis au lancement ou du profil
     // qui contient réellement le journal. Le journal ne peut pas la définir.
     pub(super) fn instruction_roots(&self, journal: &Source) -> Option<(PathBuf, Option<PathBuf>)> {
@@ -100,14 +83,19 @@ impl Sources {
             }
             return Some((dir, None));
         }
-        let profile = if codex {
-            codex::profiles().find(|p| journal.path.starts_with(p))?
+        let profiles = Profiles::current(true);
+        let harness = if codex {
+            Harness::Codex
         } else {
-            Self::copilot_profiles().find(|p| journal.path.starts_with(p))?
+            Harness::Copilot
         };
-        let home = windows_profile(&profile)
-            .map(Path::to_owned)
-            .or_else(|| env::var_os("HOME").map(PathBuf::from))?;
+        let profile = profiles
+            .bases(harness)
+            .find(|p| journal.path.starts_with(p))?;
+        let home = profiles
+            .windows
+            .filter(|p| profile.starts_with(p))
+            .or(profiles.home)?;
         Some((home, codex.then_some(profile)))
     }
 
@@ -161,28 +149,43 @@ impl Sources {
     fn resolve(mut self, harness: Harness, directory: Option<&Path>) -> Library {
         let mut warnings = Vec::new();
         let discover = self.initial().is_none();
+        let profiles = Profiles::current(discover);
         if discover {
-            self.exports.extend(discovered_export());
-        }
-        let cache = directory.and_then(|dir| index::entry(dir, harness, self.inputs()).ok());
-        if discover {
+            self.exports
+                .extend(discovered_export().and_then(|p| profiles.export(p)));
+            let directory = |p| profiles.directory(p, &mut warnings);
             match harness {
-                Harness::Copilot => self.discover(),
-                Harness::Codex => self.codex = codex::discover(),
+                Harness::Copilot => {
+                    self.journals = profiles
+                        .bases(harness)
+                        .map(|p| p.join("session-state"))
+                        .filter_map(directory)
+                        .collect()
+                }
+                Harness::Codex => {
+                    self.codex = profiles
+                        .bases(harness)
+                        .flat_map(|p| [p.join("sessions"), p.join("archived_sessions")])
+                        .filter_map(directory)
+                        .collect()
+                }
                 Harness::Claude => {
-                    self.claude = profiles()
+                    self.claude = profiles
+                        .homes()
                         .map(|p| p.join(".claude/projects"))
-                        .filter(|p| p.is_dir())
+                        .filter_map(directory)
                         .collect()
                 }
                 Harness::Antigravity => {
-                    self.antigravity = profiles()
+                    self.antigravity = profiles
+                        .homes()
                         .flat_map(|p| antigravity::roots(&p.join(".gemini")))
-                        .filter(|p| p.is_dir())
+                        .filter_map(directory)
                         .collect()
                 }
             }
         }
+        let cache = directory.and_then(|dir| index::entry(dir, harness, self.inputs()).ok());
         let journals = match harness {
             Harness::Codex => Some((Kind::Codex, codex::files(self.codex, &mut warnings))),
             Harness::Claude => Some((Kind::Claude, claude::files(self.claude, &mut warnings))),
@@ -192,37 +195,37 @@ impl Sources {
             )),
             Harness::Copilot => None,
         };
-        if let Some((kind, paths)) = journals {
-            let files = paths
+        let files = if let Some((kind, paths)) = journals {
+            paths
                 .into_iter()
-                .map(|path| Source::new(path, kind))
-                .collect();
-            return index::open(cache, harness, files, warnings);
-        }
-        let mut files = Vec::new();
-        for path in self.journals {
-            match journal_files(&path) {
-                Ok(paths) => files.extend(paths.into_iter().map(|p| Source::new(p, Kind::Copilot))),
-                Err(error) => warnings.push(format!("Dossier Copilot inaccessible ({error}).")),
+                .map(|path| Source::new(path, kind, &profiles))
+                .collect()
+        } else {
+            let mut files = Vec::new();
+            for path in self.journals {
+                match journal_files(&path) {
+                    Ok(paths) => files.extend(
+                        paths
+                            .into_iter()
+                            .map(|p| Source::new(p, Kind::Copilot, &profiles)),
+                    ),
+                    Err(error) => warnings.push(format!("Dossier Copilot inaccessible ({error}).")),
+                }
             }
+            files.extend(
+                self.exports
+                    .into_iter()
+                    .map(|p| Source::new(p, Kind::Export, &profiles)),
+            );
+            files
+        };
+        let mut library = index::open(cache, harness, files, warnings);
+        if discover {
+            library.installed = profiles.installation(harness);
+            library.windows_unavailable = profiles.wsl && profiles.windows.is_none();
         }
-        files.extend(
-            self.exports
-                .into_iter()
-                .map(|p| Source::new(p, Kind::Export)),
-        );
-        index::open(cache, harness, files, warnings)
+        library
     }
-}
-
-pub(super) fn profiles() -> impl Iterator<Item = PathBuf> {
-    let home = env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute());
-    let windows = env::current_dir()
-        .ok()
-        .and_then(|cwd| windows_profile(&cwd).map(Path::to_owned));
-    home.into_iter().chain(windows)
 }
 
 fn discovered_export() -> Option<PathBuf> {
@@ -237,6 +240,7 @@ fn discovered_export() -> Option<PathBuf> {
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 pub(super) struct Contribution {
     pub files: Vec<Source>,
+    pub readable: Option<Systems>,
     pub sessions: Vec<Session>,
     pub warnings: Vec<String>,
     #[serde(skip)]
@@ -261,8 +265,10 @@ impl Contribution {
                 return part;
             }
         };
+        part.readable = journal.is_ok().then_some(first.system);
         match journal {
             Ok(Some(mut session)) => {
+                session.set_system(first.system);
                 if !warnings.is_empty() {
                     session.mark_incomplete();
                 }
@@ -281,13 +287,15 @@ impl Contribution {
 
     fn read_exports(&mut self) {
         let mut traces = otel::Reader::default();
-        let mut read_export = false;
         for file in &self.files {
+            traces.system = file.system;
             match import_while(&file.path, 0, &mut self.warnings, |span, _| {
                 traces.push(span);
                 true
             }) {
-                Ok(()) => read_export = true,
+                Ok(()) => {
+                    self.readable = Some(file.system.union(self.readable.unwrap_or_default()))
+                }
                 Err(error) => self.failed |= !file.confirmed_missing(&error),
             }
         }
@@ -298,7 +306,7 @@ impl Contribution {
                 session.mark_incomplete();
             }
         }
-        if read_export && self.sessions.is_empty() {
+        if self.readable.is_some() && self.sessions.is_empty() {
             self.warnings
                 .push("Aucune session identifiable dans les exports OpenTelemetry.".into());
         } else if incomplete {
@@ -321,11 +329,6 @@ fn read_copilot(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option<Se
         warnings.push("Journal Copilot sans identifiant de session unique.".into());
     }
     Ok(session)
-}
-
-pub(super) fn windows_profile(cwd: &Path) -> Option<&Path> {
-    let users = Path::new("/mnt/c/Users");
-    cwd.ancestors().find(|p| p.parent() == Some(users))
 }
 
 pub(crate) fn local_path(value: &str) -> PathBuf {
@@ -577,10 +580,5 @@ mod tests {
             local_path(r"C:\Users\Jean Dupont\events.jsonl"),
             Path::new("/mnt/c/Users/Jean Dupont/events.jsonl")
         );
-        assert_eq!(
-            windows_profile(Path::new("/mnt/c/Users/Ada/code")),
-            Some(Path::new("/mnt/c/Users/Ada"))
-        );
-        assert_eq!(windows_profile(Path::new("/home/ada/code")), None);
     }
 }

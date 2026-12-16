@@ -1228,7 +1228,11 @@ async fn harness_tabs_keep_their_name_and_keyboard_path_without_installations(
             Harness::ALL.to_vec(),
         ] {
             view.update(cx, |view, cx| {
-                view.installed.clone_from(&installed);
+                for browser in view.all_browsers_mut() {
+                    browser.library.get_or_insert_default().installed = installed
+                        .contains(&browser.harness)
+                        .then_some(crate::imports::Systems::WSL);
+                }
                 cx.notify();
             });
             window.render_frame(cx);
@@ -2151,11 +2155,7 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
             Some("Aucun résultat")
         );
         click_label(window, "Sous-agents (2)", cx);
-        click_label(
-            window,
-            "Ouvrir le sous-agent Calcul · demo-calcul · gpt-5.4-mini · taxe.rs, taxe_test.rs · — tokens · 2 éditions",
-            cx,
-        );
+        window.click("agent-track-demo-calcul", cx);
         click_label(window, "Modifications", cx);
         reopen(window, cx);
     })
@@ -2169,11 +2169,7 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
             Some("Aucun résultat")
         );
         window.click("agents-back", cx);
-        click_label(
-            window,
-            "Ouvrir le sous-agent Tests · demo-tests · gpt-5.4 · panier.rs · — tokens · 1 édition",
-            cx,
-        );
+        window.click("agent-track-demo-tests", cx);
         click_label(window, "Modifications", cx);
         reopen(window, cx);
     })
@@ -3192,6 +3188,199 @@ async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_sour
         assert_eq!(window.find("review-document").label(), claude.to_str());
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn wsl_recent_and_selected_thread_keep_their_own_sources(cx: &mut TestAppContext) {
+    use std::{env, fs, os::unix::fs::PermissionsExt, path::PathBuf, process::Command};
+
+    let Some(root) = env::var_os("AGENT_REPLAY_TEST_UI_WSL") else {
+        let dir = crate::imports::Fixtures::new();
+        let status = Command::new(env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "ui::sessions::interaction::wsl_recent_and_selected_thread_keep_their_own_sources",
+            ])
+            .env_clear()
+            .env("HOME", dir.0.join("linux"))
+            .env("USERPROFILE", dir.0.join("mnt/c/Users/Ada"))
+            .env("WSL_DISTRO_NAME", "test")
+            .env("XDG_CACHE_HOME", dir.0.join("cache"))
+            .env("AGENT_REPLAY_TEST_DRIVES", dir.0.join("mnt"))
+            .env("AGENT_REPLAY_TEST_UI_WSL", &dir.0)
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    };
+    let root = PathBuf::from(root);
+    let local = root.join("linux/.codex/sessions");
+    let windows = root.join("mnt/c/Users/Ada/.codex/archived_sessions");
+    let copy = windows.join("rollout-copy.jsonl");
+    let bin = root.join("linux/.local/bin/codex");
+    fs::create_dir_all(bin.parent().unwrap()).unwrap();
+    fs::write(&bin, "simulation").unwrap();
+    fs::set_permissions(bin, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::copy(
+        root.join("linux/.local/bin/codex"),
+        root.join("linux/.local/bin/copilot"),
+    )
+    .unwrap();
+    fs::create_dir_all(&local).unwrap();
+    fs::create_dir_all(&windows).unwrap();
+    fs::write(local.join("rollout-original.jsonl"), CLI).unwrap();
+    fs::write(&copy, CLI).unwrap();
+    fs::write(
+        local.join("rollout-agent.jsonl"),
+        include_str!("../../../tests/fixtures/codex/sessions/2026/12/10/rollout-taxes.jsonl")
+            .replace("demo-panier", "recent"),
+    )
+    .unwrap();
+    fs::write(
+        windows.join("rollout-latest.jsonl"),
+        CLI.replace("demo-terminal", "recent")
+            .replace("2026-12-10", "2026-12-11"),
+    )
+    .unwrap();
+    for (interface, mouse) in [(0, true), (1, false), (0, false), (1, true)] {
+        let (handle, view) = open_fixture(
+            cx,
+            820.,
+            480.,
+            Appearance {
+                interface,
+                code: interface,
+            },
+            0,
+        )
+        .await;
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, cx| {
+                v.sources = Sources::default();
+                v.page = Page::Home;
+                v.reload(cx);
+            });
+            window.render_frame(cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let recent = window.find("recent-codex");
+            let label = recent.label().unwrap();
+            let empty = window.find("recent-copilot");
+            assert!(
+                empty
+                    .label()
+                    .unwrap()
+                    .contains("Installé · WSL · Aucune session")
+            );
+            for expected in [
+                "Installé · WSL",
+                "Journaux · WSL + Windows",
+                "Codex CLI · Windows",
+            ] {
+                assert!(label.contains(expected), "{label}");
+            }
+            assert!(recent.bounds().right() <= px(820.));
+            activate(window, cx, mouse, "recent-codex");
+            let rows = window
+                .within("session-list")
+                .find_all_by_role(Role::ListBoxOption);
+            assert_eq!(rows.len(), 2);
+            assert_eq!(rows[0].selected(), Some(true));
+            assert!(rows[0].label().unwrap().contains("Codex CLI · Windows"));
+            let copied = rows[1].label().unwrap().to_owned();
+            assert!(copied.contains("Codex CLI · WSL + Windows"));
+            if mouse {
+                click_label(window, "Sous-agents (1)", cx);
+                let agents = window
+                    .within("agent-list")
+                    .find_all_by_role(Role::ListBoxOption);
+                assert!(agents[0].label().unwrap().ends_with(" · Windows"));
+                assert!(agents[1].label().unwrap().ends_with(" · WSL"));
+                click_label(window, &copied, cx);
+                click_label(window, "Modifications", cx);
+            } else {
+                window.press("down", cx);
+                window.press("tab", cx);
+                window.press("right", cx);
+                window.press("enter", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        for (step, expected) in ["WSL + Windows", "WSL", "WSL + Windows"]
+            .into_iter()
+            .enumerate()
+        {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                let rows = window
+                    .within("session-list")
+                    .find_all_by_role(Role::ListBoxOption);
+                assert_eq!(rows.len(), 2);
+                assert_eq!(rows[1].selected(), Some(true));
+                let label = rows[1].label().unwrap();
+                assert!(
+                    label.contains(&format!("Codex CLI · {expected}, 1 édition")),
+                    "{label}"
+                );
+                assert!(label.contains("demo-terminal"));
+                assert!(window.find_by_label("Lignes du diff").visible());
+                match step {
+                    0 => fs::remove_file(&copy).unwrap(),
+                    1 => fs::write(&copy, CLI).unwrap(),
+                    _ => return,
+                }
+                window.press("ctrl-r", cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        }
+        let account = root.join("mnt/c/Users/Ada");
+        let offline = root.join("offline");
+        fs::rename(&account, &offline).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            click_label(window, "Accueil", cx);
+            window.press("ctrl-r", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(
+                window
+                    .find("windows-unavailable")
+                    .label()
+                    .unwrap()
+                    .contains("au lancement")
+            );
+            assert!(
+                window
+                    .find("recent-codex")
+                    .label()
+                    .unwrap()
+                    .contains("Codex CLI · WSL")
+            );
+            fs::rename(&offline, &account).unwrap();
+            window.click("reload-all", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("windows-unavailable").is_none());
+            assert!(
+                window
+                    .find("recent-codex")
+                    .label()
+                    .unwrap()
+                    .contains("Codex CLI · Windows")
+            );
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

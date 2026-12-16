@@ -79,7 +79,6 @@ pub(super) struct AgentReplay {
     codex: Browser,
     claude: Browser,
     antigravity: Browser,
-    installed: Vec<Harness>,
     appearance: Appearance,
     preferences: Option<std::path::PathBuf>,
     indicators: theme::Indicators,
@@ -99,18 +98,6 @@ impl AgentReplay {
         #[cfg(test)]
         if measurement::active() {
             view.page = Page::Home;
-        }
-        if view.sources.initial().is_none() {
-            let sources = view.sources.clone();
-            let detection = cx.background_spawn(async move { sources.installations() });
-            cx.spawn(async move |view, cx| {
-                let installed = detection.await;
-                let _ = view.update(cx, |view, cx| {
-                    view.installed = installed;
-                    cx.notify();
-                });
-            })
-            .detach();
         }
         view.reload(cx);
         view
@@ -165,7 +152,6 @@ impl AgentReplay {
             codex: Browser::new(Harness::Codex).with_search(window, cx),
             claude: Browser::new(Harness::Claude).with_search(window, cx),
             antigravity: Browser::new(Harness::Antigravity).with_search(window, cx),
-            installed: Vec::new(),
             appearance,
             preferences: None,
             indicators: Default::default(),
@@ -361,7 +347,13 @@ impl AgentReplay {
                         view.selection_changed(cx);
                     }));
                 match page {
-                    Page::Harness(harness) if !self.installed.contains(&harness) => {
+                    Page::Harness(harness)
+                        if Self::browsers_for(self.all_browsers(), harness)
+                            .0
+                            .library
+                            .as_ref()
+                            .is_none_or(|lib| lib.installed.is_none()) =>
+                    {
                         tab.child(brand(harness, 1.125, fg))
                     }
                     Page::Harness(harness) => tab.child(brand(harness, 1.125, p.text)).child(label),

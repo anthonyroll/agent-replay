@@ -1,24 +1,20 @@
-use super::{Harness, Sources, sources::profiles};
-use std::{
-    env,
-    os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
-};
+use super::{Harness, Systems, profiles::Profiles};
+use std::{env, os::unix::fs::PermissionsExt, path::PathBuf};
 
-impl Sources {
-    pub(crate) fn installations(&self) -> Vec<Harness> {
-        if self.initial().is_some() {
-            return Vec::new();
-        }
-        let homes: Vec<_> = profiles().collect();
+impl Profiles {
+    pub(super) fn installation(&self, harness: Harness) -> Option<Systems> {
         let path = env::var_os("PATH").unwrap_or_default();
-        detect(&homes, env::split_paths(&path))
+        detect(self, harness, env::split_paths(&path))
     }
 }
 
-fn detect(homes: &[PathBuf], path: impl Iterator<Item = PathBuf>) -> Vec<Harness> {
-    let mut directories = homes
-        .iter()
+fn detect(
+    profiles: &Profiles,
+    harness: Harness,
+    path: impl Iterator<Item = PathBuf>,
+) -> Option<Systems> {
+    let directories = profiles
+        .homes()
         .flat_map(|home| {
             [
                 ".local/bin",
@@ -31,42 +27,40 @@ fn detect(homes: &[PathBuf], path: impl Iterator<Item = PathBuf>) -> Vec<Harness
             ]
             .map(|dir| home.join(dir))
         })
-        .collect::<Vec<_>>();
-    directories.extend(path.filter(|dir| {
-        dir.is_absolute()
-            && (!dir.starts_with("/mnt/c/Users") || homes.iter().any(|home| dir.starts_with(home)))
-    }));
-    Harness::ALL
-        .into_iter()
-        .filter(|harness| {
-            let names: &[&str] = match harness {
-                Harness::Codex => &["codex", "codex.exe", "codex.cmd", "Codex.exe"],
-                Harness::Copilot => &["copilot", "copilot.exe", "copilot.cmd"],
-                Harness::Claude => &["claude", "claude.exe", "claude.cmd"],
-                Harness::Antigravity => &[
-                    "agy",
-                    "agy.exe",
-                    "antigravity",
-                    "Antigravity.exe",
-                    "Antigravity IDE.exe",
-                ],
-            };
-            directories
-                .iter()
-                .any(|dir| names.iter().any(|name| executable(&dir.join(name))))
+        .chain(path);
+    let names: &[&str] = match harness {
+        Harness::Codex => &["codex", "codex.exe", "codex.cmd", "Codex.exe"],
+        Harness::Copilot => &["copilot", "copilot.exe", "copilot.cmd"],
+        Harness::Claude => &["claude", "claude.exe", "claude.cmd"],
+        Harness::Antigravity => &[
+            "agy",
+            "agy.exe",
+            "antigravity",
+            "Antigravity.exe",
+            "Antigravity IDE.exe",
+        ],
+    };
+    directories
+        .filter(|dir| profiles.installation_path(dir))
+        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
+        .filter_map(|path| {
+            let meta = path.metadata().ok()?;
+            if !meta.is_file() || meta.permissions().mode() & 0o111 == 0 {
+                return None;
+            }
+            // Un lien Linux vers un exécutable Windows ne vaut pas deux installations.
+            let target = path.canonicalize().ok()?;
+            profiles
+                .installation_path(&target)
+                .then(|| profiles.system(&target))
         })
-        .collect()
-}
-
-fn executable(path: &Path) -> bool {
-    path.metadata()
-        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        .reduce(Systems::union)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::imports::Fixtures;
+    use crate::imports::{Fixtures, Sources};
     use std::fs;
 
     #[test]
@@ -77,7 +71,18 @@ mod tests {
         fs::create_dir_all(&bin).unwrap();
         fs::create_dir_all(home.join(".claude/projects")).unwrap();
         fs::write(home.join(".claude/projects/trace.jsonl"), "PROMPT_PRIVE").unwrap();
-        let detect_here = || detect(std::slice::from_ref(home), [bin.clone()].into_iter());
+        let profiles = Profiles {
+            home: Some(home.clone()),
+            windows: None,
+            wsl: false,
+            automatic: true,
+        };
+        let detect_here = || {
+            Harness::ALL
+                .into_iter()
+                .filter(|h| detect(&profiles, *h, [bin.clone()].into_iter()).is_some())
+                .collect::<Vec<_>>()
+        };
         assert!(detect_here().is_empty());
         for (i, name) in ["copilot", "codex", "claude", "agy"]
             .into_iter()
@@ -92,6 +97,6 @@ mod tests {
         let explicit =
             Sources::parse(["--claude".into(), bin.to_string_lossy().into_owned()].into_iter())
                 .unwrap();
-        assert!(explicit.installations().is_empty());
+        assert!(explicit.load(Harness::Claude).installed.is_none());
     }
 }

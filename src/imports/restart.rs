@@ -354,6 +354,7 @@ fn compare_threads(library: &Library, actual: &[Session], expected: &[Session]) 
         );
         assert_eq!(a.activity_at(), b.activity_at());
         assert_eq!(a.title, b.title);
+        assert_eq!(a.systems, b.systems);
         assert_eq!(a.stats.cache_ratio(), b.stats.cache_ratio());
         assert_eq!(a.stats.failure_ratio(), b.stats.failure_ratio());
         assert_eq!(a.stats.measures(), b.stats.measures());
@@ -687,7 +688,6 @@ fn explicit_file_after_discovery_restricts_all_libraries_even_after_refresh() {
         }
         return;
     }
-    // Isoler aussi le répertoire courant pour désactiver la découverte du profil Windows.
     let dir = Fixtures::new();
     let claude = dir.0.join(".claude/projects/projet");
     let agy = dir
@@ -715,6 +715,7 @@ fn explicit_file_after_discovery_restricts_all_libraries_even_after_refresh() {
         let status = Command::new(env::current_exe().unwrap())
             .args(["--exact", std::thread::current().name().unwrap()])
             .current_dir(&dir.0)
+            .env_clear()
             .env("HOME", &dir.0)
             .env("XDG_CACHE_HOME", &dir.0)
             .env(
@@ -727,6 +728,405 @@ fn explicit_file_after_discovery_restricts_all_libraries_even_after_refresh() {
             .status()
             .unwrap();
         assert!(status.success(), "{mode}");
+    }
+}
+
+#[test]
+fn wsl_discovers_only_the_current_windows_account_from_any_directory() {
+    if env::var_os("AGENT_REPLAY_TEST_WSL").is_some() {
+        let sources = Sources::default();
+        for harness in [Harness::Codex, Harness::Copilot] {
+            let library = sources.clone().open(harness);
+            assert!(library.warnings.is_empty(), "{:?}", library.warnings);
+            let ids: Vec<_> = library.sessions.iter().map(|s| s.id.as_str()).collect();
+            assert_eq!(ids, ["windows", "linux"], "{harness:?}");
+            assert_eq!(library.sessions[0].systems.label(), "Windows");
+            assert_eq!(library.sessions[1].systems.label(), "WSL");
+            let direct = sources.clone().load(harness);
+            compare_threads(&library, &library.sessions, &direct.sessions);
+        }
+        return;
+    }
+
+    let dir = Fixtures::new();
+    let home = dir.0.join("linux-user");
+    let windows = dir.0.join("mnt/c/Users/Ada Martin");
+    let other = dir.0.join("mnt/c/Users/linux-user");
+    for (profile, id, day) in [
+        (&home, "linux", 1),
+        (&windows, "windows", 2),
+        (&other, "private", 3),
+    ] {
+        let codex = profile.join(".codex/archived_sessions");
+        let copilot = profile.join(".copilot/session-state/fil");
+        fs::create_dir_all(&codex).unwrap();
+        fs::create_dir_all(&copilot).unwrap();
+        fs::write(codex.join("rollout-thread.jsonl"), format!(
+            r#"{{"type":"session_meta","payload":{{"id":"{id}","source":"cli","timestamp":"2026-12-0{day}T08:00:00Z"}}}}"#
+        )).unwrap();
+        fs::write(copilot.join("events.jsonl"), format!(
+            r#"{{"type":"session.start","timestamp":"2026-12-0{day}T08:00:00Z","data":{{"sessionId":"{id}"}}}}"#
+        )).unwrap();
+    }
+    let project = windows.join("project");
+    let private = other.join("project");
+    fs::create_dir(&project).unwrap();
+    fs::create_dir(&private).unwrap();
+    fs::copy(
+        "tests/fixtures/copilot/otel.jsonl",
+        private.join("private.jsonl"),
+    )
+    .unwrap();
+    std::os::unix::fs::symlink(&private, home.join("exports")).unwrap();
+    for cwd in [&home, &project, &dir.0, &private] {
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .current_dir(cwd)
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", dir.0.join("cache"))
+            .env("WSL_DISTRO_NAME", "test")
+            .env("AGENT_REPLAY_TEST_DRIVES", dir.0.join("mnt"))
+            .env("PATH", windows.join("AppData/Local/Microsoft/WindowsApps"))
+            .env(
+                "COPILOT_OTEL_FILE_EXPORTER_PATH",
+                home.join("exports/private.jsonl"),
+            )
+            .env("AGENT_REPLAY_TEST_WSL", "1")
+            .status()
+            .unwrap();
+        assert!(status.success(), "{cwd:?}");
+    }
+}
+
+#[test]
+fn wsl_copies_update_their_systems_without_duplicating_edits() {
+    if env::var_os("AGENT_REPLAY_TEST_COPIES").is_some() {
+        let windows = PathBuf::from(env::var_os("USERPROFILE").unwrap());
+        let home = PathBuf::from(env::var_os("HOME").unwrap());
+        for (harness, path, count) in [
+            (Harness::Codex, ".codex/sessions/rollout-cli.jsonl", 1),
+            (
+                Harness::Copilot,
+                ".copilot/session-state/fil/events.jsonl",
+                2,
+            ),
+        ] {
+            let original = home.join(path);
+            let copy = windows.join(path);
+            let check = |label: &str| {
+                let sources = Sources::default();
+                let library = sources.clone().open(harness);
+                let direct = sources.load(harness);
+                compare_threads(&library, &library.sessions, &direct.sessions);
+                assert_eq!(library.sessions.len(), 1);
+                let session = &library.sessions[0];
+                assert_eq!(session.systems.label(), label);
+                assert_eq!(session.changes.len(), count);
+                assert!(
+                    library
+                        .diff_request(&session.changes[0])
+                        .unwrap()
+                        .read()
+                        .is_some()
+                );
+            };
+            check("WSL + Windows");
+            fs::remove_file(&copy).unwrap();
+            check("WSL");
+            fs::hard_link(&original, &copy).unwrap();
+            check("WSL");
+            fs::remove_file(&copy).unwrap();
+            fs::copy(&original, &copy).unwrap();
+            check("WSL + Windows");
+            fs::remove_file(&original).unwrap();
+            check("Windows");
+            fs::copy(&copy, &original).unwrap();
+            check("WSL + Windows");
+        }
+        return;
+    }
+    let dir = Fixtures::new();
+    let home = dir.0.join("linux");
+    let windows = dir.0.join("mnt/c/Users/Ada");
+    for profile in [&home, &windows] {
+        for (source, path) in [
+            (
+                "tests/fixtures/codex/archived_sessions/rollout-cli.jsonl",
+                ".codex/sessions/rollout-cli.jsonl",
+            ),
+            (
+                "tests/fixtures/copilot/events.jsonl",
+                ".copilot/session-state/fil/events.jsonl",
+            ),
+        ] {
+            let target = profile.join(path);
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(source, target).unwrap();
+        }
+    }
+    for _ in 0..2 {
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", dir.0.join("cache"))
+            .env("WSL_INTEROP", "test")
+            .env("USERPROFILE", &windows)
+            .env("AGENT_REPLAY_TEST_DRIVES", dir.0.join("mnt"))
+            .env("AGENT_REPLAY_TEST_COPIES", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
+#[test]
+fn wsl_explicit_scope_and_rotated_exports_keep_only_contributing_systems() {
+    if env::var_os("AGENT_REPLAY_TEST_EXPORTS").is_some() {
+        let windows = PathBuf::from(env::var_os("USERPROFILE").unwrap());
+        let home = PathBuf::from(env::var_os("HOME").unwrap());
+        let codex = home.join(".codex/sessions/rollout-cli.jsonl");
+        let copilot = windows.join(".copilot/session-state/events.jsonl");
+        let export = home.join("otel.jsonl");
+        let child = windows.join("child.jsonl");
+        let unknown = home.parent().unwrap().join("detached.jsonl");
+        let explicit = |flag: &str, file: &Path| {
+            Sources::parse([flag.to_owned(), file.to_str().unwrap().to_owned()].into_iter())
+                .unwrap()
+        };
+        for (flag, file, expected, system) in [
+            ("--codex", &codex, Harness::Codex, "WSL"),
+            ("--copilot", &copilot, Harness::Copilot, "Windows"),
+            ("--otel", &export, Harness::Copilot, "WSL"),
+            ("--codex", &unknown, Harness::Codex, "Système inconnu"),
+        ] {
+            let broad = Sources::default();
+            assert_eq!(broad.clone().open(Harness::Codex).sessions.len(), 1);
+            let merged = broad.open(Harness::Copilot);
+            assert_eq!(merged.sessions.len(), 2);
+            assert_eq!(merged.sessions[0].systems.label(), "WSL + Windows");
+            assert_eq!(merged.sessions[1].systems.label(), "WSL");
+            for _ in 0..2 {
+                for harness in Harness::ALL {
+                    let sources = explicit(flag, file);
+                    let library = sources.clone().open(harness);
+                    let direct = sources.load(harness);
+                    compare_threads(&library, &library.sessions, &direct.sessions);
+                    if harness == expected {
+                        assert_eq!(library.sessions.len(), if flag == "--otel" { 2 } else { 1 });
+                        for s in &library.sessions {
+                            assert_eq!(s.systems.label(), system);
+                            assert_eq!(s.otel, flag == "--otel");
+                            assert_eq!(s.native, flag != "--otel");
+                        }
+                    } else {
+                        assert!(library.sessions.is_empty());
+                    }
+                }
+            }
+        }
+        let mixed = Sources::parse(
+            [
+                "--codex",
+                codex.to_str().unwrap(),
+                "--codex",
+                unknown.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let lib = mixed.clone().open(Harness::Codex);
+            assert_eq!(lib.sessions.len(), 1);
+            assert_eq!(lib.sessions[0].systems.label(), "WSL + Système inconnu");
+            assert_eq!(lib.journals.unwrap().label(), "WSL + Système inconnu");
+        }
+        let rotated = Sources::parse(
+            [
+                "--otel",
+                export.to_str().unwrap(),
+                "--otel",
+                child.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap();
+        for _ in 0..2 {
+            let lib = rotated.clone().open(Harness::Copilot);
+            let system = |id: &str| {
+                lib.sessions
+                    .iter()
+                    .find(|s| s.id == id)
+                    .unwrap()
+                    .systems
+                    .label()
+            };
+            assert_eq!(system("exemple-facturation"), "WSL");
+            assert_eq!(system("exemple-relecture"), "WSL + Windows");
+        }
+        let partial = Sources::parse(
+            [
+                "--otel",
+                export.to_str().unwrap(),
+                "--otel",
+                windows.to_str().unwrap(),
+            ]
+            .into_iter()
+            .map(String::from),
+        )
+        .unwrap()
+        .open(Harness::Copilot);
+        assert!(!partial.warnings.is_empty());
+        assert_eq!(partial.sessions.len(), 2);
+        assert_eq!(partial.journals, Some(super::Systems::WSL));
+        return;
+    }
+    let dir = Fixtures::new();
+    let home = dir.0.join("linux");
+    let windows = dir.0.join("mnt/c/Users/Ada");
+    for (fixture, target) in [
+        (
+            "codex/archived_sessions/rollout-cli.jsonl",
+            home.join(".codex/sessions/rollout-cli.jsonl"),
+        ),
+        (
+            "codex/archived_sessions/rollout-cli.jsonl",
+            dir.0.join("detached.jsonl"),
+        ),
+        (
+            "copilot/events.jsonl",
+            windows.join(".copilot/session-state/events.jsonl"),
+        ),
+        ("copilot/otel.jsonl", home.join("otel.jsonl")),
+        ("copilot/otel-child.jsonl", windows.join("child.jsonl")),
+    ] {
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(Path::new("tests/fixtures").join(fixture), target).unwrap();
+    }
+    for _ in 0..2 {
+        let status = Command::new(env::current_exe().unwrap())
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", dir.0.join("cache"))
+            .env("WSL_INTEROP", "test")
+            .env("USERPROFILE", &windows)
+            .env("COPILOT_OTEL_FILE_EXPORTER_PATH", home.join("otel.jsonl"))
+            .env("AGENT_REPLAY_TEST_DRIVES", dir.0.join("mnt"))
+            .env("AGENT_REPLAY_TEST_EXPORTS", "1")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+}
+
+#[test]
+fn wsl_refresh_retries_windows_and_distinguishes_installations_from_history() {
+    use super::Systems;
+    use std::os::unix::fs::PermissionsExt;
+
+    if let Ok(mode) = env::var("AGENT_REPLAY_TEST_RECOVERY") {
+        let windows = PathBuf::from(env::var_os("USERPROFILE").unwrap());
+        let sources = Sources::default();
+        let open = |harness| sources.clone().open(harness);
+        let local = open(Harness::Copilot);
+        assert_eq!(local.sessions.len(), 1);
+        assert_eq!(local.windows_unavailable, mode != "linux");
+        assert_eq!(local.installed, None);
+        let empty = open(Harness::Codex);
+        assert!(empty.sessions.is_empty());
+        assert_eq!(
+            empty.installed,
+            Some(if mode == "linux" {
+                Systems::LINUX
+            } else {
+                Systems::WSL
+            })
+        );
+        assert_eq!(empty.journals, None);
+        if mode == "reconnect" {
+            fs::rename(windows.with_file_name("offline"), &windows).unwrap();
+            let alias = PathBuf::from(env::var_os("HOME").unwrap()).join(".local/bin/copilot");
+            std::os::unix::fs::symlink(
+                windows.join("AppData/Local/Microsoft/WindowsApps/copilot.exe"),
+                alias,
+            )
+            .unwrap();
+            let codex = open(Harness::Codex);
+            assert!(!codex.windows_unavailable);
+            assert_eq!(codex.installed, Some(Systems::WSL));
+            assert_eq!(codex.journals, Some(Systems::WINDOWS));
+            assert_eq!(codex.sessions.len(), 1);
+            let copilot = open(Harness::Copilot);
+            assert_eq!(copilot.installed, Some(Systems::WINDOWS));
+            assert_eq!(copilot.journals, Some(Systems::WSL));
+            assert!(copilot.warnings.is_empty());
+        }
+        return;
+    }
+    let dir = Fixtures::new();
+    let home = dir.0.join("home/ada");
+    let guest_bin = dir.0.join("home/guest/.local/bin");
+    let windows = dir.0.join("mnt/c/Users/Ada");
+    let other = windows.with_file_name("Guest");
+    for (profile, path, source) in [
+        (
+            &home,
+            ".copilot/session-state/events.jsonl",
+            "copilot/events.jsonl",
+        ),
+        (
+            &windows,
+            ".codex/sessions/rollout-cli.jsonl",
+            "codex/archived_sessions/rollout-cli.jsonl",
+        ),
+        (
+            &other,
+            ".codex/sessions/rollout-cli.jsonl",
+            "codex/archived_sessions/rollout-cli.jsonl",
+        ),
+    ] {
+        let file = profile.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::copy(Path::new("tests/fixtures").join(source), file).unwrap();
+    }
+    let apps = "AppData/Local/Microsoft/WindowsApps";
+    for exe in [
+        home.join(".local/bin/codex"),
+        guest_bin.join("copilot"),
+        windows.join(apps).join("copilot.exe"),
+        other.join(apps).join("copilot.exe"),
+    ] {
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, "simulation").unwrap();
+        fs::set_permissions(exe, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    for mode in ["ambiguous", "linux", "reconnect"] {
+        let mut command = Command::new(env::current_exe().unwrap());
+        command
+            .args(["--exact", std::thread::current().name().unwrap()])
+            .env_clear()
+            .env("HOME", &home)
+            .env("XDG_CACHE_HOME", dir.0.join("cache"))
+            .env("USERPROFILE", &windows)
+            .env("AGENT_REPLAY_TEST_DRIVES", dir.0.join("mnt"))
+            .env("AGENT_REPLAY_TEST_RECOVERY", mode);
+        if mode != "linux" {
+            command.env("WSL_DISTRO_NAME", "test");
+        }
+        if mode == "ambiguous" {
+            command.env(
+                "PATH",
+                env::join_paths([other.join(apps), guest_bin.clone()]).unwrap(),
+            );
+        } else if mode == "reconnect" {
+            fs::rename(&windows, windows.with_file_name("offline")).unwrap();
+            command.env("PATH", windows.join(apps));
+        }
+        assert!(command.status().unwrap().success(), "{mode}");
     }
 }
 

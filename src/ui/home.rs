@@ -51,7 +51,7 @@ impl AgentReplay {
             .max_w(rems(61.25))
             .w_full()
             .mx_auto()
-            .px_10()
+            .px_5()
             .py_4()
             .child(
                 row()
@@ -66,14 +66,22 @@ impl AgentReplay {
                     )
                     .child(refresh),
             )
+            .when(self.all_browsers().iter().any(|b| {
+                b.library.as_ref().is_some_and(|lib| lib.windows_unavailable)
+            }), |content| {
+                content.child(p.status(
+                    "windows-unavailable",
+                    "Profil Windows indéterminé ou inaccessible. Indique les sources au lancement ou réessaie avec Actualiser.",
+                ))
+            })
             .child(
                 row()
                     .border_x_1()
                     .border_color(gpui_kit::transparent_black())
-                    .px_4()
+                    .px_3()
                     .pb_2p5()
-                    .gap_4()
-                    .child(p.note("Source").w(rems(11.5)))
+                    .gap_3()
+                    .child(p.note("Source").w(rems(14.)))
                     .child(p.note("Session").flex_1())
                     .child(p.note("Dernière activité").w(rems(12.))),
             )
@@ -117,20 +125,36 @@ fn recent(
     let library = browser.library.as_ref();
     let latest = library.and_then(|lib| lib.sessions.get(lib.latest_index()?));
     let warning = library.and_then(|lib| lib.warnings.first());
-    let source = latest.map_or("Lecture locale", Session::source);
+    let installed = library
+        .and_then(|lib| lib.installed)
+        .map(|system| format!("Installé · {}", system.label()));
+    let journals = library
+        .and_then(|lib| lib.journals)
+        .map(|system| format!("Journaux · {}", system.label()));
+    let mut description = format!("Ouvrir {}", harness.label());
+    for evidence in [&installed, &journals].into_iter().flatten() {
+        description.push_str(" · ");
+        description.push_str(evidence);
+    }
     let brand = row()
-        .gap_4()
-        .w(rems(11.5))
+        .gap_3()
+        .w(rems(14.))
         .flex_shrink_0()
         .child(brand(harness, 1.75, p.text))
         .child(
             div()
                 .child(heading(harness.label()))
-                .child(p.note(source).mt_1()),
+                .when_some(installed, |d, text| d.child(p.note(text)))
+                .when_some(journals, |d, text| d.child(p.note(text))),
         );
-    let mut line = row().gap_4().px_4().min_h(rems(4.)).child(brand);
+    let mut line = row().gap_3().px_3().min_h(rems(4.5)).child(brand);
     if let Some(session) = latest {
         let summary = super::sessions::list::title(session, zone);
+        let source = format!("{} · {}", session.source(), session.systems.label());
+        description.push_str(&format!(" · {source} · {summary}"));
+        if !session.changes.is_empty() {
+            description.push_str(&format!(" · {}", short_id(session)));
+        }
         let mut details = session
             .models
             .iter()
@@ -162,9 +186,10 @@ fn recent(
                                 r.child(p.note(short_id(session)).flex_shrink_0())
                             }),
                     )
-                    .child(p.note(details).mt_1().truncate()),
+                    .child(p.note(source))
+                    .child(p.note(details).truncate()),
             )
-            .child(div().w(rems(10.)).child(date).child(p.note(time).mt_1()))
+            .child(div().w(rems(8.)).child(date).child(p.note(time).mt_1()))
             .child(p.note("›").w(rems(1.)).text_xl());
     } else {
         let state = if browser.loading {
@@ -174,8 +199,9 @@ fn recent(
         } else if library.is_some_and(|lib| !lib.sessions.is_empty()) {
             "Dernière session indéterminée"
         } else {
-            "Aucune session disponible"
+            "Aucune session"
         };
+        description.push_str(&format!(" · {state}"));
         line = line
             .child(p.note(state).flex_1())
             .child(p.note("›").w(rems(1.)).text_xl());
@@ -188,21 +214,7 @@ fn recent(
     })
     .flex_1()
     .min_w_0()
-    .accessibility_label(format!(
-        "Ouvrir {} · {}",
-        harness.label(),
-        latest.map_or_else(
-            || "Sessions".into(),
-            |s| {
-                let title = super::sessions::list::title(s, zone);
-                if s.changes.is_empty() {
-                    title
-                } else {
-                    format!("{title} · {}", short_id(s))
-                }
-            }
-        )
-    ))
+    .accessibility_label(description)
     .child(line.w_full().line_height(rems(1.375)))
     .border_1()
     .border_color(gpui_kit::transparent_black())
