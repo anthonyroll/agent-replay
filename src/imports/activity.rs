@@ -2,6 +2,8 @@
 mod tests;
 
 mod clock;
+pub(crate) mod context;
+pub(crate) mod contributions;
 mod formats;
 
 use super::{
@@ -70,7 +72,7 @@ struct Sample {
     track: Track,
     label: String,
     edge: Option<(Edge, String)>,
-    context: Option<u64>,
+    context: Option<Box<context::Reading>>,
 }
 
 impl Sample {
@@ -88,8 +90,8 @@ impl Sample {
         self
     }
 
-    fn context(mut self, tokens: u64) -> Self {
-        self.context = Some(tokens);
+    fn context(mut self, reading: context::Reading) -> Self {
+        self.context = Some(Box::new(reading));
         self
     }
 }
@@ -100,7 +102,10 @@ pub(crate) struct Event {
     pub agent: Option<usize>,
     pub track: Track,
     pub label: String,
-    pub context: Option<u64>,
+    pub context: Option<Box<context::Reading>>,
+    pub rupture: bool,
+    reread: bool,
+    contributions: std::ops::Range<usize>,
     pub edit: Option<usize>,
     pub axis: Nanos,
     pub span: Option<Span>,
@@ -125,7 +130,8 @@ pub(crate) struct Trace {
     pub last: Nanos,
     pub tracks: [Vec<usize>; Track::Break as usize + 1],
     pub dated: usize,
-    pub peak: u64,
+    histories: BTreeMap<Option<usize>, context::History>,
+    evidence: Vec<(contributions::Category, contributions::Volume)>,
 }
 
 #[derive(Debug)]
@@ -187,6 +193,9 @@ impl Trace {
                 agent: None,
                 track: Track::Break,
                 label: format!("Pause · {} → {}", date(pause.start), date(pause.end)),
+                rupture: false,
+                reread: false,
+                contributions: 0..0,
                 context: None,
                 edit: None,
                 axis: 0,
@@ -207,7 +216,10 @@ impl Trace {
             if event.agent.is_some() {
                 self.tracks[Track::Agent as usize].push(i);
             }
-            self.peak = self.peak.max(event.context.unwrap_or_default());
+            self.histories
+                .entry(event.agent)
+                .or_default()
+                .record(i, event);
             self.last = at;
             while let Some(pause) = pauses.next_if(|p| p.end <= at) {
                 removed += pause.end - pause.start;
@@ -225,7 +237,11 @@ struct Stream {
     clock: Thread,
     decoder: formats::Decoder,
     finished: HashSet<String>,
-    compactions: HashSet<usize>,
+    compactions: HashMap<usize, (Option<u64>, Option<u64>)>,
+    model: Option<String>,
+    pending_cut: bool,
+    pending_reads: HashMap<String, String>,
+    read_paths: HashSet<String>,
 }
 
 struct Journal {
@@ -295,7 +311,12 @@ impl Library {
                         .stats
                         .compactions
                         .iter()
-                        .map(|c| c.position)
+                        .map(|c| {
+                            (
+                                c.position,
+                                (c.before, c.after.filter(|_| c.status == "Terminé")),
+                            )
+                        })
                         .collect(),
                     ..Default::default()
                 },
@@ -307,6 +328,9 @@ impl Library {
                     agent,
                     track: Track::Edit,
                     label: format!("Édition · {}", change.label),
+                    rupture: false,
+                    reread: false,
+                    contributions: 0..0,
                     context: None,
                     edit: Some(edit),
                     axis: 0,
@@ -396,6 +420,9 @@ impl Request {
                     agent,
                     track: kind,
                     label: format!("{label} de l’opération OTel"),
+                    rupture: kind == Track::Compaction,
+                    reread: false,
+                    contributions: 0..0,
                     context: None,
                     edit: None,
                     axis: 0,
@@ -428,19 +455,46 @@ impl Stream {
         } else {
             self.decoder.decode(kind, event)
         };
+        self.pending_cut |= self.model_changed(kind, event);
         for mut sample in samples {
             // L’import a déjà rapproché début, fin et notifications redondantes.
             // Garder les autres lignes consultables sans recompter l’opération.
-            if sample.track == Track::Compaction && !self.compactions.contains(&self.position) {
-                sample.track = Track::Other;
+            if sample.track == Track::Compaction {
+                if let Some(&(before, after)) = self.compactions.get(&self.position) {
+                    if at.is_some()
+                        && let Some(n) = before
+                    {
+                        let history = trace.histories.entry(self.agent).or_default();
+                        history.peak = history.peak.max(Some(n));
+                    }
+                    self.pending_cut = true;
+                    sample.context = after.map(|tokens| {
+                        Box::new(context::Reading {
+                            tokens,
+                            ..Default::default()
+                        })
+                    });
+                } else {
+                    sample.track = Track::Other;
+                }
             }
             let mut span = None;
-            if let Some((edge, id)) = sample.edge {
+            let mut reread = false;
+            if let Some((edge, id)) = &mut sample.edge {
+                let edge = *edge;
                 if edge == Edge::ToolEnd && !id.is_empty() && !self.finished.insert(id.clone()) {
                     continue;
                 }
-                span = self.clock.observe(edge, id, at);
+                if kind == Kind::Copilot && !id.is_empty() {
+                    reread = self.observe_read(edge, id, &event["data"]);
+                    if reread {
+                        sample.label = "Relecture confirmée · view".into();
+                    }
+                }
+                span = self.clock.observe(edge, std::mem::take(id), at);
             }
+            let first = trace.evidence.len();
+            contributions::collect(kind, event, &sample, &mut trace.evidence);
             trace.events.push(Event {
                 at,
                 position: self.position,
@@ -453,10 +507,16 @@ impl Stream {
                     .take(128)
                     .collect(),
                 context: sample.context,
+                rupture: self.pending_cut,
+                reread,
+                contributions: first..trace.evidence.len(),
                 edit: None,
                 axis: 0,
                 span,
             });
+            if at.is_some() {
+                self.pending_cut = false;
+            }
         }
     }
 }
@@ -469,6 +529,10 @@ fn copilot(event: &Value) -> Sample {
     let wait = data["requestId"].as_str();
     match event["type"].as_str().unwrap_or_default() {
         "session.start" => Sample::new(Other, "Début de session"),
+        "session.model_change" => Sample::new(Other, "Changement de modèle"),
+        "user.message" => Sample::new(Other, "Message utilisateur"),
+        "assistant.message" => Sample::new(Other, "Message de l’assistant"),
+        "session.mcp_server_tools_loaded" => Sample::new(Mcp, "Définitions MCP chargées"),
         "assistant.turn_start" => Sample::new(Turn, "Début du tour").edge(Edge::TurnStart, turn),
         "assistant.turn_end" => Sample::new(Turn, "Fin du tour").edge(Edge::TurnEnd, turn),
         "permission.requested" => {
@@ -496,7 +560,15 @@ fn copilot(event: &Value) -> Sample {
         .edge(Edge::ToolEnd, tool),
         "session.usage_info" if data["currentTokens"].is_u64() => {
             let tokens = data["currentTokens"].as_u64().unwrap();
-            Sample::new(Context, format!("Contexte · {tokens} tokens")).context(tokens)
+            let mut reading = context::Reading::new(tokens, &data["tokenLimit"]);
+            reading.initial = data["isInitial"] == true;
+            reading.parts = [
+                "systemTokens",
+                "conversationTokens",
+                "toolDefinitionsTokens",
+            ]
+            .map(|field| data[field].as_u64());
+            Sample::new(Context, format!("Contexte · {tokens} tokens")).context(reading)
         }
         "skill.invoked" => Sample::new(
             Skill,

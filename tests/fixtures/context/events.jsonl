@@ -1,0 +1,16 @@
+{"type":"session.start","timestamp":"2026-12-10T10:00:00Z","data":{"sessionId":"contexte","selectedModel":"modele-a"}}
+{"type":"session.usage_info","timestamp":"2026-12-10T10:00:01Z","data":{"isInitial":true,"currentTokens":85000,"tokenLimit":100000,"systemTokens":10000,"conversationTokens":48000,"toolDefinitionsTokens":2000}}
+{"type":"assistant.usage","timestamp":"2026-12-10T10:00:02Z","data":{"inputTokens":120000,"outputTokens":1000}}
+{"type":"session.usage_info","agentId":"revue","timestamp":"2026-12-10T10:00:03Z","data":{"currentTokens":90000}}
+{"type":"session.compaction_complete","timestamp":"2026-12-10T10:00:04Z","data":{"success":true}}
+{"type":"assistant.message","timestamp":"2026-12-10T10:00:05Z","data":{}}
+{"type":"session.usage_info","timestamp":"2026-12-10T10:00:06Z","data":{"currentTokens":0}}
+{"type":"session.model_change","timestamp":"2026-12-10T10:00:06Z","data":{"newModel":"modele-b"}}
+{"type":"session.usage_info","timestamp":"2026-12-10T10:00:07Z","data":{"currentTokens":10,"tokenLimit":9,"systemTokens":8,"conversationTokens":9}}
+{"type":"session.compaction_complete","timestamp":"2026-12-10T10:00:08Z","data":{"success":true,"postCompactionTokens":4}}
+{"type":"assistant.usage","timestamp":"2026-12-10T10:00:09Z","data":{"model":"modele-c","inputTokens":15}}
+{"type":"session.skills_loaded","timestamp":"2026-12-10T10:00:10Z","data":{"skills":[{"name":"disponible"}]}}
+{"type":"skill.invoked","timestamp":"2026-12-10T10:00:11Z","data":{"name":"exemple","trigger":"context-load","content":"123456789"}}
+{"type":"skill.invoked","timestamp":"2026-12-10T10:00:12Z","data":{"name":"revision","trigger":"context-load","tokenCount":400}}
+{"type":"skill.invoked","timestamp":"2026-12-10T10:00:13Z","data":{"name":"analyse","trigger":"context-load"}}
+{"type":"session.usage_info","timestamp":"2026-12-10T10:00:14Z","data":{"currentTokens":500}}

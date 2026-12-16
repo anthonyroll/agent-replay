@@ -1,6 +1,137 @@
 use crate::imports::{Harness, Sources};
 
 #[test]
+fn context_observations_stop_at_compactions_and_model_changes_within_each_thread() {
+    let library = Sources::parse(
+        ["--copilot", "tests/fixtures/context/events.jsonl"]
+            .map(String::from)
+            .into_iter(),
+    )
+    .unwrap()
+    .load(Harness::Copilot);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    let tokens = |i| trace.reading(i).map(|(_, r)| r.tokens);
+    assert_eq!(
+        (tokens(0), tokens(2), tokens(3)),
+        (None, Some(85000), Some(90000))
+    );
+    assert_eq!((tokens(4), tokens(5)), (None, None));
+    assert_eq!((tokens(6), tokens(7)), (Some(0), None));
+    let (_, incompatible) = trace.reading(8).unwrap();
+    assert_eq!((incompatible.limit, incompatible.remainder()), (None, None));
+    assert_eq!((tokens(9), tokens(10)), (Some(4), None));
+}
+
+#[test]
+fn context_counts_only_confirmed_rereads_of_the_same_path_in_the_same_thread() {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    std::fs::write(&path, r#"{"type":"session.start","timestamp":"2026-12-10T10:00:00Z","data":{"sessionId":"reads"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T10:00:01Z","data":{"toolCallId":"a","toolName":"view","arguments":{"path":"a.rs"}}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T10:00:02Z","data":{"toolCallId":"a","success":true}}
+{"type":"session.compaction_complete","timestamp":"2026-12-10T10:00:03Z","data":{"success":true}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T10:00:04Z","data":{"toolCallId":"b","toolName":"view","arguments":{"path":"a.rs"}}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T10:00:05Z","data":{"toolCallId":"b","success":false}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T10:00:06Z","data":{"toolCallId":"c","toolName":"view","arguments":{"path":"a.rs"}}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T10:00:07Z","data":{"toolCallId":"c","success":true}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T10:00:08Z","agentId":"autre","data":{"toolCallId":"c","toolName":"view","arguments":{"path":"a.rs"}}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T10:00:09Z","agentId":"autre","data":{"toolCallId":"c","success":true}}"#).unwrap();
+    let library = Sources::parse(["--copilot".into(), path.display().to_string()].into_iter())
+        .unwrap()
+        .load(Harness::Copilot);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    let pair = trace.history(None).unwrap().around(3).unwrap();
+    assert_eq!(pair.errors, [0, 1]);
+    assert_eq!(pair.rereads, [0, 1]);
+    assert_eq!(
+        trace
+            .events
+            .iter()
+            .filter(|e| e.label.contains("Relecture"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn context_codex_preserves_evidence_without_counting_a_total_or_exposing_content() {
+    use super::contributions::{Category, Volume};
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("rollout-sample.jsonl");
+    std::fs::write(&path, r#"{"type":"session_meta","timestamp":"2026-12-10T10:00:00Z","payload":{"id":"codex","model":"a"}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:01Z","payload":{"type":"token_count","info":{"total_token_usage":{"total_tokens":5000},"model_context_window":20000}}}
+{"type":"turn_context","timestamp":"2026-12-10T10:00:02Z","payload":{"model":"a","project_instructions":"TEST","user_instructions":"PRIVE"}}
+{"type":"response_item","timestamp":"2026-12-10T10:00:03Z","payload":{"type":"message","role":"system","content":[{"type":"input_text","text":"PRIVE"}]}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:04Z","payload":{"type":"token_count","info":{"context_tokens":12,"model_context_window":500}}}
+{"type":"turn_context","timestamp":"2026-12-10T10:00:05Z","payload":{"model":"b"}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:06Z","payload":{"type":"token_count","info":{"context_tokens":0}}}
+{"type":"compacted","payload":{"message":"PRIVE"}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:07Z","payload":{"type":"task_complete"}}"#).unwrap();
+    let library = Sources::parse(["--codex".into(), path.display().to_string()].into_iter())
+        .unwrap()
+        .load(Harness::Codex);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    assert!(trace.reading(1).is_none());
+    assert!(trace.history(None).unwrap().initial.is_none());
+    let (_, reading) = trace.reading(4).unwrap();
+    assert_eq!((reading.limit, reading.remainder()), (Some(500), Some(12)));
+    let groups = trace.groups(4);
+    let system = groups
+        .iter()
+        .find(|g| g.category == Category::System)
+        .unwrap();
+    assert_eq!(system.sources, [(3, Volume::Bytes(5))]);
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.category == Category::Project && g.sources == [(2, Volume::Bytes(4))])
+    );
+    assert!(
+        groups
+            .iter()
+            .any(|g| g.category == Category::User && g.sources == [(2, Volume::Bytes(5))])
+    );
+    assert!(trace.events.iter().all(|e| !e.label.contains("PRIVE")));
+    assert!(trace.reading(5).is_none());
+    assert!(trace.reading(7).is_none());
+    assert!(trace.reading(8).is_none());
+}
+
+#[test]
+fn context_counts_a_mirrored_tool_result_once() {
+    use super::contributions::Category;
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("rollout-mirror.jsonl");
+    std::fs::write(&path, r#"{"type":"session_meta","timestamp":"2026-12-10T10:00:00Z","payload":{"id":"codex"}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:01Z","payload":{"type":"exec_command_end","call_id":"c","output_tokens":500}}
+{"type":"response_item","timestamp":"2026-12-10T10:00:02Z","payload":{"type":"function_call_output","call_id":"c","output_tokens":500}}
+{"type":"event_msg","timestamp":"2026-12-10T10:00:03Z","payload":{"type":"task_complete"}}"#).unwrap();
+    let library = Sources::parse(["--codex".into(), path.display().to_string()].into_iter())
+        .unwrap()
+        .load(Harness::Codex);
+    let trace = library
+        .activity_request(&library.sessions[0])
+        .read()
+        .unwrap();
+    let groups = trace.groups(trace.events.len() - 1);
+    let outputs = groups
+        .iter()
+        .find(|g| g.category == Category::Result)
+        .unwrap();
+    assert_eq!(outputs.observed, Some(500));
+    assert_eq!(outputs.sources.len(), 1);
+}
+
+#[test]
 fn session_clock_excludes_only_attested_breaks_and_counts_overlaps_once() {
     let library = Sources::parse(
         ["--copilot", "tests/fixtures/timeline/events.jsonl"]

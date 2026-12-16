@@ -1,3 +1,4 @@
+mod inspection;
 mod plot;
 mod view;
 
@@ -19,6 +20,8 @@ pub(super) struct Timeline {
     trace: Option<Trace>,
     pub(super) in_diff: bool,
     inventory: bool,
+    inspection: Option<inspection::Inspection>,
+    context_back: Option<usize>,
     expanded: bool,
     elapsed: bool,
     // Fenêtre normalisée sur l’axe choisi. Chaque cran divise la largeur par deux.
@@ -45,6 +48,8 @@ impl Browser {
     pub(in crate::ui) fn open_timeline(&mut self) {
         self.section = 0;
         self.timeline.inventory = false;
+        self.timeline.inspection = None;
+        self.timeline.context_back = None;
         self.timeline.in_diff = false;
         self.timeline.hover = None;
         self.timeline.expanded = false;
@@ -56,7 +61,7 @@ impl Browser {
     }
 
     pub(in crate::ui) fn dismiss_timeline(&mut self) -> bool {
-        if self.timeline.in_diff && !self.reviewing {
+        if self.timeline.in_diff && (!self.reviewing || self.timeline.inspection.is_some()) {
             self.return_to_timeline();
             return true;
         }
@@ -66,6 +71,10 @@ impl Browser {
         }
         if t.inventory {
             t.inventory = false;
+        } else if t.context_back.is_some() {
+            t.restore_context();
+        } else if t.inspection.is_some() {
+            t.inspection = None;
         } else if t.detail {
             t.detail = false;
         } else if t.anchor.is_some() || t.reference.is_some() {
@@ -129,6 +138,13 @@ impl Browser {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Inspect,
+    Initial,
+    Category(usize),
+    Source(usize),
+    Page(usize),
+    Back,
+    Rules(usize),
     Inventory,
     Expand,
     Scale,
@@ -169,6 +185,36 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
         Action::Pan(delta) => t.pan(t.viewport_start + t.width() * f64::from(delta) / 2.),
         Action::Clear => t.clear(),
         _ if len == 0 => return,
+        Action::Inspect if t.context_back.is_some() => t.restore_context(),
+        Action::Inspect if t.inspection.is_some() => t.inspection = None,
+        Action::Inspect => t.inspect(),
+        Action::Back => t.restore_context(),
+        Action::Category(index) => {
+            if let Some(panel) = &mut t.inspection {
+                panel.open = (panel.open != Some(index)).then_some(index);
+                panel.offset = 0;
+            }
+        }
+        Action::Page(offset) => {
+            if let Some(panel) = &mut t.inspection {
+                panel.offset = offset;
+            }
+        }
+        Action::Source(index) => {
+            t.context_back = Some(t.cursor);
+            t.select(index);
+            t.detail = true;
+        }
+        Action::Initial => {
+            if let Some(i) = t
+                .trace
+                .as_ref()
+                .and_then(|tr| tr.history(tr.events[t.cursor].agent))
+                .and_then(|h| h.initial)
+            {
+                t.select(i);
+            }
+        }
         Action::Start => {
             t.anchor = t.selected().and_then(|e| e.at);
             t.detail = false;
@@ -183,8 +229,12 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
         Action::First => t.select(0),
         Action::Last => t.select(len - 1),
         Action::Select(i) => t.select(i),
-        Action::Open => {
-            if let Some(e) = t.selected()
+        Action::Open | Action::Rules(_) => {
+            let event = match action {
+                Action::Rules(i) => t.trace.as_ref().and_then(|tr| tr.events.get(i)),
+                _ => t.selected(),
+            };
+            if let Some(e) = event
                 && let Some(edit) = e.edit
             {
                 if b.agent.is_none() {
@@ -192,7 +242,7 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
                 }
                 b.agent = e.agent.or(b.agent);
                 b.change = edit;
-                b.reviewing = false;
+                b.reviewing = matches!(action, Action::Rules(_));
                 b.section = 1;
                 t.in_diff = true;
             } else {
@@ -297,6 +347,9 @@ impl Timeline {
 
     fn select(&mut self, i: usize) {
         self.cursor = i;
+        if self.inspection.is_some() && self.context_back.is_none() {
+            self.inspect();
+        }
         self.detail = false;
         if self
             .trace
@@ -332,6 +385,7 @@ impl Timeline {
             "space" | "s" => Action::Start,
             "c" => Action::Compare,
             "d" => Action::Expand,
+            "i" => Action::Inspect,
             "t" => Action::Scale,
             "+" | "=" => Action::Zoom(1),
             "-" => Action::Zoom(-1),

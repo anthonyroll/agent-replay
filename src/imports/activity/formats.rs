@@ -52,6 +52,7 @@ fn codex(event: &Value) -> Vec<Sample> {
             Sample::new(Track::Turn, "Fin du tour").edge(Edge::TurnEnd, turn)
         }
         ("turn_context", _) => Sample::new(Track::Turn, "Contexte du tour"),
+        ("response_item", "message") => Sample::new(Track::Other, "Message"),
         ("response_item", "function_call" | "custom_tool_call") => {
             if let Some(server) = text(&data["namespace"]).and_then(|ns| ns.strip_prefix("mcp__")) {
                 Sample::new(
@@ -96,7 +97,9 @@ fn codex(event: &Value) -> Vec<Sample> {
         | ("response_item", "context_compaction") => Sample::new(Track::Compaction, "Compactage"),
         ("event_msg", "token_count") => match data["info"]["context_tokens"].as_u64() {
             Some(tokens) => {
-                Sample::new(Track::Context, format!("Contexte · {tokens} tokens")).context(tokens)
+                Sample::new(Track::Context, format!("Contexte · {tokens} tokens")).context(
+                    super::context::Reading::new(tokens, &data["info"]["model_context_window"]),
+                )
             }
             None => Sample::new(Track::Other, "Consommation du tour"),
         },

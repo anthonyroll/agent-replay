@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**15 décembre 2026. Étape suivante après intégration · [25. Explorer le contexte à un instant donné](docs/specs/25-contexte.spec.md) ([#18](https://github.com/anthonyroll/agent-replay/issues/18)).** Reprendre la position et l’horodatage du curseur de la [timeline](docs/usage.md#timeline-en-temps-actif). Distinguer les relevés d’occupation du cumul des tokens.
+**16 décembre 2026. Étape suivante après intégration · [26. Suivre les sous-agents en parallèle](docs/specs/26-sous-agents.spec.md) ([#19](https://github.com/anthonyroll/agent-replay/issues/19)).** Conserver la sélection du fil et de l’instant en passant de l’arbre aux pistes. Distinguer les mesures du fil des cumuls.
 
-**Point de départ.** La timeline et le correctif des menus sont intégrés dans la branche principale. L’accueil et les listes des quatre bibliothèques utilisent le fuseau du système. La prochaine tâche reste l’exploration du contexte [#18](https://github.com/anthonyroll/agent-replay/issues/18).
+**Point de départ.** La branche `codex-feat/18-contexte` intègre `main` à `30162d7` et ajoute la [répartition du contexte](docs/usage.md#répartition-du-contexte) à la timeline pour [#18](https://github.com/anthonyroll/agent-replay/issues/18). Les historiques sont calculés à l’ouverture du fil, hors index. La fiche 29 prolongera la revue des règles existante.
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -71,6 +71,18 @@ Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le
 Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’accueil est apparu plus vite à chaud dans quatre paires sur cinq. L’ouverture depuis l’accueil a lu 299 octets pour la dernière édition Codex à chaque essai. L’initialisation de GPUI varie aussi entre les lancements. Ces résultats portent sur ce jeu de données uniquement.
 
 ## Journal de travail
+
+### 16 décembre 2026 — Tâche 25, contexte au curseur
+
+Après deux lectures déléguées des formats et de la navigation, l’agent principal a intégré les relevés, les catégories et les parcours clavier et souris. La [trace fictive](tests/fixtures/context/events.jsonl) isole un sous-agent, un zéro observé, un changement de modèle et des mesures incompatibles. Les contributions issues d’événements restent distinctes de la répartition déclarée. Seule une référence explicite permet de signaler la perte d’une consigne.
+
+**Limites.** La disponibilité des mesures varie selon la source. Une session sans relevé initial explicite l’indique. Les estimations portent sur le texte disponible et ne servent jamais à reconstituer une occupation. Les relectures reconnues se limitent aux appels Copilot `view` réussis avec chemin identique dans un même fil.
+
+**Accueil.** Cinq paires à froid et à chaud sous Ubuntu 24.04 dans WSLg, avec les quatre bibliothèques fictives du [protocole](docs/usage.md#vérification), profil de développement sans symboles, hors compilation. À froid, 1 057,2 · 494,8 · 449,6 · 446,8 · 472,5 ms (médiane 472,5 ms). À chaud, 424,7 · 467,0 · 453,5 · 422,2 · 493,4 ms (médiane 453,5 ms). Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs à 820 × 480, la première trame après import prend 25,3 ms sur `f3d6434` et 24,9 ms après revue. La timeline est prête en 826,4 et 885,7 ms, le zoom prend 32,7 et 25,8 ms et le déplacement 33,6 et 24,9 ms. Le pic mémoire du processus de test passe de 94 656 à 95 752 Kio. Ces essais isolés ne permettent pas d’attribuer les variations à une cause précise.
+
+**Revue de `16c8373`.** Un même événement Codex peut documenter à la fois les consignes du projet et celles de l’utilisateur. Le lecteur garde les deux contributions. Un test confirme que deux notifications d’un même résultat avec identifiant commun comptent une seule fois. Les 38 parcours GPUI passent. Les trois parcours de contexte utilisent une préparation commune et vérifient chacun les deux thèmes, au clavier et à la souris.
 
 ### 15 décembre 2026 — Contraste des menus (#31)
 

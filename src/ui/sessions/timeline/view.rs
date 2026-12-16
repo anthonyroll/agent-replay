@@ -90,6 +90,11 @@ impl Timeline {
                 )));
         }
         let trace = self.trace.as_ref();
+        if self.context_back.is_none()
+            && let Some(panel) = &self.inspection
+        {
+            return self.inspector(panel, view, session, key, cx, p);
+        }
         let period = self.period();
         let zoom = 1u32 << self.zoom_level;
         let status = match trace {
@@ -120,6 +125,22 @@ impl Timeline {
                             .truncate()
                             .child(p.status("timeline-duration", status)),
                     )
+                    .child(if self.context_back.is_some() {
+                        button(
+                            "context-back",
+                            "← Répartition",
+                            "Revenir au curseur (Échap)",
+                            Back,
+                        )
+                    } else {
+                        button(
+                            "context-show",
+                            "Répartition",
+                            "Explorer le contexte (I)",
+                            Inspect,
+                        )
+                        .disabled(trace.is_none_or(|tr| tr.events.is_empty()))
+                    })
                     .child(button(
                         "timeline-inventory",
                         "Inventaire",
@@ -278,6 +299,14 @@ impl Timeline {
                     ),
                 ),
             );
+        if selected.is_some() {
+            region = region.child(
+                div()
+                    .flex_shrink_0()
+                    .truncate()
+                    .child(p.status("context-current", super::inspection::current(tr, focus))),
+            );
+        }
         if let Some(first) = &self.reference {
             region = region.child(
                 div()
