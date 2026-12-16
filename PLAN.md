@@ -10,7 +10,7 @@
 
 **Titres des sessions.** La fiche conserve le titre de la session ouverte quand un filtre masque sa ligne. Garder ce comportement avec la recherche et distinguer les homonymes par leur identité de fil.
 
-**Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
+**Contraintes continues.** Conserver les fichiers texte en LF sous Windows et WSL conformément à [`.gitattributes`](.gitattributes). Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
 ## Tâches à faire
 
