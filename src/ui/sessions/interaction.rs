@@ -2424,6 +2424,55 @@ async fn projects_filter_the_observed_interval_even_without_a_start_timestamp(
 }
 
 #[gpui_kit::test]
+async fn projects_group_windows_worktrees_and_follow_the_main_root_on_reload(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let write = |id: &str, cwd: &str| {
+        let record = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":cwd}});
+        std::fs::write(
+            dir.0.join(format!("rollout-{id}.jsonl")),
+            record.to_string(),
+        )
+        .unwrap();
+    };
+    let first = r"C:\Users\demo\.codex\worktrees\04d4\agent-replay";
+    let second = r"C:\Users\demo\.codex\worktrees\1eb5\agent-replay";
+    let main = r"C:\Users\demo\projets\agent-replay";
+    write("alpha", first);
+    write("beta", second);
+    let handle = project_fixture(cx, 0, &dir.0).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Sans projet", cx);
+        window.press("end", cx);
+        window.press("enter", cx);
+        let label = format!("agent-replay, 2 worktrees, {first}");
+        assert_eq!(window.find_by_label(&label).selected(), Some(true));
+        let rows = project_rows(window);
+        assert_eq!(rows.len(), 2);
+        for (id, path) in [("04d4", first), ("1eb5", second)] {
+            assert!(
+                rows.iter()
+                    .any(|row| row.contains(&format!("Worktree {id} · cwd · {path}")))
+            );
+        }
+        write("principal", main);
+        window.press("ctrl-r", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let label = format!("agent-replay, 2 worktrees, {main}");
+        assert_eq!(window.find_by_label(&label).selected(), Some(true));
+        assert_eq!(window.find("project-path").label(), Some(main));
+        assert_eq!(window.find("projects-count").label(), Some("Sessions (3)"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
 async fn projects_expose_the_full_root_when_paths_share_a_long_prefix(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
     let prefix = "/home/fixture/Documents/travail/clients/";
