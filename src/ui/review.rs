@@ -14,16 +14,22 @@ use gpui_kit::{
 
 use super::{AgentReplay, Palette, check_label, heading, reader, row};
 use crate::{
-    imports::{Harness, Session, local_path},
+    imports::{Harness, InstructionFile, InstructionRequest, Session, Sources, local_path},
     model::{
         Compliance,
-        local::{ResultState, RuleBook, source},
+        local::{ReportBindings, ResultState, Rule, RuleBook, source},
     },
 };
 
 pub(super) struct Panel {
+    target: Option<InstructionRequest>,
+    revision: u64,
+    candidates: Vec<InstructionFile>,
+    active: Option<usize>,
+    detecting: bool,
     instructions: Entity<InputState>,
     report: Entity<InputState>,
+    bindings: ReportBindings,
     book: Option<RuleBook>,
     selected: usize,
     draft: Option<proposal::Draft>,
@@ -31,11 +37,30 @@ pub(super) struct Panel {
     error: Option<&'static str>,
 }
 
+pub(super) fn status_label(status: &ResultState) -> &'static str {
+    match status {
+        ResultState::Observed(value) => check_label(*value),
+        ResultState::Conflict => "Contradictoire",
+        ResultState::Absent => "Absent",
+    }
+}
+
 impl Panel {
+    pub(super) fn selected_rule(&self) -> Option<(&RuleBook, &Rule)> {
+        let book = self.book.as_ref()?;
+        Some((book, &book.rules[self.selected]))
+    }
+
     pub(super) fn new(window: &mut Window, cx: &mut Context<AgentReplay>) -> Self {
         Self {
+            target: None,
+            revision: 0,
+            candidates: Vec::new(),
+            active: None,
+            detecting: false,
             instructions: cx.new(|cx| InputState::new(window, cx)),
             report: cx.new(|cx| InputState::new(window, cx)),
+            bindings: ReportBindings::default(),
             book: None,
             selected: 0,
             draft: None,
@@ -44,23 +69,107 @@ impl Panel {
         }
     }
 
-    fn load(&mut self, cx: &mut Context<AgentReplay>) {
-        let path = local_path(self.instructions.read(cx).value().trim());
-        let report = self.report.read(cx).value();
-        let report = (!report.trim().is_empty()).then(|| local_path(report.trim()));
-        self.loading = true;
+    pub(super) fn track(&mut self, target: Option<InstructionRequest>) {
+        if self.target != target {
+            self.target = target;
+            self.revision += 1;
+            self.candidates.clear();
+            self.bindings = ReportBindings::default();
+            self.active = None;
+            self.detecting = false;
+            self.loading = false;
+            self.book = None;
+            self.selected = 0;
+            self.draft = None;
+            self.error = None;
+        }
+    }
+
+    pub(super) fn detect(&mut self, sources: &Sources, cx: &mut Context<AgentReplay>) {
+        let Some(request) = self.target.clone() else {
+            return;
+        };
+        if self.detecting || self.loading || self.book.is_some() {
+            return;
+        }
+        self.detecting = true;
         self.error = None;
-        let read = cx.background_spawn(async move { RuleBook::open(&path, report.as_deref()) });
+        let revision = self.revision;
+        let sources = sources.clone();
+        let read = cx.background_spawn(async move {
+            let (files, preferred) = request.discover(&sources);
+            let result = preferred.map(|ix| (ix, RuleBook::detected(&files[ix], None)));
+            (files, result)
+        });
         cx.spawn(async move |view, cx| {
-            let result = read.await;
+            let (files, result) = read.await;
             let _ = view.update(cx, |view, cx| {
                 let panel = &mut view.review;
+                if panel.revision != revision {
+                    return;
+                }
+                panel.detecting = false;
+                panel.candidates = files;
+                if let Some((ix, book)) = result {
+                    match book {
+                        Ok(book) => {
+                            panel.book = Some(book);
+                            panel.active = Some(ix);
+                        }
+                        Err(error) => panel.error = Some(error),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load(&mut self, choice: Option<usize>, window: &mut Window, cx: &mut Context<AgentReplay>) {
+        let mut path = local_path(self.instructions.read(cx).value().trim());
+        let active = choice.or_else(|| self.active.filter(|_| path.as_os_str().is_empty()));
+        if path.as_os_str().is_empty()
+            && let Some(book) = &self.book
+        {
+            path = book.path.clone();
+        }
+        let file = active.and_then(|ix| self.candidates.get(ix).cloned());
+        let report = self.report.read(cx).value();
+        let report =
+            (choice.is_none() && !report.trim().is_empty()).then(|| local_path(report.trim()));
+        self.loading = true;
+        self.detecting = false;
+        self.revision += 1;
+        let revision = self.revision;
+        self.error = None;
+        let read = cx.background_spawn(async move {
+            match file {
+                Some(file) => RuleBook::detected(&file, report.as_deref()),
+                None => RuleBook::open(&path, report.as_deref()),
+            }
+        });
+        cx.spawn_in(window, async move |view, cx| {
+            let result = read.await;
+            let _ = view.update_in(cx, |view, window, cx| {
+                let panel = &mut view.review;
+                if panel.revision != revision {
+                    return;
+                }
                 panel.loading = false;
                 match result {
                     Ok(book) if book.report_unavailable() && panel.book.is_some() => {
                         panel.error = book.warning;
                     }
+                    Ok(book) if !panel.bindings.accepts(&book) => {
+                        panel.error =
+                            Some("Ce rapport est déjà lié à une autre source dans ce fil.");
+                    }
                     Ok(book) => {
+                        // Le prochain document ne doit pas hériter du rapport précédent.
+                        for field in [&panel.instructions, &panel.report] {
+                            field.update(cx, |state, cx| state.set_value("", window, cx));
+                        }
+                        panel.active = active;
                         panel.book = Some(book);
                         panel.selected = 0;
                     }
@@ -72,10 +181,55 @@ impl Panel {
         .detach();
     }
 
+    fn choices(&self, cx: &Context<AgentReplay>, p: Palette) -> Div {
+        let heading = row()
+            .gap_2()
+            .child(p.note("Consignes détectées").flex_1())
+            .child(
+                p.button("ignore-rules", "Ignorer", cx, |view, _| {
+                    let panel = &mut view.review;
+                    panel.revision += 1;
+                    panel.detecting = false;
+                    panel.candidates.clear();
+                    if panel.active.take().is_some() {
+                        panel.book = None;
+                        panel.selected = 0;
+                    }
+                    panel.error = None;
+                })
+                .disabled(self.loading),
+            );
+        div().flex().flex_col().gap_1().child(heading).children(
+            self.candidates.iter().enumerate().map(|(ix, file)| {
+                let scope = if file.global { "Globale" } else { "Projet" };
+                let selected = self.active == Some(ix);
+                let label = format!("{scope} · {}", file.path.display());
+                gpui_kit::base::Button::new(format!("instructions-{}", file.path.display()))
+                    .accessibility_label(label.clone())
+                    .aria_selected(selected)
+                    .disabled(self.loading)
+                    .rounded_md()
+                    .border_1()
+                    .border_color(gpui_kit::transparent_black())
+                    .when(selected, |b| b.bg(p.selected))
+                    .when(!selected, |b| b.hover(|s| s.bg(p.hover)))
+                    .focus_visible(|s| s.border_color(p.focus))
+                    .active(|s| s.bg(p.selected))
+                    .px_2()
+                    .py_1()
+                    .child(p.note(label).text_color(p.text).min_w_0().flex_1())
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.review.load(Some(ix), window, cx);
+                        cx.notify();
+                    }))
+            }),
+        )
+    }
+
     pub(super) fn summary(&self) -> String {
         if let Some(book) = &self.book {
             let rule = &book.rules[self.selected];
-            format!("AGENTS.md:{} · {}", rule.line, rule.text)
+            format!("{}:{} · {}", book.name(), rule.line, rule.text)
         } else {
             "Transmission inconnue · Conformité non évaluée · Aucun contrôle lié au diff".into()
         }
@@ -98,9 +252,19 @@ impl Panel {
             .flex()
             .flex_col()
             .gap_2()
+            .when(self.detecting, |d| {
+                d.child(p.note("Recherche des consignes…"))
+            })
+            .when(!self.candidates.is_empty(), |d| {
+                d.child(self.choices(cx, p))
+            })
             .child(field(
                 "rules-path",
-                "AGENTS.md",
+                if self.book.is_some() {
+                    "Autre fichier"
+                } else {
+                    "Consignes"
+                },
                 &self.instructions,
                 self.loading,
                 p,
@@ -116,7 +280,14 @@ impl Panel {
                 row()
                     .gap_3()
                     .child(
-                        p.button("review-load", "Ouvrir", cx, |v, cx| v.review.load(cx))
+                        Button::new("review-load")
+                            .small()
+                            .outline()
+                            .label("Ouvrir")
+                            .on_click(cx.listener(|v, _, window, cx| {
+                                v.review.load(None, window, cx);
+                                cx.notify();
+                            }))
                             .loading(self.loading)
                             .disabled(self.loading),
                     )
@@ -146,11 +317,6 @@ impl Panel {
         if let Some(book) = &self.book {
             let rule = &book.rules[self.selected];
             let review = book.review(rule, harness, session, selected);
-            let status_label = |status: &ResultState| match status {
-                ResultState::Observed(value) => check_label(*value),
-                ResultState::Conflict => "Contradictoire",
-                ResultState::Absent => "Absent",
-            };
             let checks = review
                 .checks
                 .iter()
@@ -178,7 +344,6 @@ impl Panel {
             let nav = row()
                 .mt_2()
                 .gap_2()
-                .child(p.status("rule-source", format!("AGENTS.md:{}", rule.line)))
                 .child(div().flex_1())
                 .child(
                     Button::new("propose")
@@ -233,7 +398,9 @@ impl Panel {
                     d.child(p.status("binding-warning", warning))
                 })
                 .child(nav)
-                .child(p.note(book.source.clone()))
+                .child(p.status("review-document", book.source.clone()))
+                .child(p.status("rule-source", format!("{}:{}{}", book.name(), rule.line,
+                    if self.active.is_some() { " · Détectée localement" } else { "" })))
                 .child(heading(rule.text.clone()))
                 .child(p.status("transmission", transmission))
                 .child(p.status("compliance", compliance))

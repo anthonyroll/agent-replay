@@ -1,0 +1,6 @@
+{"step_index":0,"type":"USER_INPUT","source":"USER_EXPLICIT","status":"DONE","created_at":"2026-12-10T13:00:00Z","content":"PROMPT_PRIVE"}
+{"step_index":1,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","created_at":"2026-12-10T13:00:01Z","model":"gemini-test","thinking":"PENSEE_PRIVEE","tool_calls":[{"name":"write_to_file","args":{"TargetFile":"\"/src/stock.rs\"","CodeContent":"FICHIER_PRIVE"}}]}
+{"step_index":2,"type":"CODE_ACTION","source":"MODEL","status":"DONE","created_at":"2026-12-10T13:00:02Z","content":"SORTIE_PRIVEE"}
+{"step_index":3,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","created_at":"2026-12-10T13:00:03Z","tool_calls":[{"name":"replace_file_content","args":{"TargetFile":"refus.rs","ReplacementContent":"DIFF_PRIVE"}}]}
+{"step_index":4,"type":"CODE_ACTION","source":"MODEL","status":"ERROR","created_at":"2026-12-10T13:00:04Z","error":"SORTIE_PRIVEE"}
+{"step_index":5,"type":"PLANNER_RESPONSE","source":"MODEL","status":"DONE","created_at":"2026-12-10T13:00:05Z","tool_calls":[{"name":"run_command","args":{"CommandLine":"COMMANDE_PRIVEE"}}]}

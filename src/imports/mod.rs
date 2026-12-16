@@ -1,3 +1,6 @@
+pub(crate) mod activity;
+mod antigravity;
+mod claude;
 mod codex;
 mod copilot;
 mod costs;
@@ -5,6 +8,8 @@ mod diff;
 mod diff_stats;
 mod edition;
 mod index;
+mod installations;
+mod instructions;
 mod otel;
 #[cfg(test)]
 mod restart;
@@ -19,6 +24,7 @@ mod windows;
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) use edition::DiffRequest;
+pub(crate) use instructions::{InstructionFile, InstructionRequest};
 pub(crate) use sources::local_path;
 pub use sources::{Sources, USAGE};
 
@@ -26,15 +32,19 @@ pub use sources::{Sources, USAGE};
 pub enum Harness {
     Copilot,
     Codex,
+    Claude,
+    Antigravity,
 }
 
 impl Harness {
-    pub const ALL: [Self; 2] = [Self::Copilot, Self::Codex];
+    pub const ALL: [Self; 4] = [Self::Copilot, Self::Codex, Self::Claude, Self::Antigravity];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Copilot => "Copilot CLI",
             Self::Codex => "Codex",
+            Self::Claude => "Claude Code",
+            Self::Antigravity => "Antigravity",
         }
     }
 }
@@ -57,6 +67,11 @@ pub enum Origin {
     Desktop,
     Cli,
     Codex,
+    Claude,
+    Antigravity,
+    AntigravityApp,
+    AntigravityCli,
+    AntigravityIde,
     Agent,
 }
 
@@ -82,7 +97,11 @@ pub struct Change {
 
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Session {
+    #[serde(skip)]
+    journal: Option<usize>,
     pub(crate) stats: stats::Statistics,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transcript_hash: Option<u64>,
     pub id: String,
     pub origin: Origin,
     pub parent_id: Option<String>,
@@ -97,6 +116,14 @@ pub struct Session {
     pub changes: Vec<Change>,
     pub native: bool,
     pub otel: bool,
+}
+
+fn file_edit(path: &str) -> Change {
+    Change {
+        label: diff::sanitize_label(diff::file_name(path)),
+        paths: vec![path.into()],
+        ..Change::default()
+    }
 }
 
 impl Inventory {
@@ -142,6 +169,11 @@ impl Session {
             Origin::Desktop => "Codex Desktop",
             Origin::Cli => "Codex CLI",
             Origin::Codex => "Codex · origine inconnue",
+            Origin::Claude => "Claude Code",
+            Origin::Antigravity => "Antigravity",
+            Origin::AntigravityApp => "Antigravity App",
+            Origin::AntigravityCli => "Antigravity CLI",
+            Origin::AntigravityIde => "Antigravity IDE",
             Origin::Agent => "Sous-agent",
             Origin::Copilot => match (self.native, self.otel) {
                 (true, true) => "Journal + OTel",
@@ -199,6 +231,7 @@ impl Session {
         // Une session peut être copiée entre les profils Windows et Ubuntu.
         // Garder un seul journal de modifications, sans compter les spans comme des éditions.
         if take_changes {
+            self.journal = other.journal;
             self.changes = other.changes;
         }
         self.stats.files = files;
@@ -258,8 +291,17 @@ impl Library {
             if let Some(start) = time::iso_utc(&session.started_at) {
                 session.record_activity_utc(&start);
             }
-            let key = (session.origin, session.id.clone());
+            let origin = match session.origin {
+                Origin::AntigravityApp | Origin::AntigravityCli | Origin::AntigravityIde => {
+                    Origin::Antigravity
+                }
+                origin => origin,
+            };
+            let key = (origin, session.id.clone(), session.parent_id.clone());
             if let Some(previous) = by_id.get_mut(&key) {
+                if origin == Origin::Antigravity && previous.origin != session.origin {
+                    previous.origin = Origin::Antigravity;
+                }
                 previous.merge(session);
             } else {
                 by_id.insert(key, session);
@@ -278,7 +320,7 @@ impl Library {
     }
 
     pub fn latest_index(&self) -> Option<usize> {
-        // Les deux lecteurs classent déjà les sessions par activité décroissante.
+        // Les lecteurs classent déjà les sessions par activité décroissante.
         let mut main = self
             .sessions
             .iter()

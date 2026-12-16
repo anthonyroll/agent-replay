@@ -6,7 +6,7 @@ AgentReplay permet de relire le travail d’un agent à partir de traces locales
 
 **Session**
 
-Conversation ouverte dans Codex ou Copilot CLI. Elle réunit un **fil principal** et, le cas échéant, les **fils** de ses **sous-agents**.
+Conversation ouverte dans Codex, Copilot CLI, Claude Code ou Antigravity. Elle réunit un **fil principal** et, le cas échéant, les **fils** de ses **sous-agents**.
 
 **Fil**
 
@@ -23,7 +23,7 @@ _À éviter_ — Date de début, date de modification du journal.
 
 **Périmètre d’import**
 
-Ensemble des sources autorisées pour une lecture. Dès qu’une source est indiquée explicitement, seules les sources indiquées comptent, pour les deux bibliothèques.
+Ensemble des sources autorisées pour une lecture. Dès qu’une source est indiquée explicitement, seules les sources indiquées comptent, pour les quatre bibliothèques.
 
 **Import complet**
 

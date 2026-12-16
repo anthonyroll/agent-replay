@@ -406,7 +406,7 @@ impl Reader {
     }
 }
 
-fn status_failed(value: &Value) -> Option<bool> {
+pub(in crate::imports) fn status_failed(value: &Value) -> Option<bool> {
     if let Some(code) = value["exit_code"].as_i64() {
         return Some(code != 0);
     }

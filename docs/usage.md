@@ -1,12 +1,34 @@
 # Utiliser AgentReplay
 
-Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de Copilot CLI et celle de Codex, Desktop et CLI confondus. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
+Après l’[installation sous WSL](../README.md#installing-on-wsl), lance `agent-replay`. L’accueil affiche la dernière session de chaque bibliothèque. Codex regroupe Desktop et CLI. Antigravity regroupe l’application, la CLI et l’IDE. Clique sur une session pour ouvrir sa dernière modification. Si le journal ne contient aucune édition, la vue **Contexte** s’ouvre.
 
-Les dates et heures suivent le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil et la liste des sessions indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ».
+L’accueil, les listes, les éditions et les statistiques suivent le fuseau du système au lancement, avec le décalage en vigueur à la date de chaque événement. Sous WSL, c’est le fuseau de la distribution Linux. L’accueil et la liste des sessions indiquent le fuseau utilisé. Si la détection échoue, l’application affiche « UTC (fuseau inconnu) ». La timeline conserve les heures en UTC.
 
-L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les deux bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
+L’activité d’un sous-agent compte pour la date de sa conversation parente. **Actualiser** (Ctrl+R) vérifie les quatre bibliothèques depuis l’accueil ou la bibliothèque ouverte depuis son onglet. La sélection suit le fil et l’édition après un reclassement. Si l’édition disparaît, le lecteur revient à **Contexte**. Les fils retirés quittent la comparaison.
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
+
+## Timeline en temps actif
+
+Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Contexte**. **Inventaire** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.
+
+Les pistes et la liste suivent le même intervalle. **Pistes** (D) déplie les outils, skills, appels MCP et sous-agents. La courbe utilise les relevés d’occupation disponibles. Survole un repère ou parcours les événements avec les flèches. Un clic ou Entrée ouvre le détail ou le diff. **← Timeline** ou Échap revient au même zoom. Les événements sans date restent accessibles par leur position dans la vue **Tout**.
+
+| Action | Souris | Clavier |
+| --- | --- | --- |
+| Zoomer sur une cible | Double clic ou Ctrl+molette | + et − |
+| Déplacer la vue | Glisser sur les pistes ou cliquer sur ‹ et › | Page précédente et Page suivante |
+| Retrouver toute la session | Tout | 0 |
+| Passer du temps actif au temps réel et inversement | Temps réel ou Temps actif | T |
+| Délimiter une période | Début puis flèches ou repère de fin | Espace puis flèches |
+| Retenir A et choisir B | Comparer puis Début sur la seconde période | C puis Espace et flèches |
+| Annuler la sélection | Annuler | Échap |
+
+Une période **[début, fin[** inclut le début et exclut la fin, en UTC. Les compteurs portent sur les événements datés. Aucun coût global n’est réparti entre les périodes. La comparaison de périodes reste indépendante du protocole A/B/C de **Statistiques**.
+
+Les temps de travail des fils se recouvrent parfois. Chaque seconde compte une fois, même si deux outils tournent ensemble. Les repères de pause conservent les bornes des attentes de validation attestées et des interruptions entre tours. Un outil actif reste compté. Une durée partielle ne couvre que les intervalles établis. Quand aucune paire de bornes n’est exploitable, le temps actif reste inconnu. Un silence du journal ne prouve aucune pause.
+
+La timeline relit à la demande les journaux du fil et de ses sous-agents. Pour un fil Copilot présent à la fois dans un journal natif et dans un export, elle privilégie le journal natif. Pour les fils disponibles uniquement via OpenTelemetry, elle rapproche les spans des exports du périmètre et affiche une couverture partielle.
 
 ## Index local
 
@@ -18,7 +40,7 @@ Les exports OpenTelemetry sont traités ensemble. Si l’un d’eux change, Agen
 
 Si l’index est absent, endommagé ou incompatible, AgentReplay le reconstruit à partir des seules sources autorisées. Si le cache est inaccessible, la lecture directe et l’ouverture des diffs restent possibles. L’accueil signale les problèmes de cache séparément des avertissements d’import.
 
-Dans **Accueil**, **Vider le cache** retire les index des deux bibliothèques et leurs fichiers temporaires. Le vidage attend la fin des actualisations en cours dans cette fenêtre. Les sessions restent consultables. Les journaux, les préférences et les fichiers de compilation sont conservés. Si le vidage échoue, des données peuvent subsister. Vérifie les droits du dossier ou attends la fin d’un import dans une autre instance avant de réessayer. **Actualiser** ou un nouveau lancement peut recréer les index.
+Dans **Accueil**, **Vider le cache** retire les index des quatre bibliothèques et leurs fichiers temporaires. Le vidage attend la fin des actualisations en cours dans cette fenêtre. Les sessions restent consultables. Les journaux, les préférences et les fichiers de compilation sont conservés. Si le vidage échoue, des données peuvent subsister. Vérifie les droits du dossier ou attends la fin d’un import dans une autre instance avant de réessayer. **Actualiser** ou un nouveau lancement peut recréer les index.
 
 Ouvrir une édition depuis l’accueil ou **Modifications** lance la lecture de son diff. Si le journal a changé ou disparu depuis l’import, le lecteur signale que le diff est indisponible. Utilise **Actualiser** pour retrouver les éditions encore accessibles.
 
@@ -26,17 +48,21 @@ Ouvrir une édition depuis l’accueil ou **Modifications** lance la lecture de 
 
 Par défaut, AgentReplay cherche les [sessions Codex](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/recorder.rs) dans `~/.codex/sessions` et `~/.codex/archived_sessions`, et les [sessions Copilot CLI](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-config-dir-reference) dans `~/.copilot/session-state`. Les variables `CODEX_HOME` et `COPILOT_HOME` remplacent les dossiers de base. Si `COPILOT_OTEL_FILE_EXPORTER_PATH` est définie, l’application lit aussi cet [export OpenTelemetry](https://docs.github.com/en/copilot/reference/enterprise-administrators/opentelemetry-reference).
 
-Si tu lances l’application depuis un dossier sous `/mnt/c/Users/<profil>/`, elle cherche aussi les journaux dans les dossiers `.codex` et `.copilot` de ce profil Windows.
+Si tu lances l’application depuis un dossier sous `/mnt/c/Users/<profil>/`, elle cherche aussi les journaux dans les dossiers `.codex`, `.copilot`, `.claude` et `.gemini` de ce profil Windows.
 
-Pour limiter la lecture à certains fichiers, indique leurs chemins au lancement. Chaque option peut se répéter. Dès que tu en utilises une, la recherche automatique est désactivée pour les deux onglets.
+Pour limiter la lecture à certains fichiers, indique leurs chemins au lancement. Chaque option peut se répéter. Dès que tu en utilises une, la recherche des journaux et la détection des installations sont désactivées pour les quatre onglets, y compris après **Actualiser**.
 
 | Option | Sources acceptées |
 | --- | --- |
 | `--codex` | Fichier JSONL, dossier daté, dossier de sessions ou dossier `.codex`. Dans un dossier, le lecteur recherche les fichiers `rollout-*.jsonl`. Pour une [sortie de `codex exec --json`](https://developers.openai.com/codex/noninteractive/), indique le fichier directement. |
 | `--copilot` | Fichier `events.jsonl`, dossier de la session ou dossier `session-state`. |
 | `--otel` | Export JSONL contenant des spans Copilot ou des lots OTLP JSON avec `resourceSpans`. Pour une trace répartie sur plusieurs fichiers, répète l’option. |
+| `--claude` | Journal JSONL de [Claude Code](https://code.claude.com/docs/en/how-claude-code-works), dossier de projet ou répertoire `~/.claude/projects/`. |
+| `--antigravity` | Fichier `transcript.jsonl`, dossier de conversation, dossier `brain` ou racine [Antigravity](https://antigravity.google/docs/hooks/). |
 
-Ces deux exemples utilisent les journaux fictifs du dépôt. Exécute-les séparément depuis sa racine.
+Au démarrage normal, un exécutable repéré dans le `PATH` ou un emplacement d’installation connu suffit pour afficher le logo et le nom de l’outil. Un logo grisé reste accessible au clavier et à la souris. Tu peux donc consulter les journaux d’un outil désinstallé. AgentReplay ne lance aucun de ces outils.
+
+Exemples à exécuter depuis la racine du dépôt avec les journaux fictifs inclus.
 
 ```bash
 agent-replay --codex tests/fixtures/codex --codex tests/fixtures/codex/exec.jsonl
@@ -44,11 +70,20 @@ agent-replay --codex tests/fixtures/codex --codex tests/fixtures/codex/exec.json
 
 ```bash
 agent-replay --copilot tests/fixtures/copilot --otel tests/fixtures/copilot/otel.jsonl
+agent-replay --claude tests/fixtures/claude --antigravity tests/fixtures/antigravity-cli
 ```
 
 Les chemins WSL et les chemins Windows absolus avec lettre de lecteur sont acceptés. Avec `--codex`, l’application s’ouvre sur Codex. Inclus les journaux des sous-agents pour les retrouver dans la conversation parente. Un sous-agent sans parent connu reste consultable séparément.
 
 Pour Copilot, le lecteur rapproche le journal et les exports par identifiant de session. À défaut, il utilise le `traceId` uniquement si la trace correspond à une seule session. Il ignore les exports de métriques et les lignes vides, et signale les lignes JSON invalides ou supérieures à 8 Mio.
+
+### Claude Code et Antigravity
+
+Claude Code range les journaux dans `~/.claude/projects/<projet>/`. Pour retrouver les sous-agents, inclus le dossier `<session>/subagents/`. Le lecteur utilise les identifiants de session et d’agent et le marqueur `isSidechain`. Un résultat positif associé à un appel d’édition confirme le changement. Le diff provient des blocs valides de `toolUseResult.structuredPatch`. Les tokens en entrée correspondent à `input_tokens`, hors compteurs de cache. Un astérisque indique que des tokens lus ou écrits en cache sont exclus du total.
+
+Pour Antigravity, AgentReplay recherche `brain/<conversationId>/.system_generated/logs/transcript.jsonl` sous `~/.gemini/antigravity`, `~/.gemini/antigravity-cli` et `~/.gemini/antigravity-ide`. L’origine dépend du chemin. Un fichier isolé sans identifiant reçoit une empreinte qui change si son contenu change. Seul un lien explicite avec la conversation racine rattache un sous-agent.
+
+Le format des [étapes Antigravity](https://harnessnotes.com/session-transcripts/format?harness=antigravity-cli) varie selon la version. Le lecteur compte les appels de `PLANNER_RESPONSE`. Il confirme une édition si un seul appel d’écriture est suivi à l’étape suivante d’un `CODE_ACTION` du modèle terminé sans erreur. Il affiche un diff si le résultat contient un champ `diff` unifié valide. Sans cette preuve, le contenu demandé à l’outil ne sert jamais à reconstruire le fichier. Les tokens fournis restent partiels. Certaines installations ne produisent aucun journal lisible.
 
 ## Retrouver une modification
 
@@ -66,7 +101,7 @@ La fiche **Statistiques** affiche la durée observée, les tokens entrants et so
 
 Pour comparer plusieurs sessions, clique sur **Comparer…**, ajoute les fils qui t’intéressent puis clique sur **Terminer**. La première colonne reste la référence. **Modifier…** rouvre la sélection et **Quitter** ramène à la fiche. Échap ferme d’abord le sélecteur en conservant les choix, puis quitte la comparaison.
 
-Les écarts se calculent par rapport à la référence. Ils restent vides si une mesure manque, si elle est partielle ou si tu compares un fil principal à un sous-agent. Les tours Codex, les tours Copilot et les invocations OpenTelemetry ont des définitions différentes. Le lecteur rapproche les appels par identifiant et évite de cumuler deux relevés de la même consommation.
+Les écarts se calculent par rapport à la référence. Ils restent vides si une mesure manque, si elle est partielle ou si tu compares un fil principal à un sous-agent. Les tours ne sont comparables qu’entre fils du même outil et du même type de source. Les conventions de comptage des tokens de Claude Code et d’Antigravity empêchent aussi de calculer leurs écarts avec les autres outils. Le lecteur rapproche les appels par identifiant et évite de cumuler deux relevés de la même consommation.
 
 ### Compactages
 
@@ -88,9 +123,38 @@ Depuis la racine du dépôt, ouvre les [sessions fictives](../tests/fixtures/sta
 agent-replay --copilot tests/fixtures/statistics --codex tests/fixtures/statistics --codex tests/fixtures/codex/exec.jsonl
 ```
 
+### Protocole A/B/C
+
+Dans **Statistiques → Comparer…**, ajoute deux autres fils et termine la sélection. Choisis **Protocole A/B/C**. Au clavier, après avoir coché les deux fils avec Espace, appuie sur Échap, Tab puis Entrée. Les touches de défilement par page parcourent les mesures et les contrôles. **Quitter** ou Échap ramène à la fiche de départ. Le retrait d’un fil lors d’une actualisation annule le triplet.
+
+Ouvre un [rapport de conditions JSONL](../tests/fixtures/triplet/conditions.jsonl) pour attribuer les rôles dans l’ordre de ton choix. Utilise une ligne par fil et des identifiants locaux, sans recopier la consigne ni le test. Le fichier reste en mémoire, hors de l’index. Il doit être en UTF-8 et ne pas dépasser 1 Mio.
+
+| Variante | `prompt` | Test fourni |
+| --- | --- | --- |
+| A | Identifiant de la consigne de référence | `"no_test":true` |
+| B | Même identifiant que A | `"test":"calcul"` |
+| C | Identifiant distinct pour la version courte | Même identifiant de test que B |
+
+Reprends `source`, `thread` et, le cas échéant, `parent` affichés en bas du protocole. Indique `variant`, la tâche `task`, la révision de départ `revision` et le `snapshot` examiné. Si le journal ne précise aucun modèle, tu peux déclarer `model`. Plusieurs modèles dans le même fil empêchent d’attribuer ses totaux à un seul modèle.
+
+Pour retrouver le résultat du test fourni, utilise dans `test` l’identifiant du contrôle de la [règle ouverte](#règles-et-contrôles). Précise l’édition dans `edit` ou laisse la revue la retrouver par une association unique au snapshot du même fil. Sans ce lien, les mesures du fil restent disponibles, mais aucun contrôle ne lui est attribué. Une association contradictoire suspend les écarts.
+
+Les identifiants du rapport sont déclaratifs. En choisissant C, tu attestes que la consigne est plus courte. Une condition inconnue ou incompatible suspend les écarts. Une mesure partielle ou de définition différente reste affichée sans écart pour la paire concernée. Les pourcentages utilisent A pour **B − A**, puis B pour **C − B**. Une base nulle laisse uniquement la différence absolue.
+
+Pour essayer, lance `agent-replay --codex tests/fixtures/triplet`. Depuis **Modifications → Règles**, ouvre [AGENTS.md](../tests/fixtures/review/AGENTS.md) et [checks.jsonl](../tests/fixtures/triplet/checks.jsonl). Compare les trois fils avec [conditions.jsonl](../tests/fixtures/triplet/conditions.jsonl). Les durées de 30, 36 et 27 secondes donnent **+6 s** et **−9 s**. B a reçu le test, mais seul l’ancien snapshot `b1` atteste une réussite. Aucun résultat n’est connu pour `b2`.
+
 ## Règles et contrôles
 
-Dans **Modifications**, choisis une édition, puis clique sur **Règles**. Indique le chemin du fichier `AGENTS.md` et, si tu en as un, celui du rapport JSONL. Clique sur **Ouvrir**. Les deux fichiers doivent être locaux, en UTF-8 et d’au plus 1 Mio chacun. Ils restent en mémoire dans la fenêtre. La revue ne lance aucune commande, ne modifie pas la CI et ne copie rien dans l’index.
+Clique sur une session Codex ou Copilot CLI à l’accueil ou dans la liste. AgentReplay lit au plus **un fichier de consignes** dans le dossier où la session a démarré. Il privilégie `AGENTS.md`. Pour Copilot CLI, il essaie `CLAUDE.md` si `AGENTS.md` est absent. Le démarrage, l’actualisation, le survol et la navigation au clavier ne déclenchent aucune lecture automatique des consignes. Pour Claude Code et Antigravity, choisis le fichier manuellement.
+
+Dans **Modifications → Règles**, **Détectée localement** indique que la règle figure dans le fichier actuel. Seule une preuve associée au contexte de l’édition peut établir sa transmission. Les autres chemins sont proposés sans lecture de leur contenu. Choisis une source à la souris ou avec Tab puis Entrée, ou clique sur **Ignorer**. Changer de fil écarte la revue précédente.
+
+- **Projet** — Depuis le dossier de lancement jusqu’à la racine Git la plus proche, Codex propose `AGENTS.md`. Copilot propose aussi `CLAUDE.md` et `.claude/CLAUDE.md`. Sans racine Git identifiable, la recherche se limite au dossier de lancement.
+- **Globale** — Codex propose le fichier `AGENTS.md` de son profil.
+
+Le dossier de lancement doit appartenir au répertoire personnel du profil qui contient le journal. Avec des sources explicites, la recherche reste dans le dossier fourni, sauf si tu as indiqué un profil `.codex` ou un dossier `.copilot/session-state`, qui identifient le répertoire personnel. Un journal isolé ne suffit pas à autoriser la recherche. Les liens symboliques, les chemins avec remontée et les références dans les consignes sont ignorés.
+
+Pour ouvrir un fichier manuellement, indique son chemin (`AGENTS.md` ou `CLAUDE.md`), puis clique sur **Ouvrir**. Tu peux ajouter un rapport JSONL à cette étape ou laisser le champ de consignes vide pour l’associer à la source active. Le rapport reste facultatif. Pendant la revue du fil, un rapport contenant des preuves reste lié au premier document choisi, même si deux documents contiennent la même règle à la même ligne. Les fichiers doivent être locaux, en UTF-8 et d’au plus 1 Mio chacun. La revue reste en mémoire, ne lance aucune commande et ne copie rien dans l’index.
 
 **Règle précédente** et **Règle suivante** parcourent les lignes non vides hors titres Markdown. La revue affiche le chemin, le numéro de ligne et le texte sans la puce initiale (`- `, `* ` ou `+ `). **Précédente** et **Suivante** changent d’édition en gardant la règle. **Voir le diff** revient au code.
 
@@ -110,7 +174,7 @@ Sans proposition fournie, AgentReplay suggère une analyse statique pour l’int
 
 ### Rattacher les preuves
 
-Pour chaque preuve, recopie la source (`copilot`, `codex_desktop`, `codex_cli`, `codex_agent` ou `codex`), le fil (`thread`), le parent indiqué le cas échéant (`parent`) et l’identifiant d’édition (`edit`). Donne dans `snapshot` l’identifiant de l’état vérifié, par exemple une révision du projet. Le rapport atteste cette correspondance. AgentReplay ne consulte pas le dépôt.
+Pour chaque preuve, recopie la source (`copilot`, `codex_desktop`, `codex_cli`, `codex_agent`, `codex`, `claude` ou `antigravity`), le fil (`thread`), le parent indiqué le cas échéant (`parent`) et l’identifiant d’édition (`edit`). Donne dans `snapshot` l’identifiant de l’état vérifié, par exemple une révision du projet. Le rapport atteste cette correspondance. AgentReplay ne consulte pas le dépôt.
 
 ```jsonl
 {"line":3,"rule":"Le cœur métier ne doit pas dépendre de l’infrastructure.","source":"copilot","thread":"exemple-facturation","edit":"c2","snapshot":"v1","proof":{"kind":"check","id":"architecture-ci","status":"passed"}}
@@ -130,13 +194,13 @@ Dans **Démos**, passe de PY-1 à PY-2. Le premier contrôle a réussi, mais le 
 
 **Apparence** permet de choisir séparément le thème de l’interface et celui du code. Seuls les noms des deux thèmes sont enregistrés dans `$XDG_CONFIG_HOME/agent-replay/appearance.json` ou, par défaut, dans `~/.config/agent-replay/appearance.json`.
 
-Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) ([licence](../assets/inter/OFL.txt)) et [JetBrains Mono 2.304](https://github.com/JetBrains/JetBrainsMono/tree/v2.304) ([licence](../assets/jetbrains-mono/OFL.txt)). Les icônes proviennent de [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) ([licence](../assets/icons/LICENSE-octicons)) et de [Lobe Icons](https://github.com/lobehub/lobe-icons/blob/master/packages/static-svg/icons/codex.svg) ([licence](../assets/icons/LICENSE-lobe-icons)).
+Le binaire embarque [Inter 4.1](https://github.com/rsms/inter/releases/tag/v4.1) ([licence](../assets/inter/OFL.txt)) et [JetBrains Mono 2.304](https://github.com/JetBrains/JetBrainsMono/tree/v2.304) ([licence](../assets/jetbrains-mono/OFL.txt)). Les icônes proviennent de [GitHub Octicons](https://github.com/primer/octicons/blob/main/icons/copilot-24.svg) ([licence](../assets/icons/LICENSE-octicons)) et de [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/master/packages/static-svg/icons) ([licence](../assets/icons/LICENSE-lobe-icons)).
 
 ## Vérification
 
 Depuis la racine du dépôt sous WSL, tu peux lancer l’application directement avec `cargo run --locked`. Le projet utilise la version de Rust indiquée dans [rust-toolchain.toml](../rust-toolchain.toml) et GPUI Kit avec [Wayland](https://gpui.rs/docs/platforms/linux/).
 
-Pour vérifier rapidement les parcours de l’interface, lance `.\scripts\check.ps1 -E2e` sous PowerShell ou `cargo test --locked --quiet ui::sessions::interaction::` sous WSL. Les [tests E2E](../src/ui/sessions/interaction.rs) simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les éditions Codex et Copilot, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
+Pour vérifier rapidement les parcours de l’interface, lance `.\scripts\check.ps1 -E2e` sous PowerShell ou `cargo test --locked --quiet ui::sessions::interaction::` sous WSL. Les [tests E2E](../src/ui/sessions/interaction.rs) simulent des clics et des frappes dans une fenêtre virtuelle sur des données fictives. Ils vérifient les onglets des quatre bibliothèques, les éditions, les sous-agents, la comparaison, les choix de thèmes et les démos. Le résultat est textuel, sans capture d’écran.
 
 Sous PowerShell à la racine du dépôt, [`.\scripts\check.ps1`](../scripts/check.ps1) vérifie les liens locaux puis lance le formatage en lecture seule, la compilation, les tests (E2E compris) et Clippy sous Ubuntu 24.04. Ajoute `-Ui` pour les essais WSLg de vidage pendant une reconstruction et de chargement de l’accueil. La commande `.\scripts\check.ps1 -Demo` ouvre l’application avec les seules données fictives et des préférences temporaires.
 

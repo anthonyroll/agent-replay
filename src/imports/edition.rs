@@ -56,6 +56,7 @@ impl Change {
 impl Session {
     // L'ordre de découverte peut changer sans que l'édition ait changé.
     pub(super) fn locate_in(&mut self, file: usize) {
+        self.journal = self.native.then_some(file);
         for change in &mut self.changes {
             if let Some(record) = &mut change.record {
                 record.file = file;
@@ -110,6 +111,16 @@ impl DiffRequest {
             serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes)).ok()?;
         let payload = &event["payload"];
         let edit = match (self.source.kind, event["type"].as_str()?) {
+            (Kind::Antigravity, "CODE_ACTION") => {
+                let mut change = super::file_edit(&self.label);
+                change.diff = super::antigravity::patch(&event, &self.label);
+                Some(change)
+            }
+            (Kind::Claude, "user") => {
+                let mut change = super::file_edit(event["toolUseResult"]["filePath"].as_str()?);
+                change.diff = super::claude::patch(&event);
+                Some(change)
+            }
             (Kind::Copilot, "tool.execution_complete") => {
                 copilot::change(&event["data"], Some(self.label.clone()))
             }

@@ -11,7 +11,7 @@ use std::{
 
 // À changer dès que l’interprétation des journaux ou les calculs évoluent,
 // même si les anciennes données restent désérialisables.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 struct Index<T> {
@@ -35,6 +35,8 @@ pub(super) enum Kind {
     Copilot,
     Export,
     Codex,
+    Claude,
+    Antigravity,
 }
 
 #[derive(Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -119,6 +121,8 @@ fn name(harness: Harness) -> &'static str {
     match harness {
         Harness::Copilot => "copilot-v1.json",
         Harness::Codex => "codex-v1.json",
+        Harness::Claude => "claude-v1.json",
+        Harness::Antigravity => "antigravity-v1.json",
     }
 }
 
@@ -284,8 +288,11 @@ pub(super) fn open(
         sessions.extend(part.sessions);
         warnings.extend(part.warnings);
     }
+    if harness == Harness::Antigravity {
+        super::antigravity::resolve_copies(&mut sessions);
+    }
     let mut library = Library::collect(sessions, warnings);
-    if harness == Harness::Codex {
+    if harness != Harness::Copilot {
         codex::group_agents(&mut library);
     }
     library.files = files;

@@ -48,6 +48,7 @@ pub(super) struct Palette {
     pub(super) bg: Hsla,
     pub(super) panel: Hsla,
     pub(super) text: Hsla,
+    pub(super) tab_text: Hsla,
     pub(super) muted: Hsla,
     pub(super) line: Hsla,
     pub(super) hover: Hsla,
@@ -62,6 +63,7 @@ impl Palette {
             bg: theme.background,
             panel: theme.sidebar,
             text: theme.foreground,
+            tab_text: theme.tab_foreground,
             muted: theme.muted_foreground,
             line: theme.border,
             hover: theme.accent,
@@ -164,6 +166,13 @@ impl Appearance {
             colors.tab_active = colors.list_active;
             colors.tab_active_foreground = colors.foreground;
             colors.tab_foreground = colors.muted_foreground;
+            if mode == ThemeMode::Dark {
+                // GPUI peint le segment actif avec background, quel que soit tab_active.
+                colors.tab_bar_segmented = colors.list_active;
+                colors.tab_foreground = colors
+                    .muted_foreground
+                    .blend(colors.foreground.opacity(0.65));
+            }
         });
     }
 
@@ -211,10 +220,54 @@ mod tests {
         };
         0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
-    fn check(a: u32, b: u32) {
+    fn contrast(a: u32, b: u32) -> f64 {
         let (a, b) = (luminance(a), luminance(b));
-        assert!((a.max(b) + 0.05) / (a.min(b) + 0.05) >= 4.5);
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
     }
+    fn check(a: u32, b: u32) {
+        assert!(contrast(a, b) >= 4.5);
+    }
+
+    #[gpui_kit::test]
+    fn menu_contrast_in_both_themes(cx: &mut gpui_kit::TestAppContext) {
+        let rgb = |c: Hsla| u32::from(c.to_rgb()) >> 8;
+        cx.update(gpui_kit::init);
+        for interface in 0..MODES.len() {
+            cx.update(|cx| {
+                Appearance { interface, code: 0 }.apply(cx);
+                let t = cx.theme();
+                // GPUI dessine le segment actif avec le fond de la fenêtre.
+                let bar = rgb(t.tab_bar_segmented);
+                let active = rgb(t.background);
+                for bg in [
+                    bar,
+                    active,
+                    rgb(t.sidebar),
+                    rgb(t.accent),
+                    rgb(t.list_active),
+                ] {
+                    check(rgb(t.tab_foreground), bg);
+                    check(rgb(t.tab_active_foreground), bg);
+                    check(rgb(t.ring), bg);
+                }
+                check(
+                    rgb(t.button_foreground),
+                    rgb(t.sidebar.blend(t.input_background())),
+                );
+                check(
+                    rgb(t.button_foreground),
+                    rgb(t.background.blend(t.button_hover)),
+                );
+                check(rgb(t.primary_foreground), rgb(t.primary));
+                if t.is_dark() {
+                    // L’ancien fond des segments se confondait avec la sélection (1,03:1).
+                    assert!(contrast(bar, active) >= 1.3);
+                    assert!(contrast(rgb(t.tab_foreground), bar) >= 9.);
+                }
+            });
+        }
+    }
+
     #[test]
     fn text_keeps_contrast_in_all_states_and_schemes() {
         for p in [DARK, LIGHT] {

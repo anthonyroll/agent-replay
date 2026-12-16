@@ -1,0 +1,344 @@
+mod plot;
+mod view;
+
+use super::{AgentReplay, Browser, Library, Palette, Session, row};
+use crate::imports::activity::{Event, Nanos, Period, Trace};
+use gpui_kit::{Context, ScrollStrategy, UniformListScrollHandle, Window, prelude::*};
+use std::{
+    ops::Range,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+#[derive(Default)]
+pub(super) struct Timeline {
+    key: Option<(usize, Option<usize>)>,
+    pending: Option<Arc<AtomicBool>>,
+    trace: Option<Trace>,
+    pub(super) in_diff: bool,
+    inventory: bool,
+    expanded: bool,
+    elapsed: bool,
+    // Fenêtre normalisée sur l’axe choisi. Chaque cran divise la largeur par deux.
+    zoom_level: u8,
+    viewport_start: f64,
+    cursor: usize,
+    hover: Option<usize>,
+    detail: bool,
+    anchor: Option<Nanos>,
+    reference: Option<Period>,
+    scroll: UniformListScrollHandle,
+    drag: Option<(f64, f64)>,
+}
+
+impl Drop for Timeline {
+    fn drop(&mut self) {
+        if let Some(cancelled) = &self.pending {
+            cancelled.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+impl Browser {
+    pub(in crate::ui) fn open_timeline(&mut self) {
+        self.section = 0;
+        self.timeline.inventory = false;
+        self.timeline.in_diff = false;
+        self.timeline.hover = None;
+        self.timeline.expanded = false;
+        self.timeline.clear();
+        self.timeline.zoom_level = 0;
+        self.timeline.elapsed = false;
+        self.timeline.viewport_start = 0.;
+        self.timeline.select(0);
+    }
+
+    pub(in crate::ui) fn dismiss_timeline(&mut self) -> bool {
+        if self.timeline.in_diff && !self.reviewing {
+            self.return_to_timeline();
+            return true;
+        }
+        let t = &mut self.timeline;
+        if self.section != 0 {
+            return false;
+        }
+        if t.inventory {
+            t.inventory = false;
+        } else if t.detail {
+            t.detail = false;
+        } else if t.anchor.is_some() || t.reference.is_some() {
+            t.clear();
+        } else {
+            return false;
+        }
+        true
+    }
+
+    pub(super) fn return_to_timeline(&mut self) {
+        self.section = 0;
+        self.timeline.in_diff = false;
+        self.agent = self.timeline.key.and_then(|(_, a)| a);
+        if self.agent.is_none() {
+            self.change = self.parent_change;
+        }
+        self.reviewing = false;
+        self.timeline.reveal();
+    }
+
+    pub(super) fn sync_timeline(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
+        if !visible || self.loading || self.section != 0 {
+            return;
+        }
+        let key = (self.session, self.agent);
+        if self.timeline.key == Some(key) {
+            return;
+        }
+        let Some(lib) = &self.library else { return };
+        let Some(root) = lib.sessions.get(self.session) else {
+            return;
+        };
+        let session = self.agent.and_then(|i| root.agents.get(i)).unwrap_or(root);
+        self.timeline = Timeline::default();
+        let request = lib.activity_request(session);
+        self.timeline.key = Some(key);
+        let token = request.cancelled.clone();
+        self.timeline.pending = Some(token.clone());
+        let harness = self.harness;
+        let read = cx.background_spawn(async move { request.read() });
+        cx.spawn(async move |view, cx| {
+            let result = read.await;
+            let _ = view.update(cx, |view, cx| {
+                let timeline = &mut view.browser(harness).timeline;
+                if timeline
+                    .pending
+                    .as_ref()
+                    .is_some_and(|current| Arc::ptr_eq(current, &token))
+                {
+                    timeline.pending = None;
+                    timeline.trace = result;
+                    timeline.pan(timeline.viewport_start);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Action {
+    Inventory,
+    Expand,
+    Scale,
+    All,
+    Zoom(i8),
+    Pan(i8),
+    Step(isize),
+    First,
+    Last,
+    Select(usize),
+    Open,
+    Start,
+    Compare,
+    Clear,
+}
+
+fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Context<AgentReplay>) {
+    let b = view.current_browser();
+    let t = &mut b.timeline;
+    t.hover = None;
+    let len = t.trace.as_ref().map_or(0, |tr| tr.events.len());
+    match action {
+        Action::Inventory => t.inventory = !t.inventory,
+        Action::Expand => t.expanded = !t.expanded,
+        Action::Scale => {
+            t.elapsed = !t.elapsed;
+            t.center();
+        }
+        Action::All => {
+            t.zoom_level = 0;
+            t.viewport_start = 0.;
+            t.reveal();
+        }
+        Action::Zoom(delta) => t.zoom(
+            delta,
+            t.selected_x().unwrap_or(t.viewport_start + t.width() / 2.),
+        ),
+        Action::Pan(delta) => t.pan(t.viewport_start + t.width() * f64::from(delta) / 2.),
+        Action::Clear => t.clear(),
+        _ if len == 0 => return,
+        Action::Start => {
+            t.anchor = t.selected().and_then(|e| e.at);
+            t.detail = false;
+        }
+        Action::Compare => {
+            if let Some(period) = t.period() {
+                t.reference = Some(period);
+                t.anchor = None;
+            }
+        }
+        Action::Step(n) => t.select(t.cursor.saturating_add_signed(n).min(len - 1)),
+        Action::First => t.select(0),
+        Action::Last => t.select(len - 1),
+        Action::Select(i) => t.select(i),
+        Action::Open => {
+            if let Some(e) = t.selected()
+                && let Some(edit) = e.edit
+            {
+                if b.agent.is_none() {
+                    b.parent_change = b.change;
+                }
+                b.agent = e.agent.or(b.agent);
+                b.change = edit;
+                b.reviewing = false;
+                b.section = 1;
+                t.in_diff = true;
+            } else {
+                t.detail = !t.detail;
+            }
+        }
+    }
+    if b.section == 0 && !t.inventory {
+        window.focus(&view.detail_focus, cx);
+    }
+    view.selection_changed(cx);
+}
+
+impl Timeline {
+    pub(super) fn matches_sources(
+        &self,
+        old: Option<&Library>,
+        new: &Library,
+        root: Option<&Session>,
+    ) -> bool {
+        let (Some((i, _)), Some(old), Some(after)) = (self.key, old, root) else {
+            return false;
+        };
+        old.sessions
+            .get(i)
+            .is_some_and(|s| old.same_activity(s, new, after))
+    }
+
+    fn width(&self) -> f64 {
+        1. / f64::from(1u32 << self.zoom_level)
+    }
+
+    fn x(&self, tr: &Trace, event: &Event) -> f64 {
+        let (pos, total) = if self.elapsed {
+            (event.at.unwrap_or(tr.last) - tr.first, tr.elapsed())
+        } else {
+            (event.axis, tr.events[tr.dated.saturating_sub(1)].axis)
+        };
+        if total == 0 {
+            return 0.;
+        }
+        pos as f64 / total as f64
+    }
+
+    fn visible(&self, tr: &Trace) -> Range<usize> {
+        if self.zoom_level == 0 {
+            return 0..tr.events.len();
+        }
+        let dated = &tr.events[..tr.dated];
+        let start = dated.partition_point(|e| self.x(tr, e) < self.viewport_start);
+        let end = dated.partition_point(|e| self.x(tr, e) <= self.viewport_start + self.width());
+        start..end
+    }
+
+    fn selected(&self) -> Option<&Event> {
+        self.trace.as_ref()?.events.get(self.cursor)
+    }
+
+    fn selected_x(&self) -> Option<f64> {
+        let event = self.selected()?;
+        event.at?;
+        Some(self.x(self.trace.as_ref()?, event))
+    }
+
+    fn reveal(&self) {
+        if let Some(tr) = &self.trace {
+            let range = self.visible(tr);
+            if range.contains(&self.cursor) {
+                self.scroll
+                    .scroll_to_item(self.cursor - range.start, ScrollStrategy::Nearest);
+            }
+        }
+    }
+
+    fn zoom(&mut self, delta: i8, target: f64) {
+        self.zoom_level = self.zoom_level.saturating_add_signed(delta).min(24);
+        self.pan(target - self.width() / 2.);
+    }
+
+    fn center(&mut self) {
+        if let Some(x) = self.selected_x() {
+            self.viewport_start = (x - self.width() / 2.).clamp(0., 1. - self.width());
+        } else {
+            self.zoom_level = 0;
+            self.viewport_start = 0.;
+        }
+        self.reveal();
+    }
+
+    fn pan(&mut self, left: f64) {
+        self.viewport_start = left.clamp(0., 1. - self.width());
+        self.hover = None;
+        self.detail = false;
+        if let Some(tr) = &self.trace {
+            let range = self.visible(tr);
+            if !range.is_empty() {
+                self.cursor = self.cursor.clamp(range.start, range.end - 1);
+            }
+        }
+        self.reveal();
+    }
+
+    fn select(&mut self, i: usize) {
+        self.cursor = i;
+        self.detail = false;
+        if self
+            .trace
+            .as_ref()
+            .is_some_and(|tr| !self.visible(tr).contains(&i))
+        {
+            self.center();
+        } else {
+            self.reveal();
+        }
+    }
+
+    fn clear(&mut self) {
+        self.anchor = None;
+        self.reference = None;
+        self.detail = false;
+    }
+
+    fn period(&self) -> Option<Period> {
+        let trace = self.trace.as_ref()?;
+        let a = self.anchor?;
+        let b = self.selected()?.at?;
+        (a != b).then(|| trace.period(a.min(b)..a.max(b)))
+    }
+
+    fn key(&self, key: &str) -> Option<Action> {
+        Some(match key {
+            "left" | "up" => Action::Step(-1),
+            "right" | "down" => Action::Step(1),
+            "home" => Action::First,
+            "end" => Action::Last,
+            "enter" => Action::Open,
+            "space" | "s" => Action::Start,
+            "c" => Action::Compare,
+            "d" => Action::Expand,
+            "t" => Action::Scale,
+            "+" | "=" => Action::Zoom(1),
+            "-" => Action::Zoom(-1),
+            "0" => Action::All,
+            "pageup" => Action::Pan(-1),
+            "pagedown" => Action::Pan(1),
+            _ => return None,
+        })
+    }
+}

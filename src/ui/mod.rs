@@ -77,6 +77,9 @@ pub(super) struct AgentReplay {
     cache_action: CacheAction,
     copilot: Browser,
     codex: Browser,
+    claude: Browser,
+    antigravity: Browser,
+    installed: Vec<Harness>,
     appearance: Appearance,
     settings: bool,
     save_failed: bool,
@@ -88,6 +91,18 @@ impl AgentReplay {
         #[cfg(test)]
         if measurement::active() {
             view.page = Page::Home;
+        }
+        if view.sources.initial().is_none() {
+            let sources = view.sources.clone();
+            let detection = cx.background_spawn(async move { sources.installations() });
+            cx.spawn(async move |view, cx| {
+                let installed = detection.await;
+                let _ = view.update(cx, |view, cx| {
+                    view.installed = installed;
+                    cx.notify();
+                });
+            })
+            .detach();
         }
         view.reload(cx);
         view
@@ -140,6 +155,9 @@ impl AgentReplay {
             cache_action: CacheAction::Idle,
             copilot: Browser::new(Harness::Copilot),
             codex: Browser::new(Harness::Codex),
+            claude: Browser::new(Harness::Claude),
+            antigravity: Browser::new(Harness::Antigravity),
+            installed: Vec::new(),
             appearance,
             settings: false,
             save_failed: false,
@@ -151,7 +169,7 @@ impl AgentReplay {
             return;
         }
         match self.page {
-            Page::Home if !self.copilot.loading && !self.codex.loading => self.reload(cx),
+            Page::Home if !self.loading() => self.reload(cx),
             Page::Harness(harness) if !self.browsers().0.loading => {
                 self.reload_library(harness, cx)
             }
@@ -163,6 +181,10 @@ impl AgentReplay {
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings {
             self.close_settings(window, cx);
+        } else if matches!(self.page, Page::Harness(_)) && self.current_browser().dismiss_timeline()
+        {
+            window.focus(&self.detail_focus, cx);
+            self.selection_changed(cx);
         } else if matches!(self.page, Page::Harness(_))
             && self.current_browser().statistics_key("escape")
         {
@@ -198,7 +220,7 @@ impl AgentReplay {
 
     fn clear_when_idle(&mut self, cx: &mut Context<Self>) {
         // Attendre aussi les imports planifiés qui n’ont pas encore démarré.
-        if self.cache_action != CacheAction::Waiting || self.copilot.loading || self.codex.loading {
+        if self.cache_action != CacheAction::Waiting || self.loading() {
             return;
         }
         self.cache_action = CacheAction::Clearing;
@@ -222,15 +244,40 @@ impl AgentReplay {
         match harness {
             Harness::Copilot => &mut self.copilot,
             Harness::Codex => &mut self.codex,
+            Harness::Claude => &mut self.claude,
+            Harness::Antigravity => &mut self.antigravity,
         }
     }
 
-    fn browsers(&self) -> (&Browser, &Browser) {
-        match self.page {
-            Page::Harness(Harness::Copilot) => (&self.copilot, &self.codex),
-            Page::Harness(Harness::Codex) => (&self.codex, &self.copilot),
-            _ => unreachable!("Bibliothèques hors session"),
-        }
+    fn all_browsers(&self) -> [&Browser; 4] {
+        [&self.copilot, &self.codex, &self.claude, &self.antigravity]
+    }
+
+    fn all_browsers_mut(&mut self) -> [&mut Browser; 4] {
+        [
+            &mut self.copilot,
+            &mut self.codex,
+            &mut self.claude,
+            &mut self.antigravity,
+        ]
+    }
+
+    fn loading(&self) -> bool {
+        self.all_browsers().iter().any(|b| b.loading)
+    }
+
+    fn browsers(&self) -> (&Browser, [&Browser; 3]) {
+        let Page::Harness(harness) = self.page else {
+            unreachable!("Bibliothèques hors session")
+        };
+        Self::browsers_for(self.all_browsers(), harness)
+    }
+
+    fn browsers_for(mut browsers: [&Browser; 4], harness: Harness) -> (&Browser, [&Browser; 3]) {
+        let current = browsers.iter().position(|b| b.harness == harness).unwrap();
+        browsers[..=current].rotate_right(1);
+        let [selected, a, b, c] = browsers;
+        (selected, [a, b, c])
     }
 
     fn current_browser(&mut self) -> &mut Browser {
@@ -240,7 +287,7 @@ impl AgentReplay {
         self.browser(harness)
     }
 
-    fn header(&self, cx: &Context<Self>) -> Div {
+    fn header(&self, compact: bool, cx: &Context<Self>) -> Div {
         let p = Palette::current(cx);
         let pages = [
             ("home", Page::Home, "Accueil"),
@@ -254,6 +301,16 @@ impl AgentReplay {
                 Page::Harness(Harness::Codex),
                 Harness::Codex.label(),
             ),
+            (
+                "claude",
+                Page::Harness(Harness::Claude),
+                Harness::Claude.label(),
+            ),
+            (
+                "antigravity",
+                Page::Harness(Harness::Antigravity),
+                Harness::Antigravity.label(),
+            ),
             ("demos", Page::Demos, "Démos"),
         ];
         let navigation = gpui_kit::base::Tabs::new("pages")
@@ -264,12 +321,13 @@ impl AgentReplay {
             .min_w_0()
             .children(pages.map(|(id, page, label)| {
                 let active = self.page == page;
-                let fg = if active { p.text } else { p.muted };
+                let fg = if active { p.text } else { p.tab_text };
                 let tab = gpui_kit::base::Tab::new(id)
                     .accessibility_label(label)
                     .selected(active)
-                    .gap_2()
-                    .px_3()
+                    .gap_1()
+                    .px_2()
+                    .flex_shrink_0()
                     .h_8()
                     .rounded_md()
                     .text_color(fg)
@@ -289,30 +347,39 @@ impl AgentReplay {
                         view.selection_changed(cx);
                     }));
                 match page {
-                    Page::Harness(harness) => tab.child(brand(harness, 1.125, fg)).child(label),
+                    Page::Harness(harness) if !self.installed.contains(&harness) => {
+                        tab.child(brand(harness, 1.125, fg))
+                    }
+                    Page::Harness(harness) => tab.child(brand(harness, 1.125, p.text)).child(label),
                     _ => tab.child(label),
                 }
             }));
         row()
             .h(rems(3.5))
             .flex_shrink_0()
-            .px_5()
-            .gap_4()
+            .px_3()
+            .gap_2()
             .bg(p.panel)
             .border_b_1()
             .border_color(p.line)
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child("AgentReplay"),
-            )
+            .when(!compact, |bar| {
+                bar.child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child("AgentReplay"),
+                )
+            })
             .child(navigation)
             .child(
                 Button::new("appearance")
                     .outline()
                     .track_focus(&self.appearance_focus)
                     .selected(self.settings)
+                    .when(self.settings, |button| {
+                        button.bg(p.selected).text_color(p.text)
+                    })
+                    .focus_visible(|s| s.border_color(p.focus))
                     .aria_expanded(self.settings)
                     .label("Apparence")
                     .on_click(cx.listener(|view, _, _, cx| {
@@ -330,6 +397,9 @@ impl AgentReplay {
 
     fn options(&self, cx: &Context<Self>) -> Div {
         let p = Palette::current(cx);
+        let option = |(id, label): (&'static str, &'static str)| {
+            Radio::new(id).label(label).hover(|s| s.bg(p.hover))
+        };
         row()
             .flex_shrink_0()
             .px_5()
@@ -338,12 +408,11 @@ impl AgentReplay {
             .flex_wrap()
             .border_b_1()
             .border_color(p.line)
-            .child(p.note("Interface"))
+            .child(p.note("Interface").text_color(p.tab_text))
             .child(
                 RadioGroup::horizontal("interface")
                     .children(
-                        [("interface-dark", MODES[0]), ("interface-light", MODES[1])]
-                            .map(|(id, label)| Radio::new(id).label(label)),
+                        [("interface-dark", MODES[0]), ("interface-light", MODES[1])].map(option),
                     )
                     .selected_index(Some(self.appearance.interface))
                     .on_change(cx.listener(|view, ix: &usize, _, cx| {
@@ -354,7 +423,7 @@ impl AgentReplay {
                         }
                     })),
             )
-            .child(p.note("Code").ml_2())
+            .child(p.note("Code").text_color(p.tab_text).ml_2())
             .child(
                 RadioGroup::horizontal("code")
                     .children(
@@ -363,7 +432,7 @@ impl AgentReplay {
                             ("code-light", SCHEMES[1]),
                             ("code-midnight", SCHEMES[2]),
                         ]
-                        .map(|(id, label)| Radio::new(id).label(label)),
+                        .map(option),
                     )
                     .selected_index(Some(self.appearance.code))
                     .on_change(cx.listener(|view, ix: &usize, _, cx| {
@@ -408,6 +477,11 @@ impl AgentReplay {
     }
 
     fn selection_changed(&mut self, cx: &mut Context<Self>) {
+        let target = match self.page {
+            Page::Harness(_) => self.browsers().0.review_target(),
+            _ => None,
+        };
+        self.review.track(target);
         for harness in Harness::ALL {
             let visible = self.page == Page::Harness(harness);
             self.browser(harness).sync_diff(visible, cx);
@@ -530,7 +604,7 @@ impl Render for AgentReplay {
                     cx.notify();
                 }
             }))
-            .child(self.header(cx))
+            .child(self.header(width < window.rem_size() * 58., cx))
             .when(self.settings, |s| s.child(self.options(cx)))
             .when(self.settings && self.save_failed, |s| {
                 s.child(
@@ -553,6 +627,8 @@ fn brand(harness: Harness, size: f32, color: Hsla) -> impl IntoElement {
     let bytes: &[u8] = match harness {
         Harness::Copilot => include_bytes!("../../assets/icons/copilot.svg"),
         Harness::Codex => include_bytes!("../../assets/icons/codex.svg"),
+        Harness::Claude => include_bytes!("../../assets/icons/claude.svg"),
+        Harness::Antigravity => include_bytes!("../../assets/icons/antigravity.svg"),
     };
     svg()
         .data(bytes)

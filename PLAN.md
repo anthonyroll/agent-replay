@@ -4,9 +4,9 @@
 
 ## Reprise de session
 
-**15 décembre 2026. Prochaine tâche · [24. Parcourir une session en temps actif](docs/specs/24-timeline.spec.md) ([#17](https://github.com/anthonyroll/agent-replay/issues/17)).** Commencer par une session fictive comprenant deux appels simultanés, une attente de validation et une longue pause. Vérifier l’union des intervalles et la conservation des horodatages avant de synchroniser les pistes et le détail vertical. Garder les données manquantes visibles. Aucun développement de cette tâche dans ce lot de spécification.
+**15 décembre 2026. Étape suivante après intégration · [25. Explorer le contexte à un instant donné](docs/specs/25-contexte.spec.md) ([#18](https://github.com/anthonyroll/agent-replay/issues/18)).** Reprendre la position et l’horodatage du curseur de la [timeline](docs/usage.md#timeline-en-temps-actif). Distinguer les relevés d’occupation du cumul des tokens.
 
-**Point de départ.** Les statuts ci-dessous correspondent aux livraisons vérifiées sur GitHub. La copie de travail utilisée pour la rédaction diverge de `main`. Pour la suite, préserver les modifications locales et partir d’une version incluant les PR [#14](https://github.com/anthonyroll/agent-replay/pull/14), [#15](https://github.com/anthonyroll/agent-replay/pull/15) et [#16](https://github.com/anthonyroll/agent-replay/pull/16).
+**Point de départ.** La timeline et le correctif des menus sont intégrés dans la branche principale. L’accueil et les listes des quatre bibliothèques utilisent le fuseau du système. La prochaine tâche reste l’exploration du contexte [#18](https://github.com/anthonyroll/agent-replay/issues/18).
 
 **Contraintes continues.** Respecter la [performance et la confidentialité](PRODUCT.md#performance-et-vérification) dès le premier lot. Tester sur journaux fictifs hors ligne. Sous Windows, lancer `.\scripts\check.ps1 -E2e` pour itérer et `.\scripts\check.ps1 -Ui` pour vérifier une évolution de l’interface. Compte rendu textuel, sans capture.
 
@@ -55,7 +55,7 @@ Les tâches 1 à 9 incluent le protocole de démarrage, les mesures par fil, la 
 
 La V0 Rust et GPUI sous WSLg comprend deux démos et quatre snapshots fictifs, les imports Copilot CLI et OpenTelemetry, Codex Desktop et CLI, la navigation dans les sous-agents et le lecteur de diffs. La migration GPUI Kit 1.0.0, les thèmes indépendants, Inter et JetBrains Mono sont conservés.
 
-Le travail local de détection du fuseau système utilise `jiff`. Le sélecteur manuel et le retour à **Système** restent prévus dans la tâche 22. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
+Le fuseau système est détecté au lancement avec `jiff`. Le choix manuel et le retour à **Système** restent prévus dans la tâche 22. Vérifier les métadonnées de titre de chaque source pour la tâche 19. Les [parcours GPUI](src/ui/sessions/interaction.rs) et les essais WSLg restent distincts.
 
 ### Tâche 10
 
@@ -72,6 +72,33 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 
 ## Journal de travail
 
+### 15 décembre 2026 — Contraste des menus (#31)
+
+Les onglets principaux et secondaires partagent une couleur de libellé plus claire en thème sombre. Dans Apparence, le survol des choix laisse la coche visible et le bouton ouvert conserve son contour au clavier. Le [parcours GPUI](src/ui/sessions/interaction.rs) vérifie la navigation à la souris et au clavier à 820 × 480 dans les deux thèmes. Les [tests du thème](src/ui/theme.rs) contrôlent le contraste des couleurs appliquées.
+
+**Vérifications.** Sur `b9a37f2`, les 156 tests, dont 35 parcours GPUI, le formatage, la compilation, Clippy et les deux essais WSLg séparés ont réussi. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
+**Accueil.** Cinq paires du [protocole](docs/usage.md#vérification) sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, compilation exclue, quatre bibliothèques fictives. À froid, 657,1 · 424,4 · 412,1 · 408,9 · 394,6 ms (médiane 412,1 ms). À chaud, 403,9 · 385,0 · 400,9 · 396,1 · 394,3 ms (médiane 396,1 ms). Chaque import lit 8 831 octets à froid et zéro à chaud ou à l’actualisation. L’ouverture du diff Codex lit 300 octets.
+
+**Grande session.** Sur 60 001 événements fictifs, les binaires recompilés de `b809aa2` et `b9a37f2` affichent respectivement la première trame en 26,9 et 29,3 ms, le zoom en 23,2 et 25,4 ms et le déplacement en 24,7 et 26,6 ms. Le pic mémoire du processus de test passe de 94 668 à 94 768 Kio. Un seul essai par version ne permet pas d’attribuer ces écarts au correctif.
+
+### 15 décembre 2026 — Tâche 24, timeline en temps actif
+
+**Décisions.** Après les lectures déléguées et la normalisation initiale de trois formats, l’agent principal a intégré les bornes de travail, la lecture différée hors index, les pistes et le détail virtualisé. L’union des intervalles préserve l’activité des outils pendant une attente. Le [journal fictif](tests/fixtures/timeline/events.jsonl) donne 3 min 45 s actives sur 1 h 00 min 45 s. Les périodes restent en UTC et la comparaison A/B/C conserve son état.
+
+**Mesures.** Sous Ubuntu 24.04 dans WSLg, profil de développement sans symboles, mêmes quatre bibliothèques fictives, compilation exclue. Cinq paires du [protocole](docs/usage.md#vérification), en ms jusqu’à l’accueil utilisable. Chaque démarrage à froid lit 8 831 octets, chaque démarrage à chaud et chaque actualisation en lit zéro. Un diff Codex lit 300 octets.
+
+| Version | À froid | À chaud | Médiane à chaud |
+| --- | --- | --- | ---: |
+| Avant | 868,4 · 434,5 · 415,8 · 423,1 · 440,3 | 422,2 · 445,3 · 529,8 · 391,8 · 421,0 | 422,2 |
+| Avec timeline | 627,4 · 386,4 · 392,9 · 414,7 · 414,9 | 395,1 · 371,1 · 413,4 · 405,7 · 397,8 | 397,8 |
+
+**Grande session.** Sur 60 001 événements Copilot fictifs, le test GPUI isolé à 820 × 480 mesure une première trame après import en 20,6 ms avant et 33,9 ms avec la timeline. Le pic mémoire du processus de test passe de 67 556 à 94 948 Kio (VmHWM, génération et import inclus). Avec la lecture différée, la chronologie est prête en 873,4 ms. Le clic de zoom prend 33,9 ms et le déplacement 32,5 ms, trames du pilote incluses. Ces actions n’existaient pas avant. Ces mesures ponctuelles ne permettent pas de conclure à un gain de vitesse.
+
+**Revue de `ca342bc`.** La revue des conventions a proposé de préciser les unités et les dimensions des pistes, de nommer les paramètres du zoom et de séparer le rendu de la navigation. La revue de la fiche a relevé un double comptage possible des compactages Copilot, la troncature des mesures de périodes et l’absence de parcours de timeline pour trois harness. Le correctif reprend les positions rapprochées par l’import, laisse les mesures passer à la ligne et teste les quatre bibliothèques. Il reprend aussi le statut des commandes Codex pour conserver à la fois l’erreur et la durée du test.
+
+**Vérifications.** Après revue, le contrôle Windows avec `-Ui` valide le formatage, la compilation, 154 tests dont 34 parcours GPUI, Clippy et les deux essais WSLg séparés. Les tests vérifient notamment les deux thèmes, le retour du diff, les périodes adjacentes, la conservation de la comparaison A/B/C et le remplacement du journal pendant la lecture. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
 ### 15 décembre 2026 — Refonte du parcours de lecture
 
 **Objectif.** Transformer les décisions de l’entretien en exigences vérifiables. Donner la priorité au temps actif et à l’exploration du contexte. Préserver les travaux livrés, dont la comparaison A/B/C. Aucun changement de code dans ce lot.
@@ -79,10 +106,6 @@ Les vingt actualisations ont relu zéro octet. Dans la dernière série, l’acc
 **Répartition.** Quatre agents ont préparé les fiches de la timeline (24 à 26), des parcours (27, 28, 34), des analyses (29 à 31) et des préférences (21, 22). Le responsable de l’intégration a consolidé les [décisions de l’entretien](PRODUCT.md#décisions-du-15-décembre-2026), les statistiques, les hooks et le direct, puis rapproché les dépendances et les issues.
 
 **Suivi.** Le [sommaire](docs/specs/README.md) réunit les 19 tâches ouvertes. Les issues [#17](https://github.com/anthonyroll/agent-replay/issues/17) à [#29](https://github.com/anthonyroll/agent-replay/issues/29) couvrent les onze nouvelles fiches et les tâches 18 et 19, auparavant suivies localement. Six issues existantes ont été actualisées. Les 151 critères correspondent aux fiches après relecture sur GitHub. Les essais décrits restent à implémenter avec chaque tâche. Les entrées antérieures du journal décrivent l’état à leur date.
-
-### 15 décembre 2026 — Sous-tâche 13.1, détection des consignes
-
-L’agent principal a rattaché la [sous-issue #13](https://github.com/anthonyroll/agent-replay/issues/13) à l’[issue #4](https://github.com/anthonyroll/agent-replay/issues/4). Les six critères couvrent notamment l’absence de lecture avant le clic et les références circulaires. L’implémentation et les essais sur profils fictifs restent à faire.
 
 ### 15 décembre 2026 — Tâche 22, fenêtre et harness
 
@@ -100,6 +123,30 @@ L’agent principal a précisé la fiche 20 et vérifié les neuf critères de l
 
 Dans le dossier partagé, les quatre tests du fuseau, Clippy et les essais WSLg passent également. Le formatage et les nouveaux tests de revue évoluent en parallèle avec la tâche 13. Relancer le contrôle global à la fin de son intégration.
 
+### 15 décembre 2026 — Intégration de la tâche 20 dans la PR #15
+
+Après la vérification déléguée des imports, l’agent principal a intégré `main` (`419deb4`) en conservant la détection des installations et celle des consignes. Un nouveau parcours GPUI a reproduit une erreur d’attribution quand deux bibliothèques partagent les mêmes identifiants de fil et d’édition. La revue distingue désormais les preuves de Claude Code et d’Antigravity de celles de Codex. Pour ces deux nouvelles bibliothèques, le choix du fichier de consignes reste manuel.
+
+**Vérifications.** Le formatage, la compilation, les 132 tests dont 20 parcours GPUI, Clippy et les deux essais WSLg séparés ont réussi sur données fictives. Les diagnostics Mesa n’ont pas interrompu les essais. Aucun journal personnel ni capture.
+
+### 15 décembre 2026 — Sous-tâche 13.1, détection des consignes
+
+Les deux lectures déléguées ont identifié les points d’ouverture du détail et l’absence de dossier de lancement dans l’index. L’agent principal a intégré la détection et les tests de la [sous-issue #13](https://github.com/anthonyroll/agent-replay/issues/13), rattachée à l’[issue #4](https://github.com/anthonyroll/agent-replay/issues/4).
+
+**Décision.** Au clic, lire un seul fichier de consignes dans le dossier de lancement de la session. Privilégier `AGENTS.md`, puis `CLAUDE.md` pour Copilot si le premier est absent. Proposer les autres chemins sans lire leur contenu. Conserver le Markdown et réserver JSONL aux rapports choisis explicitement.
+
+**Vérifications.** Les trois nouveaux parcours GPUI sur profils fictifs couvrent le choix au clavier et à la souris, les références circulaires, la séparation des preuves, le cache, les chemins interdits et les résultats tardifs. Le formatage, la compilation, les tests, Clippy et les deux essais WSLg passent. Aucun journal personnel ni capture.
+
+**Revue du commit `843efa9`.** Après les deux revues, l’agent principal a corrigé la lecture des journaux dont l’en-tête suit un événement et empêché la réutilisation d’un même rapport de preuves pour deux documents pendant la revue d’un fil. Hors du [périmètre autorisé](docs/usage.md#règles-et-contrôles), conserver la sélection manuelle. Aucune publication demandée.
+
+### 15 décembre 2026 — Tâche 14, comparaison de trois exécutions
+
+**Objectif et décisions.** Après deux lectures déléguées sur la navigation et la revue, l’agent principal a intégré le protocole à la comparaison libre. Le [rapport fictif](tests/fixtures/triplet/conditions.jsonl) attribue les rôles par source, fil et parent. Les mesures couvrent le fil entier. Un modèle unique doit pouvoir lui être attribué. Les conditions et les contrôles restent hors de l’index.
+
+**Vérifications.** À 820 × 480, les parcours GPUI couvrent les bases A puis B, les écarts de +6 s et −9 s, les conditions absentes ou incompatibles, les mesures partielles, l’historique des contrôles et la disparition d’un fil. L’actualisation revient à la fiche de départ si le triplet perd un candidat.
+
+**Revue de la tâche 14.** Les variantes et les états du test fourni ont une représentation commune au calcul et à l’affichage. Seul le contrôle de même identifiant sur le snapshot choisi renseigne le résultat du test. La revue peut retrouver une édition omise si une seule correspondance est attestée. Un rapport illisible retire les écarts précédents.
+
 ### 15 décembre 2026 — Tâche 13, revue des règles
 
 **Objectif et plan.** Pour l’édition sélectionnée, proposer un critère à partir d’un `AGENTS.md` choisi explicitement, puis séparer transmission, conformité et résultats par contrôle. Vérifier la revue rendue depuis des fichiers fictifs, la navigation dans les éditions et les quatre snapshots de démo. Terminer par les contrôles Rust et WSLg sans capture et la revue du diff.
@@ -115,6 +162,12 @@ Dans le dossier partagé, les quatre tests du fuseau, Clippy et les essais WSLg 
 **Objectif et responsabilités.** Spécifier la découverte de Codex et de Copilot CLI sous WSL et l’affichage du système de chaque source. Deux agents ont examiné séparément les imports et les parcours GPUI en lecture seule. L’agent principal rédige la fiche, tient le plan et vérifie la publication GitHub. Aucun changement de code dans ce lot.
 
 **Décision et suite.** Réunir les deux historiques par harness. Un repli sur Windows seulement en l’absence de sessions WSL masquerait une partie de l’historique. Le titre et le contenu de l’[issue #12](https://github.com/anthonyroll/agent-replay/issues/12) correspondent à la fiche 23. Le label `ready-for-agent` est vérifié. Le correctif et les tests validés pour l’import et le parcours GPUI sur profils fictifs restent à réaliser.
+
+### 15 décembre 2026 — Import de Claude Code et d’Antigravity
+
+Les quatre onglets conservent leur nom accessible. Un logo grisé permet de consulter des journaux sans installation détectée. Les tests sur données fictives couvrent la navigation au clavier et à la souris à 820 × 480, l’ouverture des diffs, les copies, le périmètre d’import et la restauration sans relecture des journaux. Les [limites des formats](docs/usage.md#claude-code-et-antigravity) sont documentées.
+
+Après revue, le contrôle Windows avec `-Ui` sur la tâche isolée valide le formatage, la compilation, Clippy, 121 tests et deux essais WSLg. Sur ces quatre bibliothèques fictives, **Actualiser** a relu zéro octet. La revue a notamment couvert les compteurs de cache de Claude Code et la copie d’un transcript Antigravity hors de son dossier de conversation.
 
 ### 15 décembre 2026 — Tâche 12, actualisation des sessions
 

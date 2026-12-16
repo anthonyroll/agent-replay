@@ -1,6 +1,6 @@
 use gpui_kit::{
     Context, Div, FontWeight,
-    component::{Disableable, scroll::ScrollableElement},
+    component::{Disableable, Sizable, scroll::ScrollableElement},
     div,
     prelude::*,
     rems,
@@ -19,7 +19,7 @@ impl AgentReplay {
             CacheAction::Cleared => "Cache vidé. Les sessions restent ouvertes.",
             CacheAction::Failed => "Échec du vidage. Des données peuvent rester dans le cache.",
             CacheAction::Idle => {
-                let statuses = [&self.copilot, &self.codex].map(|browser| {
+                let statuses = self.all_browsers().map(|browser| {
                     browser
                         .library
                         .as_ref()
@@ -41,10 +41,10 @@ impl AgentReplay {
 
     pub(super) fn home(&self, cx: &Context<Self>) -> Div {
         let p = Palette::current(cx);
-        let busy = self.codex.loading || self.copilot.loading;
+        let busy = self.loading();
         let refresh = p
             .button("reload-all", "Actualiser", cx, Self::reload)
-            .tooltip("Actualiser les deux bibliothèques (Ctrl+R)")
+            .tooltip("Actualiser les quatre bibliothèques (Ctrl+R)")
             .loading(busy)
             .disabled(busy || self.cache_action.busy());
         let content = div()
@@ -52,11 +52,11 @@ impl AgentReplay {
             .w_full()
             .mx_auto()
             .px_10()
-            .py_10()
+            .py_4()
             .child(
                 row()
                     .justify_between()
-                    .mb_6()
+                    .mb_3()
                     .child(
                         div()
                             .text_2xl()
@@ -77,14 +77,11 @@ impl AgentReplay {
                     .child(p.note("Session").flex_1())
                     .child(p.note("Dernière activité").w(rems(12.))),
             )
-            .child(recent(
-                Harness::Copilot,
-                &self.copilot,
-                &self.time_zone,
-                p,
-                cx,
-            ))
-            .child(recent(Harness::Codex, &self.codex, &self.time_zone, p, cx))
+            .children(
+                self.all_browsers()
+                    .into_iter()
+                    .map(|browser| recent(browser.harness, browser, &self.time_zone, p, cx)),
+            )
             .child(
                 row()
                     .justify_between()
@@ -131,7 +128,7 @@ fn recent(
                 .child(heading(harness.label()))
                 .child(p.note(source).mt_1()),
         );
-    let mut line = row().gap_4().px_4().min_h(rems(6.25)).child(brand);
+    let mut line = row().gap_4().px_4().min_h(rems(4.)).child(brand);
     if let Some(session) = latest {
         let summary = if let Some(change) = session.changes.last() {
             change.label.clone()
@@ -190,8 +187,11 @@ fn recent(
     let interactive = gpui_kit::base::Button::new(match harness {
         Harness::Copilot => "recent-copilot",
         Harness::Codex => "recent-codex",
+        Harness::Claude => "recent-claude",
+        Harness::Antigravity => "recent-antigravity",
     })
-    .w_full()
+    .flex_1()
+    .min_w_0()
     .accessibility_label(format!(
         "Ouvrir {} · {}",
         harness.label(),
@@ -203,10 +203,10 @@ fn recent(
     .hover(|s| s.bg(p.hover))
     .active(|s| s.bg(p.selected))
     .focus_visible(|s| s.border_color(p.focus))
-    .on_click(cx.listener(move |v, _, window, cx| {
+    .on_click(cx.listener(move |v, event, window, cx| {
         v.page = Page::Harness(harness);
         v.settings = false;
-        v.browser(harness).open_latest();
+        let opened = v.browser(harness).open_latest();
         if v.browser(harness)
             .library
             .as_ref()
@@ -217,11 +217,37 @@ fn recent(
             window.focus(&v.workspace, cx);
         }
         v.selection_changed(cx);
+        if opened && matches!(event, gpui_kit::ClickEvent::Mouse(_)) {
+            v.review.detect(&v.sources, cx);
+        }
     }));
     div()
         .border_t_1()
         .border_color(p.line)
-        .child(interactive)
+        .child(row().child(interactive).when(latest.is_some(), |bar| {
+            let id = match harness {
+                Harness::Copilot => "timeline-copilot",
+                Harness::Codex => "timeline-codex",
+                Harness::Claude => "timeline-claude",
+                Harness::Antigravity => "timeline-antigravity",
+            };
+            bar.child(
+                gpui_kit::component::button::Button::new(id)
+                    .small()
+                    .outline()
+                    .label("Timeline")
+                    .tooltip(format!("Parcourir la dernière session {}", harness.label()))
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        if view.browser(harness).open_latest() {
+                            view.browser(harness).open_timeline();
+                            view.page = Page::Harness(harness);
+                            view.settings = false;
+                            window.focus(&view.detail_focus, cx);
+                            view.selection_changed(cx);
+                        }
+                    })),
+            )
+        }))
         .when_some(warning, |row, message| {
             row.child(p.note(message.clone()).px_4().pb_3())
         })

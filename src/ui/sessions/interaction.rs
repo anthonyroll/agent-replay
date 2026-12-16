@@ -6,6 +6,521 @@ use gpui_kit::{
     test::{TestEventExt, TestQueryExt, TestWindowExt},
 };
 
+#[gpui_kit::test]
+async fn large_session_remains_interactive(cx: &mut TestAppContext) {
+    use std::{fmt::Write, time::Instant};
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let mut log = String::from("{\"type\":\"session.start\",\"data\":{\"sessionId\":\"grand\"}}\n");
+    for turn in 0..10_000 {
+        for (second, kind, id) in [
+            (0, "assistant.turn_start", "a"),
+            (1, "tool.execution_start", "a"),
+            (2, "tool.execution_start", "b"),
+            (3, "tool.execution_complete", "a"),
+            (4, "tool.execution_complete", "b"),
+            (5, "assistant.turn_end", "a"),
+        ] {
+            writeln!(log, r#"{{"type":"{kind}","timestamp":"2026-12-10T{:02}:{:02}:{:02}Z","data":{{"turnId":"t{turn}","toolCallId":"{turn}{id}","toolName":"test","success":true}}}}"#, turn/480, (turn/8)%60, (turn%8)*7+second).unwrap();
+        }
+    }
+    std::fs::write(&path, log).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), path.to_string_lossy().into_owned()].into_iter())
+            .unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    let library = sources.load(Harness::Copilot);
+    let start = Instant::now();
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| view.copilot.replace_library(library));
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        window.render_frame(cx);
+        eprintln!("Première trame {:?}", start.elapsed());
+        window.click("timeline-plus", cx);
+        window.click("timeline-all", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        eprintln!("Session chargée {:?}", start.elapsed());
+        assert!(window.find("timeline").visible());
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×1")
+        );
+        let zoom = Instant::now();
+        window.click("timeline-plus", cx);
+        eprintln!("Zoom {:?}", zoom.elapsed());
+        let pan = Instant::now();
+        window.click("timeline-forward", cx);
+        eprintln!("Déplacement {:?}", pan.elapsed());
+        assert!(
+            (1..15).contains(
+                &window
+                    .within("timeline")
+                    .find_all_by_role(Role::ListBoxOption)
+                    .len()
+            )
+        );
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×2")
+        );
+        window.click("timeline-all", cx);
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("13 h 53 min 20 s")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn timeline_discards_a_late_result_after_the_journal_changes(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("events.jsonl");
+    let log = include_str!("../../../tests/fixtures/timeline/events.jsonl");
+    std::fs::write(&path, log).unwrap();
+    let mut sources =
+        Sources::parse(["--copilot".into(), path.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.copilot
+                .replace_library(sources.clone().load(Harness::Copilot));
+            view.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        window.click("timeline-plus", cx);
+        std::fs::write(&path, log.replace("15:00:45", "15:01:45")).unwrap();
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let summary = window.find("timeline-duration").label().unwrap().to_owned();
+        assert!(
+            summary.contains("4 min 45 s") && summary.contains("×1"),
+            "{summary}"
+        );
+        window.click("timeline-plus", cx);
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("timeline-duration")
+                .label()
+                .unwrap()
+                .contains("×2")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn timeline_preserves_missing_times_and_partial_harness_coverage(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    for (harness, flag, path, active) in [
+        (
+            Harness::Codex,
+            "--codex",
+            "tests/fixtures/codex/exec.jsonl",
+            "inconnu",
+        ),
+        (
+            Harness::Claude,
+            "--claude",
+            "tests/fixtures/claude",
+            "3 s (partiel)",
+        ),
+        (
+            Harness::Antigravity,
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
+            "2 s (partiel)",
+        ),
+    ] {
+        let sources = Sources::parse([flag, path].map(String::from).into_iter()).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.browser(harness).replace_library(sources.load(harness))
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            click_label(window, harness.label(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let status = window.find("timeline-duration").label().unwrap().to_owned();
+            assert!(status.contains(active), "{harness:?} {status}");
+            window.click("timeline-next", cx);
+            window.press("end", cx);
+            let summary = window.find("timeline-summary").label().unwrap().to_owned();
+            if harness == Harness::Codex {
+                assert!(summary.contains("Sans date · n° 3"), "{summary}");
+                assert_eq!(window.find("timeline-start").disabled(), Some(true));
+            } else {
+                assert!(summary.contains("2026-12-10"));
+            }
+            window.press("t", cx);
+            assert_eq!(
+                window.find("timeline-summary").label(),
+                Some(summary.as_str())
+            );
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn timeline_mouse_and_keyboard_restore_the_same_session(cx: &mut TestAppContext) {
+    use gpui_kit::{InputEvent, Modifiers, ScrollDelta, ScrollEvent, point};
+    for (interface, pointer) in [(0, false), (1, true), (0, true), (1, false)] {
+        let appearance = Appearance {
+            interface,
+            code: interface,
+        };
+        let (handle, view) = open_fixture(cx, 820., 480., appearance, 0).await;
+        let sources = Sources::parse(
+            ["--copilot", "tests/fixtures/timeline/events.jsonl"]
+                .map(String::from)
+                .into_iter(),
+        )
+        .unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.copilot.replace_library(sources.load(Harness::Copilot))
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            window.click("timeline-copilot", cx);
+            assert_eq!(window.find("timeline").focused(), Some(true));
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let plot = window.find("timeline-plot").bounds();
+            let compact = point(
+                plot.left() + plot.size.width / 3.,
+                plot.top() + plot.size.height * (2.5 / 6.),
+            );
+            window.pointer_move(compact, None, cx);
+            let hover = window.find("timeline-summary").label().unwrap().to_owned();
+            assert!(
+                hover.contains("14:13:15") && hover.contains("Compactage"),
+                "{hover}"
+            );
+            if pointer {
+                window.click("timeline-all", cx);
+            } else {
+                window.press("home", cx);
+            }
+            assert_eq!(window.find("timeline").focused(), Some(true));
+            let step = |window: &mut Window, cx: &mut App| {
+                if pointer {
+                    window.click("timeline-next", cx);
+                } else {
+                    window.press("right", cx);
+                }
+            };
+            for _ in 0..9 {
+                step(window, cx);
+            }
+            if pointer {
+                window.click("timeline-start", cx);
+            } else {
+                window.press("space", cx);
+            }
+            step(window, cx);
+            assert_eq!(
+                window.find("timeline-summary").label(),
+                Some(hover.as_str())
+            );
+            step(window, cx);
+            let label = window.find("timeline-period").label().unwrap().to_owned();
+            assert!(
+                label.contains("14:13:00, 14:13:30[") && label.contains("1 compact."),
+                "{label}"
+            );
+            if pointer {
+                window.click("timeline-compare", cx);
+                window.click("timeline-scale", cx);
+                assert!(
+                    window
+                        .find("timeline-summary")
+                        .label()
+                        .unwrap()
+                        .contains("14:13:30")
+                );
+                window.click("timeline-scale", cx);
+                window.double_click("timeline-plot", cx);
+                assert!(
+                    window
+                        .find("timeline-duration")
+                        .label()
+                        .unwrap()
+                        .contains("×2")
+                );
+                window.dispatch_event(
+                    ScrollEvent {
+                        position: plot.center(),
+                        delta: ScrollDelta::Lines(point(0., 1.)),
+                        modifiers: Modifiers {
+                            control: true,
+                            ..Default::default()
+                        },
+                        ..Default::default()
+                    }
+                    .to_platform_input(),
+                    cx,
+                );
+                window.render_frame(cx);
+                assert!(
+                    window
+                        .find("timeline-duration")
+                        .label()
+                        .unwrap()
+                        .contains("×4")
+                );
+                window.drag(
+                    plot.center(),
+                    point(plot.left() + px(10.), plot.center().y),
+                    cx,
+                );
+                window.click("timeline-all", cx);
+                window.click("timeline-plus", cx);
+                window.click("timeline-forward", cx);
+                window.click("timeline-forward", cx);
+                let edit = point(
+                    plot.left() + plot.size.width / 3.,
+                    plot.top() + plot.size.height * (4.5 / 6.),
+                );
+                window.pointer_down(edit, MouseButton::Left, cx);
+                window.pointer_up(edit, MouseButton::Left, cx);
+            } else {
+                window.press("c", cx);
+                window.press("t", cx);
+                window.press("t", cx);
+                for _ in 0..5 {
+                    step(window, cx);
+                }
+                let summary = window.find("timeline-summary").label().unwrap().to_owned();
+                assert!(summary.contains("Édition"), "{summary}");
+                window.press("=", cx);
+                window.press("enter", cx);
+            }
+            assert!(
+                window
+                    .try_find("timeline-back")
+                    .is_some_and(|b| b.visible()),
+                "pointer={pointer}"
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.find_by_label("Lignes du diff").visible());
+            if pointer {
+                window.click("timeline-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert!(
+                window
+                    .find("timeline-duration")
+                    .label()
+                    .unwrap()
+                    .contains("×2")
+            );
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("Édition")
+            );
+            if pointer {
+                window.click("timeline-start", cx);
+                window.click("timeline-next", cx);
+            } else {
+                window.press("space", cx);
+                window.press("right", cx);
+            }
+            assert!(
+                window
+                    .find("timeline-a")
+                    .label()
+                    .unwrap()
+                    .contains("1 compact.")
+            );
+            assert!(
+                window
+                    .find("timeline-period")
+                    .label()
+                    .unwrap()
+                    .contains("1 éd.")
+            );
+            window.click("timeline-expand", cx);
+            assert!(window.find("timeline-period").visible());
+            assert!(window.find("timeline-clear").bounds().right() <= px(820.));
+            let height = window.find("timeline-events").bounds().size.height;
+            assert!(height >= px(24.), "{height:?}");
+            window.press("escape", cx);
+            assert!(window.try_find("timeline-a").is_none());
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn claude_project_opens_with_its_own_threads(cx: &mut TestAppContext) {
+    let sources = Sources::parse(
+        ["--claude", "tests/fixtures/claude"]
+            .into_iter()
+            .map(String::from),
+    )
+    .unwrap();
+    let harness = sources.initial().unwrap();
+    assert_eq!(harness.label(), "Claude Code");
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.browser(harness).replace_library(sources.load(harness))
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        open_recent(window, cx, "recent-claude", "Claude Code");
+        click_label(window, "Sous-agents (1)", cx);
+        assert_eq!(
+            window
+                .within("agent-list")
+                .find_all_by_role(Role::ListBoxOption)
+                .len(),
+            1
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn harness_tabs_keep_their_name_and_keyboard_path_without_installations(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        for installed in [
+            vec![],
+            vec![Harness::Codex, Harness::Claude],
+            Harness::ALL.to_vec(),
+        ] {
+            view.update(cx, |view, cx| {
+                view.installed.clone_from(&installed);
+                cx.notify();
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            for harness in Harness::ALL {
+                let tab = window.find_by_label(harness.label());
+                assert!(tab.visible());
+                let width = tab.bounds().size.width;
+                assert_eq!(
+                    width > px(48.),
+                    installed.contains(&harness),
+                    "{}",
+                    harness.label()
+                );
+                assert!(tab.bounds().right() <= window.find("appearance").bounds().left());
+                click_label(window, harness.label(), cx);
+                let selected = window.find_by_label(harness.label());
+                assert_eq!(selected.selected(), Some(true));
+                assert_eq!(
+                    selected.bounds().size.width > px(48.),
+                    installed.contains(&harness)
+                );
+            }
+            click_label(window, "Accueil", cx);
+            for harness in Harness::ALL {
+                window.press("right", cx);
+                window.press("enter", cx);
+                assert_eq!(window.find_by_label(harness.label()).selected(), Some(true));
+            }
+        }
+    })
+    .unwrap();
+}
+
+fn load_claude_and_antigravity(view: &Entity<AgentReplay>, cx: &mut App) {
+    let sources = Sources::parse(
+        [
+            "--antigravity",
+            "tests/fixtures/antigravity-cli",
+            "--claude",
+            "tests/fixtures/claude",
+        ]
+        .into_iter()
+        .map(String::from),
+    )
+    .unwrap();
+    view.update(cx, |view, _| {
+        for harness in [Harness::Claude, Harness::Antigravity] {
+            view.browser(harness)
+                .replace_library(sources.clone().load(harness));
+        }
+        view.sources = sources;
+    });
+}
+
+#[gpui_kit::test]
+async fn compare_claude_and_antigravity_with_the_same_id(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        load_claude_and_antigravity(&view, cx);
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-antigravity", "Antigravity");
+        assert_eq!(
+            window.find("diff-status").label(),
+            Some("Aucun diff lisible pour cette édition.")
+        );
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.press("end", cx);
+        window.press("up", cx);
+        window.press("space", cx);
+        let rows = window
+            .within("comparison-list")
+            .find_all_by_role(Role::ListBoxOption);
+        assert!(
+            rows.iter().any(|r| r.selected() == Some(true)
+                && r.label().unwrap().contains("Claude Code · shared"))
+        );
+        window.press("escape", cx);
+        assert!(window.find("compare-clear").visible());
+    })
+    .unwrap();
+}
+
 // Ne jamais lancer la découverte ou écrire dans le cache de l'utilisateur.
 fn fixture(
     window: &mut Window,
@@ -226,6 +741,10 @@ async fn recent_sessions_open_their_diffs_and_restore_the_selected_tab(cx: &mut 
 fn open_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
     window.render_frame(cx);
     open_recent(window, cx, "recent-copilot", "Copilot CLI");
+    load_review(window, cx, report);
+}
+
+fn load_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
     window.click("review", cx);
     window.click("rules-path", cx);
     window.input("tests/fixtures/review/AGENTS.md", cx);
@@ -234,6 +753,46 @@ fn open_review(window: &mut Window, cx: &mut App, report: Option<&str>) {
         window.input(path, cx);
     }
     window.click("review-load", cx);
+}
+
+#[gpui_kit::test]
+async fn review_separates_harnesses_with_matching_thread_and_edit_ids(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let report = dir.0.join("rapport.jsonl");
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update(|cx| load_claude_and_antigravity(&view, cx));
+    for (harness, recent, source, edit) in [
+        (Harness::Claude, "recent-claude", "claude", "edit-1"),
+        (
+            Harness::Antigravity,
+            "recent-antigravity",
+            "antigravity",
+            "1-0",
+        ),
+    ] {
+        let observation = |origin: &str, status: &str| {
+            serde_json::json!({
+                "line": 3, "rule": "Le cœur métier ne doit pas dépendre de l’infrastructure.",
+                "source": origin, "thread": "shared", "edit": edit, "snapshot": "v1",
+                "proof": {"kind": "check", "id": "test", "status": status}
+            })
+        };
+        let codex = observation("codex", "passed");
+        let current = observation(source, "failed");
+        std::fs::write(&report, format!("{codex}\n{current}\n")).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            open_recent(window, cx, recent, harness.label());
+            load_review(window, cx, report.to_str());
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(window.find("current-checks").label(), Some("test · Échoué"));
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]
@@ -419,6 +978,14 @@ async fn review_keeps_independent_proofs_and_flags_conflicts(cx: &mut TestAppCon
 
 #[gpui_kit::test]
 async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut TestAppContext) {
+    let reopen = |window: &mut Window, cx: &mut App| {
+        assert!(window.try_find("current-checks").is_none());
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/ambiguous.jsonl", cx);
+        window.click("review-load", cx);
+    };
     let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
         open_review(window, cx, Some("tests/fixtures/review/ambiguous.jsonl"));
@@ -438,6 +1005,12 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         assert!(window.try_find("binding-warning").is_some());
         open_recent(window, cx, "recent-codex", "Codex");
         window.click("review", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("Aucun résultat")
@@ -445,6 +1018,12 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         click_label(window, "Sous-agents (2)", cx);
         click_label(window, "Ouvrir le sous-agent Calcul · demo-calcul", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert!(window.try_find("binding-warning").is_some());
         assert_eq!(
             window.find("current-checks").label(),
@@ -453,12 +1032,24 @@ async fn conflicting_bindings_never_validate_an_edit_or_its_parent(cx: &mut Test
         window.click("agents-back", cx);
         click_label(window, "Ouvrir le sous-agent Tests · demo-tests", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("imports · Réussi")
         );
         window.click("agents-back", cx);
         click_label(window, "Modifications", cx);
+        reopen(window, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
         assert_eq!(
             window.find("current-checks").label(),
             Some("Aucun résultat")
@@ -560,6 +1151,904 @@ async fn unreadable_report_keeps_the_last_review_outside_the_session_cache(
 }
 
 const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
+const CONDITIONS: &str = include_str!("../../../tests/fixtures/triplet/conditions.jsonl");
+
+async fn triplet_fixture(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    triplet_from(cx, "tests/fixtures/triplet").await
+}
+
+async fn triplet_from(
+    cx: &mut TestAppContext,
+    path: &str,
+) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.sources = Sources::parse(["--codex", path].into_iter().map(String::from)).unwrap();
+            for harness in Harness::ALL {
+                let library = view.sources.clone().load(harness);
+                view.browser(harness).replace_library(library);
+            }
+            view.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-codex", "Codex");
+    })
+    .unwrap();
+    (handle, view)
+}
+
+fn select_triplet(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        for key in ["space", "down", "space", "escape"] {
+            window.press(key, cx);
+        }
+        window.press("tab", cx);
+        assert_eq!(window.find("protocol-open").focused(), Some(true));
+        window.press("enter", cx);
+    })
+    .unwrap();
+}
+
+async fn open_triplet(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AgentReplay>) {
+    let (handle, view) = triplet_fixture(cx).await;
+    select_triplet(cx, handle);
+    (handle, view)
+}
+
+fn load_conditions(cx: &mut TestAppContext, handle: AnyWindowHandle, path: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.click("protocol-path", cx);
+        window.input(path, cx);
+        window.click("protocol-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+}
+
+#[gpui_kit::test]
+async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut TestAppContext) {
+    let (handle, view) = open_triplet(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Durée observée").label(),
+            Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
+        );
+        assert!(window.find("Durée observée").visible());
+        click_label(window, "Contexte", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("timeline-start", cx);
+        window.click("timeline-next", cx);
+        window.click("timeline-compare", cx);
+        assert!(window.find("timeline-a").visible());
+        click_label(window, "Statistiques", cx);
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("C − B  −9 s")
+        );
+        window.press("escape", cx);
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+        let browser = &view.read(cx).codex;
+        assert_eq!(
+            browser.library.as_ref().unwrap().sessions[browser.session].id,
+            "demo-b"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_identifies_the_open_report_and_drops_deltas_on_read_error(
+    cx: &mut TestAppContext,
+) {
+    let (handle, _) = open_triplet(cx).await;
+    let path = "tests/fixtures/triplet/conditions.jsonl";
+    cx.update_window(handle, |_, window, _| {
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("une ligne par fil")
+        );
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("Fil 1 36 s")
+        );
+    })
+    .unwrap();
+    load_conditions(cx, handle, path);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("protocol-path", cx);
+        window.press("end", cx);
+        window.input(".missing", cx);
+        assert_eq!(window.find("protocol-source").label(), Some(path));
+        window.click("protocol-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("protocol-error").visible());
+        assert!(window.try_find("protocol-source").is_none());
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn refresh_invalidates_the_triplet_without_caching_its_report(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let cache = dir.0.join("cache");
+    let (handle, view) = open_triplet(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        view.update(cx, |view, _| view.sources.test_cache = Some(cache.clone()));
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A  +6 s")
+        );
+        view.update(cx, |view, _| {
+            let mut sources = Sources::parse(
+                [
+                    "--codex",
+                    "tests/fixtures/triplet/rollout-b.jsonl",
+                    "--codex",
+                    "tests/fixtures/triplet/rollout-a.jsonl",
+                ]
+                .into_iter()
+                .map(String::from),
+            )
+            .unwrap();
+            sources.test_cache = Some(cache.clone());
+            view.sources = sources;
+        });
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("protocol-status").is_none());
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+    })
+    .unwrap();
+    let index = std::fs::read_to_string(cache.join("codex-v1.json")).unwrap();
+    for private in ["conditions.jsonl", "initiale", "base-1", "calcul"] {
+        assert!(!index.contains(private));
+    }
+}
+
+async fn triplet_with_checks(cx: &mut TestAppContext) -> AnyWindowHandle {
+    let (handle, _) = triplet_fixture(cx).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.click("review", cx);
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("report-path", cx);
+        window.input("tests/fixtures/triplet/checks.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    select_triplet(cx, handle);
+    handle
+}
+
+#[gpui_kit::test]
+async fn protocol_rejects_snapshot_bound_to_a_different_edit(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conflict.jsonl");
+    std::fs::write(&path, CONDITIONS.replace("b2", "b1")).unwrap();
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("B · Snapshot incompatible")
+        );
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+        assert!(!window.find("B").label().unwrap().contains("Réussi"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_distinguishes_the_supplied_test_from_other_checks(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("other.jsonl");
+    let conditions = CONDITIONS
+        .replace("calcul", "total")
+        .replace(r#""edit":"e2","#, "");
+    std::fs::write(&path, conditions).unwrap();
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("B")
+                .label()
+                .unwrap()
+                .contains("Édition inconnue pour le snapshot b2")
+        );
+        let c = window.find("C");
+        let text = c.label().unwrap();
+        assert!(text.contains("Édition e2 (revue) · Snapshot c2"));
+        assert!(text.contains("Test fourni · total · Aucun résultat courant"));
+        assert!(text.contains("c2 · calcul · Échoué"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_keeps_prior_success_out_of_current_checks(cx: &mut TestAppContext) {
+    let handle = triplet_with_checks(cx).await;
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let mut visited = Vec::new();
+        for _ in 0..10 {
+            for role in ["A", "B", "C"] {
+                if window.find(role).visible() && !visited.contains(&role) {
+                    visited.push(role);
+                }
+            }
+            window.press("pagedown", cx);
+        }
+        assert_eq!(visited, ["A", "B", "C"]);
+        assert!(
+            window
+                .find("A")
+                .label()
+                .unwrap()
+                .contains("a2 · lint · Sauté")
+        );
+        let b = window.find("B");
+        let details = b.label().unwrap();
+        assert!(details.contains("Modèle du journal · modele-1"));
+        assert!(details.contains("Test fourni · calcul"));
+        assert!(details.contains("b2 · Aucun résultat courant"));
+        assert!(details.contains("Historique\nb1 · calcul · Réussi"));
+        assert!(
+            window
+                .find("C")
+                .label()
+                .unwrap()
+                .contains("c2 · calcul · Échoué")
+        );
+        window.press("escape", cx);
+        assert_eq!(window.find("compare-open").label(), Some("Comparer…"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_compares_only_complete_measures_with_the_same_definition(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open_triplet(cx).await;
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| {
+            for session in &mut view.codex.library.as_mut().unwrap().sessions {
+                match session.id.as_str() {
+                    "demo-a" => session.stats.input.value = Some(0),
+                    "demo-b" => session.stats.output.partial = true,
+                    "demo-c" => session.native = false,
+                    _ => unreachable!(),
+                }
+            }
+        });
+    })
+    .unwrap();
+    load_conditions(cx, handle, "tests/fixtures/triplet/conditions.jsonl");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Tokens en entrée").label(),
+            Some("A 0    B 140    C 100\nB − A  +140    C − B  −40 · −28,6 %")
+        );
+        assert_eq!(
+            window.find("Tokens en sortie").label(),
+            Some("A 20    B 20 *    C 20")
+        );
+        assert_eq!(
+            window.find("Tours").label(),
+            Some("A 1    B 1    C 1\nB − A  Identique")
+        );
+        assert!(window.find("Erreurs").label().unwrap().contains("A 0"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn protocol_does_not_compare_an_agent_with_its_parent(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    for file in ["rollout-a.jsonl", "rollout-b.jsonl"] {
+        std::fs::copy(format!("tests/fixtures/triplet/{file}"), dir.0.join(file)).unwrap();
+    }
+    let child = include_str!("../../../tests/fixtures/triplet/rollout-c.jsonl").replace(
+        r#""source":"cli""#,
+        r#""thread_source":"subagent","parent_thread_id":"demo-b""#,
+    );
+    std::fs::write(dir.0.join("rollout-c.jsonl"), child).unwrap();
+    let path = dir.0.join("conditions.jsonl");
+    let conditions = CONDITIONS.replacen(r#""codex_cli""#, r#""codex_agent","parent":"demo-b""#, 1);
+    std::fs::write(&path, conditions).unwrap();
+    let (handle, _) = triplet_from(cx, dir.0.to_str().unwrap()).await;
+    select_triplet(cx, handle);
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("Durée observée").label(),
+            Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %")
+        );
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("C et B · Périmètres différents")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn declared_model_cannot_override_a_mixed_thread(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conditions.jsonl");
+    std::fs::write(
+        &path,
+        CONDITIONS.replacen(r#""variant":"C""#, r#""variant":"C","model":"modele-1""#, 1),
+    )
+    .unwrap();
+    let (handle, view) = open_triplet(cx).await;
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, _| {
+            let sessions = &mut view.codex.library.as_mut().unwrap().sessions;
+            let c = sessions.iter_mut().find(|s| s.id == "demo-c").unwrap();
+            c.models.insert("modele-2".into());
+        });
+    })
+    .unwrap();
+    load_conditions(cx, handle, path.to_str().unwrap());
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("protocol-status")
+                .label()
+                .unwrap()
+                .contains("C · Plusieurs modèles")
+        );
+        assert!(
+            !window
+                .find("Durée observée")
+                .label()
+                .unwrap()
+                .contains("B − A")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn incompatible_or_unknown_conditions_keep_values_but_suspend_deltas(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("conditions.jsonl");
+    let (handle, _) = open_triplet(cx).await;
+    for (i, (from, to, warning)) in [
+        (
+            r#""task":"prix""#,
+            r#""task":"autre""#,
+            "C · Tâche différente",
+        ),
+        (
+            r#""task":"prix""#,
+            r#""task":"prix","model":"autre""#,
+            "C · Modèle incompatible",
+        ),
+        ("base-1", "base-2", "C · Révision initiale différente"),
+        (
+            r#""initiale","test""#,
+            r#""autre","test""#,
+            "B · Consigne différente de A",
+        ),
+        ("calcul", "autre", "C · Test différent de B"),
+        (r#""no_test":true,"#, "", "A · Test fourni inconnu"),
+        (
+            r#""revision":"base-1","#,
+            "",
+            "C · Révision initiale inconnue",
+        ),
+        ("courte", "initiale", "C · Consigne identique à A"),
+        (
+            r#""variant":"C""#,
+            r#""variant":"B""#,
+            "Variante B en double",
+        ),
+        ("demo-c", "demo-b", "demo-b · Déclarations multiples"),
+        (r#""task":"prix""#, r#""task":" ""#, "Tâche inconnue"),
+        (
+            r#""edit":"e2""#,
+            r#""edit":"absent""#,
+            "C · Édition absente",
+        ),
+        (
+            r#""snapshot":"c2""#,
+            r#""snapshot":null"#,
+            "C · Snapshot inconnu",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        std::fs::write(&path, CONDITIONS.replacen(from, to, 1)).unwrap();
+        if i == 0 {
+            load_conditions(cx, handle, path.to_str().unwrap());
+        } else {
+            cx.update_window(handle, |_, window, cx| window.click("protocol-load", cx))
+                .unwrap();
+            cx.run_until_parked();
+        }
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let status = window.find("protocol-status");
+            let text = status.label().unwrap();
+            assert!(text.contains(warning), "{warning} absent de {text}");
+            let duration = window.find("Durée observée");
+            let values = duration.label().unwrap();
+            assert!(!values.contains('−'));
+            assert!(values.contains("36 s"));
+        })
+        .unwrap();
+    }
+}
+
+fn unread(path: &std::path::Path, body: &str) {
+    use std::{fs, time::SystemTime};
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, body).unwrap();
+    let times = fs::FileTimes::new().set_accessed(SystemTime::UNIX_EPOCH);
+    fs::File::open(path).unwrap().set_times(times).unwrap();
+}
+
+fn was_read(path: &std::path::Path) -> bool {
+    path.metadata().unwrap().accessed().unwrap() > std::time::SystemTime::UNIX_EPOCH
+}
+
+#[gpui_kit::test]
+async fn only_the_clicked_session_reads_one_local_document(cx: &mut TestAppContext) {
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let profile = dir.0.join(".codex");
+    let cwd = dir.0.join("projet/src");
+    let local = cwd.join("AGENTS.md");
+    let global = profile.join("AGENTS.md");
+    let parent = dir.0.join("projet/AGENTS.md");
+    let other = dir.0.join("autre/AGENTS.md");
+    let referenced = cwd.join("regles.md");
+    let linked = cwd.join("suite.md");
+    fs::create_dir_all(profile.join("sessions")).unwrap();
+    fs::create_dir_all(dir.0.join("projet/.git")).unwrap();
+    unread(
+        &local,
+        "- Règle privée\n@AGENTS.md\n@regles.md\n[Suite](suite.md)",
+    );
+    unread(&global, "- Règle privée");
+    unread(&parent, "- Règle parente");
+    unread(&other, "- Autre projet");
+    unread(&referenced, "@AGENTS.md");
+    unread(&linked, "- Ne pas lire");
+    let journal = |path: &std::path::Path| {
+        CLI.replace(
+            r#""source":"cli""#,
+            &format!(r#""source":"cli","cwd":"{}""#, path.display()),
+        )
+    };
+    // Comme à l’import, un événement avant l’en-tête ne masque pas la session.
+    fs::write(
+        profile.join("sessions/rollout-a.jsonl"),
+        format!("{{\"type\":\"event_msg\"}}\n{}", journal(&cwd)),
+    )
+    .unwrap();
+    fs::write(
+        profile.join("sessions/rollout-b.jsonl"),
+        journal(other.parent().unwrap())
+            .replace("demo-terminal", "autre-fil")
+            .replace("09:15", "08:15"),
+    )
+    .unwrap();
+    let cache = dir.0.join("cache");
+    let mut sources =
+        Sources::parse(["--codex".into(), profile.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(cache.clone());
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, cx| {
+            view.sources = sources;
+            view.codex
+                .replace_library(view.sources.clone().open(Harness::Codex));
+            view.selection_changed(cx);
+            window.focus(&view.list_focus, cx);
+        });
+        window.render_frame(cx);
+        window.press("down", cx);
+        window.press("up", cx);
+        window.press("enter", cx);
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let untouched = || {
+        for path in [&global, &parent, &other, &referenced, &linked] {
+            assert!(!was_read(path), "{}", path.display());
+        }
+    };
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        for _ in 0..12 {
+            if window.find("recent-codex").focused() == Some(true) {
+                break;
+            }
+            window.press("tab", cx);
+        }
+        assert_eq!(window.find("recent-codex").focused(), Some(true));
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    untouched();
+    assert!(!was_read(&local));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        open_recent(window, cx, "recent-codex", "Codex");
+        window.click("review", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    untouched();
+    assert!(was_read(&local));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("rule-source")
+                .label()
+                .unwrap()
+                .contains("Détectée localement")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conformité non évaluée")
+        );
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert!(
+            window
+                .find_by_label(&format!("Projet · {}", parent.display()))
+                .visible()
+        );
+        window.click("rules-path", cx);
+        window.press("shift-tab", cx);
+        assert_eq!(
+            window
+                .find_by_label(&format!("Globale · {}", global.display()))
+                .focused(),
+            Some(true)
+        );
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&global));
+    assert!(!was_read(&parent));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), global.to_str());
+        click_label(window, &format!("Projet · {}", parent.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), parent.to_str());
+        window.click("ignore-rules", cx);
+        assert!(window.try_find("rule-source").is_none());
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.press("tab", cx);
+        window.press("tab", cx);
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:3"));
+        // Quitter le second fil avant le retour de la détection.
+        let rows = window.find_all_by_role(Role::ListBoxOption);
+        let second = rows
+            .iter()
+            .find(|r| r.label().unwrap().ends_with("autre-fil"))
+            .unwrap()
+            .label()
+            .unwrap()
+            .to_owned();
+        click_label(window, &second, cx);
+        window.press("up", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("rule-source").is_none());
+        assert!(window.try_find("ignore-rules").is_none());
+        // Un choix manuel fait avant le retour de la détection reste prioritaire.
+        open_recent(window, cx, "recent-codex", "Codex");
+        window.click("rules-path", cx);
+        window.input("tests/fixtures/review/AGENTS.md", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:3"));
+    })
+    .unwrap();
+    let index = fs::read_to_string(cache.join("codex-v1.json")).unwrap();
+    assert!(!index.contains("Règle privée") && !index.contains("AGENTS.md"));
+}
+
+#[gpui_kit::test]
+async fn untrusted_session_directories_cannot_authorize_instructions(cx: &mut TestAppContext) {
+    use std::{fs, os::unix::fs::symlink};
+
+    let dir = crate::imports::Fixtures::new();
+    let home = dir.0.join("profil");
+    let profile = home.join(".codex");
+    let outside = dir.0.join("externe");
+    let forbidden = outside.join("AGENTS.md");
+    let global = profile.join("AGENTS.md");
+    unread(&forbidden, "- Privé");
+    unread(&global, "- Globale");
+    fs::create_dir_all(profile.join("sessions")).unwrap();
+    fs::create_dir_all(home.join("projet")).unwrap();
+    symlink(&outside, home.join("lien")).unwrap();
+    symlink(&forbidden, home.join("projet/AGENTS.md")).unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    for path in [
+        &outside,
+        &home.join("../externe"),
+        &home.join("lien"),
+        &home.join("projet"),
+    ] {
+        fs::write(
+            profile.join("sessions/rollout-test.jsonl"),
+            CLI.replace(
+                r#""source":"cli""#,
+                &format!(r#""source":"cli","cwd":"{}""#, path.display()),
+            ),
+        )
+        .unwrap();
+        let sources =
+            Sources::parse(["--codex".into(), profile.display().to_string()].into_iter()).unwrap();
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, _| {
+                view.codex
+                    .replace_library(sources.clone().load(Harness::Codex));
+                view.sources = sources;
+            });
+            window.render_frame(cx);
+            open_recent(window, cx, "recent-codex", "Codex");
+            if window.find("review").label() == Some("Règles") {
+                window.click("review", cx);
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        assert!(!was_read(&forbidden) && !was_read(&global));
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert!(window.try_find("rule-source").is_none());
+            assert!(window.find("rules-path").visible());
+            assert!(
+                window
+                    .find_by_label(&format!("Globale · {}", global.display()))
+                    .visible()
+            );
+        })
+        .unwrap();
+    }
+    // Changer le fichier entre sa proposition et le choix ne doit pas contourner le périmètre.
+    fs::rename(&global, profile.join("avant.md")).unwrap();
+    symlink(&forbidden, &global).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        click_label(window, &format!("Globale · {}", global.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(!was_read(&forbidden));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.find("review-error").visible());
+        assert_ne!(window.find("review-load").disabled(), Some(true));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_source(
+    cx: &mut TestAppContext,
+) {
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let sessions = dir.0.join(".copilot/session-state");
+    let cwd = dir.0.join("projet/src");
+    let agents = cwd.join("AGENTS.md");
+    let claude = cwd.join("CLAUDE.md");
+    let nested = dir.0.join("projet/.claude/CLAUDE.md");
+    let rules = include_str!("../../../tests/fixtures/review/AGENTS.md");
+    for path in [&agents, &claude, &nested] {
+        unread(path, rules);
+    }
+    fs::create_dir_all(dir.0.join("projet/.git")).unwrap();
+    fs::create_dir_all(sessions.join("facturation")).unwrap();
+    let journal = include_str!("../../../tests/fixtures/copilot/events.jsonl").replace(
+        r#""sessionId":"exemple-facturation""#,
+        &format!(
+            r#""sessionId":"exemple-facturation","context":{{"cwd":"{}"}}"#,
+            cwd.display()
+        ),
+    );
+    fs::write(sessions.join("facturation/events.jsonl"), journal).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), sessions.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 1080., 700., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |view, _| {
+            view.copilot
+                .replace_library(sources.clone().load(Harness::Copilot));
+            view.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Copilot CLI", cx);
+        click_label(window, "Modifications", cx);
+        window.click("review", cx);
+        assert!(!was_read(&agents));
+        let label = window.find_all_by_role(Role::ListBoxOption)[0]
+            .label()
+            .unwrap()
+            .to_owned();
+        click_label(window, &label, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&agents));
+    assert!(!was_read(&claude) && !was_read(&nested));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find_by_label(&format!("Projet · {}", nested.display()))
+                .visible()
+        );
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("frontières · Réussi")
+        );
+        click_label(window, &format!("Projet · {}", claude.display()), cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), claude.to_str());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert_eq!(
+            window.find("transmission").label(),
+            Some("Transmission inconnue")
+        );
+        // Le même rapport ne peut pas attester deux documents différents du fil.
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
+        );
+        assert!(
+            window
+                .find("review-error")
+                .label()
+                .unwrap()
+                .contains("autre source")
+        );
+        unread(&claude, rules);
+        fs::rename(&agents, cwd.join("ancien.md")).unwrap();
+        open_recent(window, cx, "recent-copilot", "Copilot CLI");
+    })
+    .unwrap();
+    cx.run_until_parked();
+    assert!(was_read(&claude) && !was_read(&nested));
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("review-document").label(), claude.to_str());
+    })
+    .unwrap();
+}
 
 #[gpui_kit::test]
 async fn refresh_follows_the_edit_and_drops_removed_comparisons(cx: &mut TestAppContext) {
@@ -659,6 +2148,83 @@ async fn check_refresh(cx: &mut TestAppContext, original: &str) {
         assert_eq!(window.find_by_label("Contexte").selected(), Some(true));
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+async fn menu_hover_focus_and_selection_in_both_themes(cx: &mut TestAppContext) {
+    for (interface, checked, other) in [
+        (0, "interface-dark", "interface-light"),
+        (1, "interface-light", "interface-dark"),
+    ] {
+        let appearance = Appearance { interface, code: 0 };
+        let (handle, _) = open_fixture(cx, 820., 480., appearance, 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let p = crate::ui::Palette::current(cx);
+            let center = |window: &Window, id: &'static str| {
+                window
+                    .find(id)
+                    .bounds()
+                    .center()
+                    .scale(window.scale_factor())
+            };
+            let filled = |window: &Window, id: &'static str, color| {
+                let center = center(window, id);
+                window
+                    .painted_quads()
+                    .iter()
+                    .any(|q| q.bounds.contains(&center) && q.background.as_solid() == Some(color))
+            };
+            let outlined = |window: &Window, id: &'static str| {
+                let center = center(window, id);
+                window.painted_quads().iter().any(|q| {
+                    q.bounds.contains(&center)
+                        && q.border_color == p.focus
+                        && q.border_widths.top.0 > 0.
+                })
+            };
+            window.click("home", cx);
+            window.hover("demos", cx);
+            assert!(filled(window, "demos", p.hover));
+            assert_eq!(window.find("home").selected(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find("copilot").focused(), Some(true));
+            assert!(filled(window, "home", p.selected));
+            assert!(outlined(window, "copilot"));
+            assert!(!outlined(window, "home"));
+            window.press("enter", cx);
+            assert_eq!(window.find("copilot").selected(), Some(true));
+
+            click_label(window, "Modifications", cx);
+            let stats = window.find_by_label("Statistiques").bounds().center();
+            window.pointer_move(stats, None, cx);
+            assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
+            window.press("right", cx);
+            assert_eq!(window.find_by_label("Statistiques").focused(), Some(true));
+            assert_eq!(window.find_by_label("Modifications").selected(), Some(true));
+            window.press("enter", cx);
+            assert_eq!(window.find_by_label("Statistiques").selected(), Some(true));
+
+            window.click("appearance", cx);
+            assert!(filled(window, "appearance", p.selected));
+            window.hover(other, cx);
+            assert!(filled(window, other, p.hover));
+            assert_eq!(window.find(checked).checked(), Some(true));
+            window.press("escape", cx);
+            assert_eq!(window.find("appearance").focused(), Some(true));
+            window.press("enter", cx);
+            assert_eq!(window.find("appearance").expanded(), Some(true));
+            assert!(outlined(window, "appearance"));
+            window.press("tab", cx);
+            assert_eq!(window.find(checked).focused(), Some(true));
+            assert!(outlined(window, checked));
+            window.press("tab", cx);
+            assert_eq!(window.find("code-dark").focused(), Some(true));
+            assert!(outlined(window, "code-dark"));
+            window.click("close", cx);
+        })
+        .unwrap();
+    }
 }
 
 #[gpui_kit::test]

@@ -1,16 +1,19 @@
-//! Documents explicitement choisis pour la revue. Aucun lien avec l’index.
+//! Documents de la revue locale. Aucun lien avec l’index.
+
+pub(crate) mod protocol;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
+    hash::{DefaultHasher, Hasher},
     io::Read,
-    path::Path,
+    path::{Path, PathBuf},
 };
 
 use serde::Deserialize;
 
 use super::{CheckStatus, Compliance};
-use crate::imports::{Harness, Origin, Session};
+use crate::imports::{Harness, InstructionFile, Origin, Session};
 
 pub(crate) struct Rule {
     pub line: usize,
@@ -93,34 +96,76 @@ impl Proposal {
 
 pub(crate) struct RuleBook {
     pub source: String,
+    pub path: PathBuf,
     pub rules: Vec<Rule>,
     pub warning: Option<&'static str>,
+    report_id: Option<u64>,
     observations: Vec<Observation>,
 }
 
+// Le rapport JSONL n’identifie pas le document. Dans une même revue, son
+// contenu ne peut servir de preuve pour deux sources, même après renommage.
+#[derive(Default)]
+pub(crate) struct ReportBindings(BTreeMap<u64, PathBuf>);
+
+impl ReportBindings {
+    pub fn accepts(&mut self, book: &RuleBook) -> bool {
+        let Some(id) = book.report_id else {
+            return true;
+        };
+        let path = std::path::absolute(&book.path).unwrap_or_else(|_| book.path.clone());
+        self.0.entry(id).or_insert_with(|| path.clone()) == &path
+    }
+}
+
 fn read(path: &Path) -> Option<Vec<u8>> {
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    read_file(fs::File::open(path).ok()?)
+}
+
+fn read_file(file: fs::File) -> Option<Vec<u8>> {
     const LIMIT: u64 = 1024 * 1024;
-    let meta = fs::metadata(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() > LIMIT {
         return None;
     }
     let mut bytes = Vec::new();
-    fs::File::open(path)
-        .ok()?
-        .take(LIMIT + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
+    file.take(LIMIT + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() as u64 <= LIMIT).then_some(bytes)
 }
 
 impl RuleBook {
+    pub fn name(&self) -> &str {
+        self.path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default()
+    }
+
     pub fn open(path: &Path, report: Option<&Path>) -> Result<Self, &'static str> {
-        if path.file_name().is_none_or(|name| name != "AGENTS.md") {
-            return Err("Indiquez le chemin du fichier AGENTS.md.");
+        if !matches!(
+            path.file_name().and_then(|s| s.to_str()),
+            Some("AGENTS.md" | "CLAUDE.md")
+        ) {
+            return Err("Indiquez le chemin du fichier AGENTS.md ou CLAUDE.md.");
         }
-        let document = read(path)
+        Self::parse(path, read(path), report)
+    }
+
+    pub fn detected(file: &InstructionFile, report: Option<&Path>) -> Result<Self, &'static str> {
+        Self::parse(&file.path, file.open().and_then(read_file), report)
+    }
+
+    fn parse(
+        path: &Path,
+        bytes: Option<Vec<u8>>,
+        report: Option<&Path>,
+    ) -> Result<Self, &'static str> {
+        let document = bytes
             .and_then(|bytes| String::from_utf8(bytes).ok())
-            .ok_or("AGENTS.md illisible. Vérifiez le chemin, l’UTF-8 et la limite de 1 Mio.")?;
+            .ok_or("Consignes illisibles. Vérifiez le chemin, l’UTF-8 et la limite de 1 Mio.")?;
         let rules: Vec<_> = document
             .trim_start_matches('\u{feff}')
             .lines()
@@ -147,8 +192,10 @@ impl RuleBook {
         }
         let mut book = Self {
             source: path.display().to_string(),
+            path: path.to_owned(),
             rules,
             warning: None,
+            report_id: None,
             observations: Vec::new(),
         };
         if let Some(report) = report {
@@ -163,9 +210,11 @@ impl RuleBook {
                     );
                 }
             }
-            if book.observations.is_empty()
-                && book.rules.iter().all(|rule| rule.proposals.is_empty())
-            {
+            if !book.observations.is_empty() {
+                let mut hash = DefaultHasher::new();
+                hash.write(data);
+                book.report_id = Some(hash.finish());
+            } else if book.rules.iter().all(|rule| rule.proposals.is_empty()) {
                 book.warning = Some(
                     "Rapport illisible ou sans entrée exploitable. Vérifiez le chemin et le format JSONL.",
                 );
@@ -239,6 +288,12 @@ fn valid_id(s: &str) -> bool {
 }
 
 impl Observation {
+    fn applies_to(&self, harness: Harness, thread: &Session) -> bool {
+        self.source == source(harness, thread)
+            && self.thread == thread.id
+            && self.parent == thread.parent_id
+    }
+
     fn valid(&self) -> bool {
         [&self.source, &self.thread, &self.edit, &self.snapshot]
             .iter()
@@ -253,12 +308,16 @@ impl Observation {
 }
 
 pub(crate) fn source(harness: Harness, session: &Session) -> &'static str {
-    match (harness, session.origin) {
-        (Harness::Copilot, _) => "copilot",
-        (_, Origin::Desktop) => "codex_desktop",
-        (_, Origin::Cli) => "codex_cli",
-        (_, Origin::Agent) => "codex_agent",
-        _ => "codex",
+    match harness {
+        Harness::Copilot => "copilot",
+        Harness::Claude => "claude",
+        Harness::Antigravity => "antigravity",
+        Harness::Codex => match session.origin {
+            Origin::Desktop => "codex_desktop",
+            Origin::Cli => "codex_cli",
+            Origin::Agent => "codex_agent",
+            _ => "codex",
+        },
     }
 }
 
@@ -281,26 +340,59 @@ pub(crate) struct Review<'a> {
 }
 
 impl RuleBook {
+    pub fn snapshot_edit(
+        &self,
+        harness: Harness,
+        thread: &Session,
+        snapshot: &str,
+    ) -> Result<Option<&str>, &'static str> {
+        let mut edits = self
+            .observations
+            .iter()
+            .filter(|entry| entry.applies_to(harness, thread) && entry.snapshot == snapshot)
+            .map(|entry| entry.edit.as_str());
+        let first = edits.next();
+        if edits.any(|id| Some(id) != first) {
+            return Err("Snapshot lié à plusieurs éditions");
+        }
+        Ok(first)
+    }
+
     pub fn review<'a>(
         &'a self,
         rule: &'a Rule,
         harness: Harness,
-        thread: &Session,
+        thread: &'a Session,
         selected: usize,
+    ) -> Review<'a> {
+        self.review_snapshot(rule, harness, thread, selected, None)
+    }
+
+    pub fn review_snapshot<'a>(
+        &'a self,
+        rule: &'a Rule,
+        harness: Harness,
+        thread: &'a Session,
+        selected: usize,
+        declared: Option<&'a str>,
     ) -> Review<'a> {
         let mut by_edit = BTreeMap::new();
         let mut by_snapshot = BTreeMap::new();
         let mut ambiguous = BTreeSet::new();
+        // Une déclaration du protocole lie deux identifiants sans apporter de résultat.
+        if let Some(snapshot) = declared
+            && let Some(id) = thread.changes.get(selected).and_then(|edit| edit.call_id())
+        {
+            by_snapshot.insert(snapshot, id);
+            by_edit.insert(id, (snapshot, Vec::new()));
+        }
         // La correspondance édition ↔ snapshot vaut pour toutes les règles du fil.
         for entry in &self.observations {
-            if entry.source != source(harness, thread)
-                || entry.thread != thread.id
-                || entry.parent != thread.parent_id
-            {
+            if !entry.applies_to(harness, thread) {
                 continue;
             }
             let id = entry.edit.as_str();
-            if let Some(other) = by_snapshot.insert(&entry.snapshot, id)
+            if let Some(other) = by_snapshot.insert(entry.snapshot.as_str(), id)
                 && other != id
             {
                 ambiguous.extend([other, id]);
