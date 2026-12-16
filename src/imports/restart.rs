@@ -121,8 +121,6 @@ fn restart_restores_both_libraries_without_reading_journals() {
 
 #[test]
 fn only_explicit_session_titles_survive_a_warm_index() {
-    let dir = Fixtures::new();
-    let cache = dir.0.join("cache");
     for (flag, harness, data) in [
         (
             "--codex",
@@ -137,17 +135,27 @@ fn only_explicit_session_titles_survive_a_warm_index() {
             Harness::Copilot,
             r#"{"type":"session.start","data":{"sessionId":"a","title":"Ancien titre"}}
 {"type":"session.title_changed","data":{"title":"Résumé"}}
+{"type":"session.title_changed","data":{"sessionId":"other","title":"TITRE_PRIVE"}}
 {"type":"user.message","data":{"content":"PROMPT_PRIVE","title":"TITRE_PRIVE"}}"#,
         ),
         (
             "--claude",
             Harness::Claude,
-            r#"{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
+            r#"{"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}
 {"type":"user","sessionId":"a","message":{"content":"PROMPT_PRIVE"}}
+{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
 {"type":"custom-title","sessionId":"other","customTitle":"TITRE_PRIVE"}"#,
         ),
+        (
+            "--claude",
+            Harness::Claude,
+            r#"{"type":"custom-title","sessionId":"a","customTitle":"Résumé"}
+{"type":"user","sessionId":"a","message":{"content":"PROMPT_PRIVE"}}"#,
+        ),
     ] {
+        let dir = Fixtures::new();
         let journal = dir.0.join(format!("{flag}.jsonl"));
+        let cache = dir.0.join("cache");
         fs::write(&journal, data).unwrap();
         let sources =
             Sources::parse([flag.to_owned(), journal.to_str().unwrap().into()].into_iter())
@@ -157,13 +165,13 @@ fn only_explicit_session_titles_survive_a_warm_index() {
             assert_eq!(lib.cache, expected);
             assert_eq!(lib.sessions[0].title.as_deref(), Some("Résumé"));
         }
-    }
-    for file in fs::read_dir(cache).unwrap() {
-        assert!(
-            !fs::read_to_string(file.unwrap().path())
-                .unwrap()
-                .contains("_PRIVE")
-        );
+        for file in fs::read_dir(cache).unwrap() {
+            assert!(
+                !fs::read_to_string(file.unwrap().path())
+                    .unwrap()
+                    .contains("_PRIVE")
+            );
+        }
     }
 }
 

@@ -59,6 +59,11 @@ impl Reader {
         let Some(session) = self.session.as_mut() else {
             return;
         };
+        if event == "session.title_changed"
+            && data.get("sessionId").is_some_and(|id| id != &session.id)
+        {
+            return;
+        }
         if let Some(id) = text(&record["id"])
             && !self.event_ids.insert(id.into())
         {

@@ -62,7 +62,10 @@ pub(super) fn read(path: &Path, warnings: &mut Vec<String>) -> io::Result<Option
         // Le renommage peut précéder le premier événement du fil.
         if event["type"] == "custom-title" && event["isSidechain"] != true {
             if let Some(id) = event["sessionId"].as_str()
-                && custom_title.as_ref().is_none_or(|(owner, _)| owner == id)
+                && !id.is_empty()
+                && (session.id == id
+                    || session.id.is_empty()
+                        && custom_title.as_ref().is_none_or(|(owner, _)| owner == id))
                 && let Some(title) = Session::explicit_title(&event["customTitle"])
             {
                 custom_title = Some((id.to_owned(), title));
