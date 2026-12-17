@@ -348,7 +348,7 @@ impl AgentReplay {
         let navigation = gpui_kit::base::Tabs::new("pages")
             .flex()
             .items_center()
-            .gap_1()
+            .when(!compact, |tabs| tabs.gap_1())
             .flex_1()
             .min_w_0()
             .children(pages.map(|(id, page, label)| {
@@ -363,7 +363,7 @@ impl AgentReplay {
                     .selected(active)
                     .gap_1()
                     .px_2()
-                    .when(compact, |tab| tab.px_1())
+                    .when(compact, |tab| tab.px(rems(0.125)).text_size(rems(0.8125)))
                     .flex_shrink_0()
                     .h_8()
                     .rounded_md()
@@ -391,12 +391,11 @@ impl AgentReplay {
                     }));
                 match page {
                     Page::Harness(harness)
-                        if compact
-                            || Self::browsers_for(self.all_browsers(), harness)
-                                .0
-                                .library
-                                .as_ref()
-                                .is_none_or(|lib| lib.installed.is_none()) =>
+                        if Self::browsers_for(self.all_browsers(), harness)
+                            .0
+                            .library
+                            .as_ref()
+                            .is_none_or(|lib| lib.installed.is_none()) =>
                     {
                         tab.child(brand(harness, 1.125, fg))
                     }
