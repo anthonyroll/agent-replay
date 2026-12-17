@@ -79,7 +79,7 @@ impl Browser {
     }
 
     pub(in crate::ui) fn dismiss_timeline(&mut self) -> bool {
-        if self.timeline.in_diff && (!self.reviewing || self.timeline.inspection.is_some()) {
+        if self.timeline.in_diff {
             self.return_to_timeline();
             return true;
         }

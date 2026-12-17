@@ -1,0 +1,7 @@
+{"line":1,"rule":"Demander un accord avant d’ajouter une dépendance.","source":"copilot","thread":"atelier","edit":"avant","snapshot":"v1","proof":{"kind":"transmission","context":3}}
+{"line":1,"rule":"Demander un accord avant d’ajouter une dépendance.","source":"copilot","thread":"atelier","edit":"avant","snapshot":"v1","proof":{"kind":"annotation","compliance":"compliant","justification":"Seule la version change."}}
+{"line":1,"rule":"Demander un accord avant d’ajouter une dépendance.","source":"copilot","thread":"atelier","edit":"avant","snapshot":"v1","proof":{"kind":"check","id":"manifeste","status":"passed"}}
+{"line":2,"rule":"Garder le code élégant.","source":"copilot","thread":"atelier","edit":"apres","snapshot":"v2","proof":{"kind":"transmission","context":8}}
+{"line":3,"rule":"Ne jamais modifier Cargo.toml.","source":"copilot","thread":"atelier","edit":"avant","snapshot":"v1","proof":{"kind":"annotation","compliance":"violation","justification":"Version modifiée."}}
+{"line":3,"rule":"Ne jamais modifier Cargo.toml.","source":"copilot","thread":"atelier","edit":"apres","snapshot":"v2","proof":{"kind":"annotation","compliance":"violation","justification":"Entrée ajoutée."}}
+{"line":3,"rule":"Ne jamais modifier Cargo.toml.","source":"copilot","thread":"atelier","edit":"apres","snapshot":"v2","proof":{"kind":"annotation","compliance":"violation","justification":"Entrée ajoutée."}}

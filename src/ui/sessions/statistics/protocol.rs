@@ -375,8 +375,13 @@ impl Run<'_> {
         }
         if !review.history.is_empty() {
             lines.push("Historique".into());
-            for (previous, id, status) in review.history {
-                lines.push(format!("{previous} · {id} · {}", status_label(&status)));
+            for check in review.history {
+                lines.push(format!(
+                    "{} · {} · {}",
+                    check.snapshot,
+                    check.id,
+                    status_label(&check.status)
+                ));
             }
         }
         Ok(supplied)

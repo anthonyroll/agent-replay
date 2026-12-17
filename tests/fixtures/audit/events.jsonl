@@ -1,0 +1,10 @@
+{"type":"session.start","timestamp":"2026-12-12T10:00:00Z","data":{"sessionId":"atelier","context":{"gitRoot":"/demo/atelier"}}}
+{"type":"assistant.turn_start","timestamp":"2026-12-12T10:00:01Z","data":{"turnId":"a"}}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:02Z","data":{"toolName":"edit","toolCallId":"avant"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:03Z","data":{"toolCallId":"avant","success":true,"fileEdits":[{"path":"Cargo.toml"}],"result":{"detailedContent":"--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -1,2 +1,2 @@\n [dependencies]\n-outil = \"1\"\n+outil = \"2\"\n"}}}
+{"type":"assistant.turn_end","timestamp":"2026-12-12T10:00:04Z","data":{"turnId":"a"}}
+{"type":"session.compaction_complete","timestamp":"2026-12-12T10:00:05Z","data":{"success":true,"preCompactionTokens":10000,"postCompactionTokens":6000}}
+{"type":"assistant.turn_start","timestamp":"2026-12-12T10:00:06Z","data":{"turnId":"b"}}
+{"type":"tool.execution_start","timestamp":"2026-12-12T10:00:07Z","data":{"toolName":"edit","toolCallId":"apres"}}
+{"type":"tool.execution_complete","timestamp":"2026-12-12T10:00:08Z","data":{"toolCallId":"apres","success":true,"fileEdits":[{"path":"Cargo.toml"}],"result":{"detailedContent":"--- a/Cargo.toml\n+++ b/Cargo.toml\n@@ -1,2 +1,3 @@\n [dependencies]\n outil = \"2\"\n+exemple = \"1\"\n"}}}
+{"type":"assistant.turn_end","timestamp":"2026-12-12T10:00:09Z","data":{"turnId":"b"}}

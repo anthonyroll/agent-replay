@@ -38,6 +38,7 @@ struct Line {
 
 #[derive(Default)]
 pub(super) struct Patch {
+    pub(super) evidence: crate::model::local::audit::Evidence,
     lines: Arc<Vec<Line>>,
     files: usize,
     added: usize,
@@ -112,6 +113,7 @@ impl Patch {
                     && let Some(b) = input.peek().and_then(|b| b.strip_prefix("+++ "))
                 {
                     let (a, b) = (path(a), path(b));
+                    patch.evidence.file(a, b);
                     file = Some(if a == "/dev/null" {
                         format!("{b} · création")
                     } else if b == "/dev/null" {
@@ -123,6 +125,7 @@ impl Patch {
                     });
                     input.next();
                 } else if let Some(name) = s.strip_prefix("*** Patch · ") {
+                    patch.evidence.file(name, name);
                     file = Some(name.to_owned());
                 }
                 if let Some(file) = file {
@@ -148,6 +151,7 @@ impl Patch {
                 }
             }
             if s.starts_with("@@") {
+                patch.evidence.hunk();
                 (old, new) = ranges(s).unwrap_or_default();
                 let context = s.rsplit_once("@@").map_or("", |(_, x)| x.trim());
                 if !first_hunk || !context.is_empty() {
@@ -176,6 +180,7 @@ impl Patch {
                     continue;
                 }
             };
+            patch.evidence.line(s.as_bytes()[0], &s[1..], right);
             lines.push(Line {
                 kind,
                 old: left,

@@ -1,6 +1,8 @@
 //! Documents de la revue locale. Aucun lien avec l’index.
 
+pub(crate) mod audit;
 pub(crate) mod protocol;
+pub(crate) mod rules;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -98,6 +100,8 @@ pub(crate) struct RuleBook {
     pub source: String,
     pub path: PathBuf,
     pub rules: Vec<Rule>,
+    pub characters: usize,
+    pub scope: rules::Scope,
     pub warning: Option<&'static str>,
     report_id: Option<u64>,
     observations: Vec<Observation>,
@@ -155,7 +159,13 @@ impl RuleBook {
     }
 
     pub fn detected(file: &InstructionFile, report: Option<&Path>) -> Result<Self, &'static str> {
-        Self::parse(&file.path, file.open().and_then(read_file), report)
+        let mut book = Self::parse(&file.path, file.open().and_then(read_file), report)?;
+        book.scope = if file.global {
+            rules::Scope::Global
+        } else {
+            rules::Scope::Project
+        };
+        Ok(book)
     }
 
     fn parse(
@@ -194,6 +204,8 @@ impl RuleBook {
             source: path.display().to_string(),
             path: path.to_owned(),
             rules,
+            characters: document.chars().count(),
+            scope: rules::Scope::Manual,
             warning: None,
             report_id: None,
             observations: Vec::new(),
@@ -203,8 +215,8 @@ impl RuleBook {
             let data = read(report).unwrap_or_default();
             // Une ligne mal encodée ne doit pas invalider les autres observations.
             let data = data.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&data);
-            for line in data.split(|byte| *byte == b'\n') {
-                if !line.trim_ascii().is_empty() && !book.import_line(line) {
+            for (ix, line) in data.split(|byte| *byte == b'\n').enumerate() {
+                if !line.trim_ascii().is_empty() && !book.import_line(line, ix + 1) {
                     book.warning = Some(
                         "Certaines lignes sont illisibles ou sans attribution. Elles ont été ignorées.",
                     );
@@ -231,11 +243,12 @@ impl RuleBook {
         self.rules.get_mut(ix).filter(|rule| rule.text == text)
     }
 
-    fn import_line(&mut self, line: &[u8]) -> bool {
-        if let Ok(entry) = serde_json::from_slice::<Observation>(line)
+    fn import_line(&mut self, line: &[u8], report_line: usize) -> bool {
+        if let Ok(mut entry) = serde_json::from_slice::<Observation>(line)
             && entry.valid()
             && self.matching_rule(entry.line, &entry.rule).is_some()
         {
+            entry.report_line = report_line;
             self.observations.push(entry);
             return true;
         }
@@ -257,6 +270,8 @@ impl RuleBook {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Observation {
+    #[serde(skip)]
+    report_line: usize,
     line: usize,
     rule: String,
     source: String,
@@ -335,11 +350,44 @@ pub(crate) struct Review<'a> {
     pub transmission: Option<usize>,
     pub annotation: Option<(Compliance, &'a str)>,
     pub conflicting_annotations: bool,
+    pub report_lines: Vec<usize>,
     pub checks: BTreeMap<&'a str, ResultState>,
-    pub history: Vec<(&'a str, &'a str, ResultState)>,
+    pub history: Vec<HistoricalCheck<'a>>,
+    pub violations: Vec<Violation<'a>>,
+}
+
+pub(crate) struct Violation<'a> {
+    pub index: usize,
+    pub snapshot: &'a str,
+    pub justification: &'a str,
+}
+
+pub(crate) struct HistoricalCheck<'a> {
+    pub edit: &'a str,
+    pub event: usize,
+    pub snapshot: &'a str,
+    pub id: &'a str,
+    pub status: ResultState,
 }
 
 impl RuleBook {
+    pub fn violation_threads(&self, rule: &Rule) -> BTreeSet<&str> {
+        self.observations
+            .iter()
+            .filter(|entry| {
+                entry.line == rule.line
+                    && matches!(
+                        entry.proof,
+                        Proof::Annotation {
+                            compliance: Compliance::Violation,
+                            ..
+                        }
+                    )
+            })
+            .map(|entry| entry.thread.as_str())
+            .collect()
+    }
+
     pub fn snapshot_edit(
         &self,
         harness: Harness,
@@ -404,7 +452,7 @@ impl RuleBook {
                 ambiguous.insert(id);
             }
             if entry.line == rule.line {
-                proofs.push(&entry.proof);
+                proofs.push(entry);
             }
         }
         let mut seen = BTreeSet::new();
@@ -427,8 +475,10 @@ impl RuleBook {
                 continue;
             };
             let mut checks = BTreeMap::new();
-            for proof in proofs {
-                match proof {
+            let mut annotation = None;
+            let mut conflict = false;
+            for entry in proofs {
+                match &entry.proof {
                     Proof::Check { id, status } => {
                         let observed = ResultState::Observed(*status);
                         checks
@@ -450,25 +500,41 @@ impl RuleBook {
                     Proof::Annotation {
                         compliance,
                         justification,
-                    } if ix == selected => {
-                        if let Some((previous, _)) = review.annotation {
-                            review.conflicting_annotations |= previous != *compliance;
+                    } => {
+                        if let Some((previous, _)) = annotation {
+                            conflict |= previous != *compliance;
                         } else {
-                            review.annotation = Some((*compliance, justification));
+                            annotation = Some((*compliance, justification.as_str()));
                         }
                     }
-                    _ => {}
+                    _ => continue,
                 }
+                if ix == selected {
+                    review.report_lines.push(entry.report_line);
+                }
+            }
+            if !conflict && let Some((Compliance::Violation, justification)) = annotation {
+                review.violations.push(Violation {
+                    index: ix,
+                    snapshot,
+                    justification,
+                });
             }
             if ix == selected {
                 review.snapshot = Some(snapshot);
                 review.checks = checks;
+                review.annotation = annotation;
+                review.conflicting_annotations = conflict;
             } else {
-                review.history.extend(
-                    checks
-                        .into_iter()
-                        .map(|(id, status)| (snapshot, id, status)),
-                );
+                review
+                    .history
+                    .extend(checks.into_iter().map(|(check, status)| HistoricalCheck {
+                        edit: id,
+                        event: edit.context.position,
+                        snapshot,
+                        id: check,
+                        status,
+                    }));
             }
         }
         for id in rule.proposals.keys() {
