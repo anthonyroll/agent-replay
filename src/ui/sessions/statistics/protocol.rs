@@ -37,7 +37,9 @@ pub(super) fn open_button(cx: &Context<AgentReplay>) -> Button {
         .on_click(cx.listener(|view, _, window, cx| {
             let comparison = &mut view.current_browser().comparison;
             comparison.scroll.set_offset(Default::default());
-            comparison.protocol = Some(Panel {
+            comparison.before_after = false;
+            comparison.show_protocol = true;
+            comparison.protocol.get_or_insert_with(|| Panel {
                 path: cx.new(|cx| InputState::new(window, cx)),
                 report: Report::default(),
                 loading: false,
@@ -105,7 +107,10 @@ impl Panel {
             .child(
                 row()
                     .gap_2()
+                    .flex_wrap()
                     .child(heading("Protocole A/B/C").flex_1())
+                    .child(super::changes::free_button(cx))
+                    .child(super::changes::open_button(cx))
                     .child(quit_button(cx))
                     .child(picker_button("Modifier…", view, cx)),
             )

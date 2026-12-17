@@ -70,6 +70,7 @@ pub(super) struct AgentReplay {
     list_focus: FocusHandle,
     detail_focus: FocusHandle,
     comparison_focus: FocusHandle,
+    changes: sessions::Changes,
     back_focus: FocusHandle,
     saving: bool,
     demo_patches: std::collections::BTreeMap<&'static str, diff::Patch>,
@@ -147,6 +148,7 @@ impl AgentReplay {
             detail_focus: cx.focus_handle().tab_stop(true),
             back_focus: cx.focus_handle().tab_stop(true),
             comparison_focus: cx.focus_handle().tab_stop(true),
+            changes: sessions::Changes::default(),
             saving: false,
             replay,
             review: review::Panel::new(window, cx),
@@ -224,12 +226,18 @@ impl AgentReplay {
     fn reload(&mut self, cx: &mut Context<Self>) {
         #[cfg(test)]
         measurement::importing();
+        self.refresh_changes(cx);
         for harness in Harness::ALL {
-            self.reload_library(harness, cx);
+            self.load_library(harness, cx);
         }
     }
 
     fn reload_library(&mut self, harness: Harness, cx: &mut Context<Self>) {
+        self.refresh_changes(cx);
+        self.load_library(harness, cx);
+    }
+
+    fn load_library(&mut self, harness: Harness, cx: &mut Context<Self>) {
         if !self.cache_action.busy() {
             self.cache_action = CacheAction::Idle;
             let sources = self.sources.clone();

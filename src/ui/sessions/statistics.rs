@@ -1,5 +1,8 @@
+mod changes;
+pub(in crate::ui) use changes::Changes;
 mod overview;
 pub(super) use overview::{details, impact};
+mod periods;
 mod protocol;
 
 use super::{
@@ -42,6 +45,8 @@ pub(super) struct Comparison {
     pub(super) scroll: gpui_kit::ScrollHandle,
     pub(super) choosing: bool,
     periods: bool,
+    before_after: bool,
+    show_protocol: bool,
     protocol: Option<protocol::Panel>,
     selected: Vec<Key>,
     offset: usize,
@@ -210,6 +215,10 @@ impl Comparison {
         let mut offset = self.scroll.offset();
         let page = self.scroll.bounds().size.height * 0.9;
         match key {
+            "escape" if self.before_after => {
+                self.before_after = false;
+                self.scroll.set_offset(Default::default());
+            }
             "escape" if self.choosing => self.show_picker(false),
             "escape" if !self.selected.is_empty() => *self = Self::default(),
             "escape" if self.periods => self.periods = false,
@@ -229,6 +238,7 @@ impl Comparison {
 
     pub(super) fn toggle(&mut self, key: Key) {
         self.protocol = None;
+        self.show_protocol = false;
         if let Some(i) = self.selected.iter().position(|k| k == &key) {
             self.selected.remove(i);
         } else {
@@ -255,11 +265,15 @@ impl Comparison {
                 .chain(other.into_iter().flat_map(columns))
                 .filter(|col| !std::ptr::eq(col.session, session))
         };
+        if self.before_after {
+            return view.changes.render(self, view, cx, p);
+        }
         if self.selected.is_empty() {
             return overview::render(view, reference, self.periods, cx, p);
         }
         let count = self.selected.len();
-        if view.indicators.detailed
+        if self.show_protocol
+            && view.indicators.detailed
             && let Some(panel) = &self.protocol
             && let [first, second] = self.selected.as_slice()
             && let Some(one) = candidates().find(|col| col.matches(first))
@@ -310,9 +324,15 @@ impl Comparison {
         let mut content = div()
             .px_5()
             .child(bar)
-            .when(count == 2 && view.indicators.detailed, |d| {
-                d.child(protocol::open_button(cx))
-            })
+            .child(
+                row()
+                    .gap_2()
+                    .child(p.note("Libre"))
+                    .when(count == 2 && view.indicators.detailed, |r| {
+                        r.child(protocol::open_button(cx))
+                    })
+                    .child(changes::open_button(cx)),
+            )
             .child(table(&visible, offset, view, p))
             .child(p.note("— Indisponible     * Total partiel").mt_3())
             .child(
@@ -356,11 +376,9 @@ impl Comparison {
             .child(
                 row()
                     .px_5()
-                    .justify_between()
-                    .child(heading(format!(
-                        "Sessions à comparer ({})",
-                        self.selected.len()
-                    )))
+                    .gap_2()
+                    .child(heading(format!("Libre ({})", self.selected.len())).flex_1())
+                    .child(changes::open_button(cx))
                     .child(picker_button("Terminer", view, cx)),
             )
             .child(

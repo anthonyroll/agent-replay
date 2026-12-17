@@ -187,6 +187,20 @@ Pour comparer plusieurs sessions, clique sur **Comparer…**, ajoute les fils qu
 
 Les écarts se calculent par rapport à la référence. Ils restent vides si une mesure manque, si elle est partielle ou si tu compares un fil principal à un sous-agent. Les tours ne sont comparables qu’entre fils du même outil et du même type de source. Les conventions de comptage des tokens de Claude Code et d’Antigravity empêchent aussi de calculer leurs écarts avec les autres outils. Le lecteur rapproche les appels par identifiant et évite de cumuler deux relevés de la même consommation.
 
+### Comparer avant et après un changement
+
+Dans **Statistiques → Comparer…**, choisis **Libre** pour sélectionner des fils ou **Avant/après** pour comparer deux périodes. Le mode détaillé donne aussi accès à **Protocole A/B/C** après la sélection de deux autres fils. Tab et Entrée permettent de changer de protocole en gardant le repère et la sélection. Seul A/B/C utilise un rapport.
+
+1. Nomme le changement et indique sa date, par exemple `2026-12-10T12:00:00Z`. Une date seule correspond à minuit UTC. **Enregistrer** lance la comparaison. Utilise **Modifier** pour corriger le repère ou **Nouveau** pour en ajouter un.
+2. Vérifie le projet, le harness, le modèle et le type de fil. **Précédent** et **Suivant** parcourent les combinaisons présentes. Un modèle multiple ou inconnu, un projet ambigu ou plusieurs sous-agents correspondants dans une session ne permettent pas de lui attribuer une valeur unique.
+3. Si nécessaire, borne le début de la période avant et la fin de la période après, en jours locaux inclus, puis clique sur **Comparer**. Seules les sessions entièrement dans la période comptent. Une session qui traverse le repère reste à part. Consulte **Valeurs individuelles** et **Autres changements connus** avant d’interpréter l’écart.
+
+Chaque médiane indique le nombre de mesures complètes sur les sessions retenues. Le contexte initial exige un relevé explicitement initial. Une répétition compte chaque appel supplémentaire au même outil dans le fil. Une mesure absente reste inconnue. Les corrections demandent une collecte par hooks des deux côtés. L’écart est suspendu si les sources sont incompatibles ou si un côté manque. Une base nulle interdit le pourcentage. Une variation ne prouve pas l’effet du réglage.
+
+Pour suivre une configuration, saisis son chemin absolu dans **Configurations suivies**, puis clique sur **Suivre**. Le fichier doit être local, sans lien, et ne pas dépasser 1 Mio. Au prochain démarrage ou à l’actualisation, si son empreinte a changé, les deux derniers relevés bornent l’intervalle incertain. Les sessions qui le touchent restent à part tant que tu ne précises pas la date avec **Modifier**. **Ne plus suivre** arrête les lectures et conserve les repères existants.
+
+Les chemins autorisés, les empreintes, les dates et les annotations restent dans `changes.json`, à côté des préférences, hors cache et hors export. Le lecteur ne copie pas le contenu des fichiers suivis. Utilise des libellés sans secret.
+
 ### Compactages
 
 Chaque compactage indique sa position dans le fil, son état, la date et l’heure locales et le modèle si le journal les précise. Le pourcentage de réduction exige deux relevés de contexte et une valeur initiale non nulle.

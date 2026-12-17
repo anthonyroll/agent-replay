@@ -1,13 +1,7 @@
 //! Les corrections appartiennent à l'état de travail. Ne jamais les appliquer aux imports.
 use super::{AgentReplay, Harness, Project, Session, Worktrees, list, worktrees};
 use gpui_kit::{AppContext, Context};
-use std::{
-    collections::BTreeMap,
-    fs,
-    io::{self, Write},
-    os::unix::fs::OpenOptionsExt,
-    path::{Path, PathBuf},
-};
+use std::{collections::BTreeMap, fs, io, path::Path};
 
 type Overrides = BTreeMap<String, Option<String>>;
 
@@ -88,7 +82,7 @@ impl AgentReplay {
         let values = save.then(|| links.overrides.clone());
         let task = cx.background_spawn(async move {
             if let Some(values) = values {
-                write(path, &values)?;
+                crate::model::local::save_state(&path, &values)?;
                 Ok(values)
             } else {
                 read(&path)
@@ -128,22 +122,4 @@ fn read(path: &Path) -> io::Result<Overrides> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Overrides::new()),
         Err(e) => Err(e),
     }
-}
-
-fn write(path: PathBuf, values: &Overrides) -> io::Result<()> {
-    fs::create_dir_all(path.parent().unwrap())?;
-    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
-    let mut file = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temp)?;
-    let result = serde_json::to_writer(&mut file, values)
-        .map_err(io::Error::other)
-        .and_then(|_| file.flush())
-        .and_then(|_| fs::rename(&temp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(temp);
-    }
-    result
 }
