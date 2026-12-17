@@ -2,7 +2,9 @@
 
 ## Reprise de session
 
-Prochaine tâche · [30. Repérer les optimisations possibles](docs/specs/30-optimisation.spec.md) ([#24](https://github.com/anthonyroll/agent-replay/issues/24)).
+Prochaine tâche · [31. Comparer les sessions avant et après un changement](docs/specs/31-avant-apres.spec.md) ([#25](https://github.com/anthonyroll/agent-replay/issues/25)).
+
+[Optimisation](docs/usage.md#optimisation) partage les filtres de Projets. Les chargements sans appel ne donnent qu’une hypothèse. Réserver les écarts mesurés à la comparaison avant/après.
 
 La [revue des écarts](docs/usage.md#examiner-les-écarts) distingue les indices du diff et les violations annotées. Seules les secondes alimentent les récidives par règle et projet. La comparaison se limite aux consignes ouvertes dans le fil.
 
