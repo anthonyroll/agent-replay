@@ -20,6 +20,7 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 | 22 | [Regrouper les réglages de l’application dans un onglet Paramètres](22-parametres.spec.md) | 11, 21 | [#11](https://github.com/anthonyroll/agent-replay/issues/11) |
 | 17 | [Harmoniser les transitions sans interrompre la navigation](17-transitions.spec.md) | 16 | [#8](https://github.com/anthonyroll/agent-replay/issues/8) |
 | 18 | [Lancer AgentReplay sans compiler sous Windows et Linux](18-binaires-natifs.spec.md) | Aucun | [#29](https://github.com/anthonyroll/agent-replay/issues/29) |
+| 36 | [Enrichir la détection des règles avec une IA locale facultative](36-ia-locale-regles.spec.md) | 22, 29, 35 | [#54](https://github.com/anthonyroll/agent-replay/issues/54) |
 
 ## Livré sur la branche principale
 
