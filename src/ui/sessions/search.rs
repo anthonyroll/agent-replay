@@ -5,7 +5,7 @@ mod render;
 pub(super) use content::Location;
 pub(in crate::ui) use navigation::Visit;
 
-use super::{AgentReplay, Harness, Inventory, Session, list};
+use super::{AgentReplay, Harness, Inventory, list};
 use crate::ui::{FindSession, Page};
 use gpui_kit::{
     Context, Entity, FocusHandle, Focusable, UniformListScrollHandle, Window,
