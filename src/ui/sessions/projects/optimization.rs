@@ -133,15 +133,8 @@ impl Panel {
                         .outline()
                         .label(if pending { "Annuler" } else { "Analyser" })
                         .disabled(view.loading() || projects.links.busy)
-                        .on_click(cx.listener(|view, _, _, cx| {
-                            if view
-                                .projects
-                                .as_ref()
-                                .unwrap()
-                                .optimization
-                                .pending
-                                .is_some()
-                            {
+                        .on_click(cx.listener(move |view, _, _, cx| {
+                            if pending {
                                 view.projects.as_mut().unwrap().optimization.invalidate();
                                 cx.notify();
                             } else {
@@ -159,6 +152,9 @@ impl Panel {
                 report.affected
             );
             content = content.child(p.status("optimisation-summary", summary));
+            if report.partial > 0 {
+                content = content.child(p.note(format!("Couverture partielle pour {} sessions. Des événements manquent ou des appels OpenTelemetry ne peuvent pas être rapprochés avec certitude.",report.partial)));
+            }
             if report.unreadable > 0 || report.incompatible > 0 {
                 content = content.child(p.note(format!(
                     "{} sources illisibles ou modifiées · {} formats incompatibles",
@@ -186,7 +182,7 @@ impl Panel {
                     )
                 };
                 let summary = format!(
-                    "{frequency} · {} inconnues · {} échecs attestés",
+                    "{frequency} · Sessions inconnues {} · Échecs attestés {}",
                     g.unknown, g.counts.failures.calls
                 );
                 content = content.child(
@@ -430,12 +426,19 @@ fn counts(c: &Counts, known: bool) -> String {
         "inconnus".into()
     };
     let unknown = c.calls.calls - c.successes - c.failures.calls;
+    let outcomes = |n: usize| {
+        if known && (unknown == 0 || n > 0) {
+            n.to_string()
+        } else {
+            "—".into()
+        }
+    };
     format!(
         "Annonces {} · Chargements {} · Appels {calls} · Réussites {} · Échecs {} · Sans résultat {unknown}",
         attested(c.available),
         attested(c.loaded),
-        c.successes,
-        c.failures.calls
+        outcomes(c.successes),
+        outcomes(c.failures.calls)
     )
 }
 

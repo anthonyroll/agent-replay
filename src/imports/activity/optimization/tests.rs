@@ -238,3 +238,45 @@ fn a_replaced_source_never_supplies_stale_evidence() {
     assert_eq!(report.unreadable, 1);
     assert!(report.groups.is_empty());
 }
+
+#[test]
+fn export_supplements_only_the_identified_call_and_flags_uncertain_overlap() {
+    let mut span = json!({"type":"span","traceId":"t","spanId":"1","name":"execute_tool search","status":{"code":2},
+        "attributes":{"gen_ai.conversation.id":"s0","gen_ai.tool.call.id":"a","mcp.server.name":"catalogue","mcp.tool.name":"search","gen_ai.tool.output_tokens":32,"error.type":"ETIMEDOUT"}});
+    let log = vec![vec![start("a"), failed("a", 120)]];
+    let report = read(log.clone(), Some(span.clone()));
+    let failures = &report.groups[0].counts.failures;
+    assert_eq!(
+        (failures.calls, failures.tokens, failures.millis),
+        (1, 32, 120)
+    );
+    span["attributes"]["gen_ai.tool.call.id"] = Value::Null;
+    let report = read(log, Some(span));
+    assert_eq!(report.partial, 1);
+    let failures = &report.groups[0].counts.failures;
+    assert_eq!((failures.calls, failures.priced), (1, 0));
+}
+
+#[test]
+fn filtering_keeps_repeated_timeouts_in_one_session_and_never_rates_an_unfinished_call() {
+    let report = read(
+        vec![vec![
+            start("a"),
+            failed("a", 120),
+            start("b"),
+            failed("b", 180),
+        ]],
+        None,
+    );
+    let pattern = &report.groups[0].tools[&Some("search".into())].timeout;
+    assert_eq!(
+        (pattern.events, pattern.observed, pattern.evaluated),
+        (2, 1, 1)
+    );
+    let report = read(vec![vec![start("d")]], None);
+    let pattern = &report.groups[0].tools[&Some("search".into())].timeout;
+    assert_eq!(
+        (pattern.events, pattern.evaluated, pattern.unknown),
+        (0, 0, 1)
+    );
+}

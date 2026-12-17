@@ -54,6 +54,8 @@ Les annonces, les chargements et les appels sont comptés séparément. Une anno
 
 Les détecteurs v1 repèrent les délais dépassés sur code structuré comme `ETIMEDOUT`, les refus bloquants et les réussites liées à une tentative antérieure du même échange et du même fil. Un motif devient récurrent dès deux sessions distinctes. Les résultats indéterminés restent hors du dénominateur. Les durées et coûts en tokens affichent leur couverture. Ils ne mesurent aucun gain.
 
+Un export OpenTelemetry peut compléter les mesures d’un appel identifié dans le même fil. Si une opération risque de faire doublon faute d’identifiant, l’analyse conserve le journal natif et signale la couverture partielle.
+
 Pour consulter les réglages, saisis le chemin local absolu d’un fichier texte de 256 Kio au plus, puis clique sur **Lire le fichier**. La lecture ignore les références dans le contenu et refuse les liens. Aucun réglage n’est modifié.
 
 ## Timeline en temps actif

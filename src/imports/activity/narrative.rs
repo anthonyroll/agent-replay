@@ -438,7 +438,7 @@ impl Story {
                     .or_insert_with(|| key.clone());
             }
             if self.collect_signals {
-                signals.extend(Signal::action(source, data, &action));
+                signals.extend(Signal::action(source, data, &action, edge_id.is_some()));
             }
             operation = key;
             action

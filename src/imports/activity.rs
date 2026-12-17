@@ -571,16 +571,17 @@ impl Request {
         }
         // Même règle que Statistics::supplement. Un appel sans clé commune
         // ne prouve pas une invocation supplémentaire sur un fil déjà documenté.
-        let mut ids = HashSet::new();
+        let mut native_calls = HashMap::new();
+        let mut exported_calls = HashSet::new();
         let mut native = HashSet::new();
         let mut unidentified = HashSet::new();
         if !self.exported.is_empty() {
-            for event in &self.trace.events {
+            for (index, event) in self.trace.events.iter().enumerate() {
                 let Some(fact) = &event.fact else { continue };
-                if matches!(fact.kind, narrative::FactKind::Action { .. }) {
+                if let Some(optimization::Signal::Start(_, identified)) = fact.signals.first() {
                     native.insert(event.agent);
-                    if let Some(id) = &fact.technical_id {
-                        ids.insert((event.agent, id.clone()));
+                    if *identified && let Some(id) = &fact.technical_id {
+                        native_calls.insert((event.agent, id.clone()), index);
                     } else {
                         unidentified.insert(event.agent);
                     }
@@ -593,19 +594,38 @@ impl Request {
             let Some(&agent) = self.exported.get(&(root.into(), child.map(str::to_owned))) else {
                 return;
             };
-            if native.contains(&agent)
-                && (signal.is_none() || id.is_none() || unidentified.contains(&agent))
-            {
-                return;
-            }
-            if let Some(id) = id
-                && !ids.insert((agent, id.to_owned()))
-            {
+            if native.contains(&agent) && signal.is_none() {
                 return;
             }
             let start = start.and_then(timestamp);
             let end = end.and_then(timestamp);
             let span = start.zip(end).filter(|(a, b)| a <= b).map(|(a, b)| a..b);
+            if let Some(id) = id {
+                let key = (agent, id.to_owned());
+                if let Some(&index) = native_calls.get(&key) {
+                    let fact = self.trace.events[index].fact.as_mut().unwrap();
+                    let millis = span
+                        .as_ref()
+                        .and_then(|s| u64::try_from((s.end - s.start) / 1_000_000).ok())
+                        .filter(|&ms| ms > 0);
+                    if let Some(extra) = signal.and_then(|s| fact.signals[0].supplement(s, millis))
+                    {
+                        if fact.signals.len() == 1 {
+                            fact.signals.push(extra);
+                        }
+                    } else {
+                        self.trace.missing_records = true;
+                    }
+                    return;
+                }
+                if !exported_calls.insert(key) {
+                    return;
+                }
+            }
+            if native.contains(&agent) && (id.is_none() || unidentified.contains(&agent)) {
+                self.trace.missing_records = true;
+                return;
+            }
             if agent.is_none() && track == Track::Tool {
                 clock.tools.extend(span.clone());
             }

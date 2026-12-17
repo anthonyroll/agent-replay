@@ -14,7 +14,8 @@ type Target = (Extension, Option<String>);
 #[derive(Debug)]
 pub(in crate::imports) enum Signal {
     Direct(Target, Phase),
-    Start(Target),
+    Start(Target, bool),
+    Supplement(Call),
     End(Call),
     Request(Target),
     Decision(Option<Target>, Option<bool>),
@@ -45,6 +46,7 @@ impl Signal {
         source: &Value,
         data: &Value,
         action: &FactKind,
+        identified: bool,
     ) -> Option<Self> {
         let FactKind::Action { nature, name, .. } = action else {
             return None;
@@ -69,7 +71,22 @@ impl Signal {
             };
             (extension, None)
         };
-        Some(Self::Start(target))
+        Some(Self::Start(target, identified))
+    }
+
+    pub(in crate::imports::activity) fn supplement(
+        &self,
+        export: Self,
+        millis: Option<u64>,
+    ) -> Option<Self> {
+        let Self::Start(native, true) = self else {
+            return None;
+        };
+        let Self::Direct(target, Phase::Called(mut call)) = export else {
+            return None;
+        };
+        call.millis = millis;
+        (*native == target).then_some(Self::Supplement(call))
     }
 
     pub(in crate::imports) fn exported(
@@ -261,9 +278,10 @@ impl Trace {
                         }
                         (target, phase)
                     }
-                    Signal::Start(target) => {
-                        let result = results.get(&i);
-                        if let Some(key) = key
+                    Signal::Start(target, identified) => {
+                        let result = results.get(&i).filter(|_| *identified);
+                        if *identified
+                            && let Some(key) = key
                             && (completed.get(&key).is_some_and(|&start| start != i)
                                 || !calls.insert(key))
                         {
@@ -296,6 +314,14 @@ impl Trace {
                                     .recoveries
                                     .get(&end)
                                     .and_then(|&r| Location::of(&self.events[r]));
+                            }
+                        }
+                        if let Some(Signal::Supplement(span)) = fact.signals.get(1) {
+                            call.tokens = call.tokens.or(span.tokens);
+                            call.millis = call.millis.or(span.millis);
+                            call.success = call.success.or(span.success);
+                            if call.success == span.success {
+                                call.timeout = call.timeout.or(span.timeout);
                             }
                         }
                         (target, Phase::Called(call))

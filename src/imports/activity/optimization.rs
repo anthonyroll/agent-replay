@@ -142,6 +142,7 @@ pub(crate) struct Report {
     pub observable: usize,
     pub incompatible: usize,
     pub unreadable: usize,
+    pub partial: usize,
 }
 
 // Une session peut fournir plusieurs preuves, mais une seule voix par motif et outil.
@@ -338,6 +339,7 @@ impl Report {
                 continue;
             };
             let observations = trace.observations();
+            report.partial += usize::from(trace.missing_records);
             report.observable += usize::from(!observations.is_empty());
             if observations.is_empty() && trace.events.iter().all(|e| e.fact.is_none()) {
                 report.incompatible += 1;
