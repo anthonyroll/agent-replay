@@ -244,6 +244,22 @@ Pour ouvrir un fichier manuellement, indique son chemin (`AGENTS.md` ou `CLAUDE.
 
 Pour essayer, lance `agent-replay --copilot tests/fixtures/copilot` depuis la racine du dépôt. Ouvre [AGENTS.md](../tests/fixtures/review/AGENTS.md) avec [report.jsonl](../tests/fixtures/review/report.jsonl). Sur la deuxième édition, le lint a été sauté et les tests unitaires ont échoué. Le succès de la première édition apparaît dans l’historique. Reviens à la première pour vérifier qu’aucun résultat futur n’y figure.
 
+### Examiner les écarts
+
+Depuis la timeline, ouvre une édition puis **Règles**. Dans **Contexte → Compactage**, **Règles** rejoint la première édition qui suit le compactage dans le même fil. **← Timeline** ou Échap retrouve la sélection et le zoom. Avec Tab puis Entrée, déplie **Motifs** pour retrouver l’appel ou sa confirmation, l’instant, le snapshot et les lignes du rapport. Les résultats antérieurs citent leur édition et leur contrôle.
+
+La revue confronte la règle lue au diff disponible. Elle ne reconstitue pas le fichier de consignes historique.
+
+- Pour « Demander un accord avant d’ajouter une dépendance », elle cherche une clé ajoutée dans une section de dépendances visible de `Cargo.toml` ou `package.json`. Un remplacement de version dans la même section ne suffit pas. Un ajout à vérifier ne prouve ni l’absence d’accord ni une violation. Une condition supplémentaire laisse l’applicabilité indéterminée.
+- « Ne jamais modifier Cargo.toml » vise le nom exact présenté par le diff. Pour une référence `@fichier` ou un lien Markdown, une suppression visible de la cible appelle une vérification. La revue n’ouvre jamais la cible.
+- Les formulations sans critère reconnu restent **À apprécier**. La transmission et le résultat d’un contrôle ne déterminent jamais la conformité. Seule une annotation justifiée du rapport l’évalue.
+
+**Motifs** compare la règle aux autres lignes du document et des consignes déjà ouvertes dans ce fil. Chaque rapprochement indique les deux lignes et leur portée. « Toujours » et « Ne jamais » sur la même cible signalent une contradiction dans une même portée. Les portées différentes ou inconnues restent à vérifier. Les procédures répétées et certains contrôles identiques avant chaque commit ou push peuvent suggérer un skill ou un hook. Aucune conversion n’est effectuée. **Ignorer** ou changer de fil efface les comparaisons.
+
+Les récidives comptent les violations justifiées après la première, pour cette règle et ce projet, dans le rapport ouvert. Les doublons et les annotations contradictoires ne créent pas de récidive. Un autre fil ne compte que si sa modification précède l’instant choisi. Sans projet identifiable, le total reste indéterminé.
+
+Pour essayer, lance `agent-replay --copilot tests/fixtures/audit`. Depuis le compactage, ouvre les [consignes fictives](../tests/fixtures/audit/AGENTS.md) et leur [rapport](../tests/fixtures/audit/report.jsonl). La dépendance `exemple` apparaît sur la seconde édition. Le contrôle réussi, la transmission et l’annotation de la première édition restent liés à `v1`.
+
 ### Décrire un contrôle
 
 Clique sur **Proposer…**. Choisis **Test** pour un comportement, **Lint** pour une convention, **Analyse statique** pour une dépendance interdite ou **CI** pour une étape du pipeline. Indique l’identifiant du contrôle, l’outil du projet, le critère observable, un exemple conforme et une violation. **Ajouter** conserve la proposition pour cette règle jusqu’à l’ouverture de nouveaux fichiers ou à la fermeture de la fenêtre. Si un résultat existe déjà dans le rapport ouvert, reprends son identifiant.
