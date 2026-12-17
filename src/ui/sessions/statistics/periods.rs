@@ -451,8 +451,7 @@ fn difference(before: u128, after: u128, unit: &str) -> String {
     };
     let diff = after.abs_diff(before);
     let mut text = format!("{sign}{}", quantity(Some(diff), unit));
-    if before != 0 {
-        let tenths = (diff * 1000 + before / 2) / before;
+    if let Some(tenths) = (diff * 1000 + before / 2).checked_div(before) {
         let integer = tenths / 10;
         let decimal = tenths % 10;
         text.push_str(&format!(" · {sign}{integer}"));
