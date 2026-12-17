@@ -1,3 +1,4 @@
+mod audit;
 mod proposal;
 
 use gpui_kit::{
@@ -12,12 +13,12 @@ use gpui_kit::{
     rems,
 };
 
-use super::{AgentReplay, Palette, check_label, heading, reader, row};
+use super::{AgentReplay, Palette, check_label, heading, reader, row, sessions::DiffState};
 use crate::{
-    imports::{Harness, InstructionFile, InstructionRequest, Session, Sources, local_path},
+    imports::{InstructionFile, InstructionRequest, Session, Sources, local_path},
     model::{
         Compliance,
-        local::{ReportBindings, ResultState, Rule, RuleBook, source},
+        local::{ReportBindings, ResultState, Rule, RuleBook, rules::RuleSet, source},
     },
 };
 
@@ -30,8 +31,10 @@ pub(super) struct Panel {
     instructions: Entity<InputState>,
     report: Entity<InputState>,
     bindings: ReportBindings,
+    others: RuleSet,
     book: Option<RuleBook>,
     selected: usize,
+    expanded: bool,
     draft: Option<proposal::Draft>,
     loading: bool,
     error: Option<&'static str>,
@@ -73,8 +76,10 @@ impl Panel {
             instructions: cx.new(|cx| InputState::new(window, cx)),
             report: cx.new(|cx| InputState::new(window, cx)),
             bindings: ReportBindings::default(),
+            others: RuleSet::default(),
             book: None,
             selected: 0,
+            expanded: false,
             draft: None,
             loading: false,
             error: None,
@@ -87,11 +92,13 @@ impl Panel {
             self.revision += 1;
             self.candidates.clear();
             self.bindings = ReportBindings::default();
+            self.others = RuleSet::default();
             self.active = None;
             self.detecting = false;
             self.loading = false;
             self.book = None;
             self.selected = 0;
+            self.expanded = false;
             self.draft = None;
             self.error = None;
         }
@@ -171,7 +178,13 @@ impl Panel {
                 }
                 panel.loading = false;
                 match result {
-                    Ok(book) if book.report_unavailable() && panel.book.is_some() => {
+                    Ok(book)
+                        if book.report_unavailable()
+                            && panel
+                                .book
+                                .as_ref()
+                                .is_some_and(|previous| !book.revises(previous)) =>
+                    {
                         panel.error = book.warning;
                     }
                     Ok(book) if !panel.bindings.accepts(&book) => {
@@ -184,8 +197,10 @@ impl Panel {
                             field.update(cx, |state, cx| state.set_value("", window, cx));
                         }
                         panel.active = active;
+                        panel.others.replace(panel.book.take(), &book);
                         panel.book = Some(book);
                         panel.selected = 0;
+                        panel.expanded = false;
                         view.search_metadata(cx);
                     }
                     Err(error) => panel.error = Some(error),
@@ -206,6 +221,8 @@ impl Panel {
                     panel.revision += 1;
                     panel.detecting = false;
                     panel.candidates.clear();
+                    panel.others = RuleSet::default();
+                    panel.expanded = false;
                     if panel.active.take().is_some() {
                         panel.book = None;
                         panel.selected = 0;
@@ -252,12 +269,14 @@ impl Panel {
 
     pub(super) fn render(
         &self,
-        harness: Harness,
+        view: &AgentReplay,
         session: &Session,
         selected: usize,
         cx: &Context<AgentReplay>,
     ) -> Div {
         let p = Palette::current(cx);
+        let browser = view.browsers().0;
+        let harness = browser.harness;
         if let (Some(draft), Some(book)) = (&self.draft, &self.book) {
             return draft.render(&book.rules[self.selected], cx, p);
         }
@@ -341,8 +360,13 @@ impl Panel {
             let history = review
                 .history
                 .iter()
-                .map(|(snapshot, id, status)| {
-                    format!("{snapshot} · {id} · {}", status_label(status))
+                .map(|check| {
+                    format!(
+                        "{} · {} · {}",
+                        check.snapshot,
+                        check.id,
+                        status_label(&check.status)
+                    )
                 })
                 .collect::<Vec<_>>()
                 .join("\n");
@@ -356,9 +380,22 @@ impl Panel {
                 Some((Compliance::Violation, why)) => format!("Violation · {why}"),
                 None => "Conformité non évaluée".into(),
             };
+            let assessment = rule.assess(
+                match &browser.diff {
+                    DiffState::Ready(patch) => Some(&patch.evidence),
+                    _ => None,
+                },
+                review.annotation.is_some() && !review.conflicting_annotations,
+            );
             let nav = row()
                 .mt_2()
                 .gap_2()
+                .child(p.button(
+                    "audit-toggle",
+                    if self.expanded { "Masquer" } else { "Motifs" },
+                    cx,
+                    |v, _| v.review.expanded = !v.review.expanded,
+                ))
                 .child(div().flex_1())
                 .child(
                     Button::new("propose")
@@ -418,11 +455,51 @@ impl Panel {
                     if self.active.is_some() { " · Détectée localement" } else { "" })))
                 .child(heading(rule.text.clone()))
                 .child(p.status("transmission", transmission))
+                .child(p.status("applicability", assessment.label))
                 .child(p.status("compliance", compliance))
+                .when(self.expanded, |d| {
+                    let evidence = audit::evidence(book, rule, edit, &review, assessment.reasons);
+                    let recurrences = audit::recurrences(view, book, rule, session, selected, &review);
+                    d.child(p.status("audit-evidence", evidence))
+                        .child(p.status("recurrences", recurrences))
+                        .child(heading("Consignes ouvertes dans ce fil"))
+                        .child(p.status("rule-comparison", self.others.compare(book, rule)))
+                })
                 .child(heading(title).mt_2())
                 .child(p.status("current-checks", checks))
                 .child(heading("Historique").mt_2())
-                .child(p.status("prior-checks", history))
+                .when(!self.expanded || review.history.is_empty(), |d| {
+                    d.child(p.status("prior-checks", history))
+                })
+                .when(self.expanded, |d| {
+                    d.children(review.history.iter().enumerate().map(|(i, check)| {
+                        let index = check.index;
+                        let previous = &session.changes[index];
+                        let label = format!(
+                            "Revoir {} · Événement {} · {} · {} · {}",
+                            previous.call_id().unwrap_or_default(),
+                            previous.context.position,
+                            check.snapshot,
+                            check.id,
+                            status_label(&check.status)
+                        );
+                        gpui_kit::base::Button::new(format!("audit-check-{i}"))
+                            .accessibility_label(label.clone())
+                            .rounded_md()
+                            .border_1()
+                            .border_color(gpui_kit::transparent_black())
+                            .hover(|s| s.bg(p.hover))
+                            .focus_visible(|s| s.border_color(p.focus))
+                            .active(|s| s.bg(p.selected))
+                            .px_2()
+                            .py_1()
+                            .child(p.note(label).text_color(p.text).min_w_0().flex_1())
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.current_browser().change = index;
+                                view.selection_changed(cx);
+                            }))
+                    }))
+                })
                 .child(heading("Proposition").mt_2())
                 .child(p.status("proposal", proposal::description(rule)));
         }

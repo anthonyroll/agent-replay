@@ -234,6 +234,193 @@ async fn context_compaction_keeps_turns_and_the_matching_edit(cx: &mut TestAppCo
     }
 }
 
+async fn open_audit(cx: &mut TestAppContext, mouse: bool) -> (AnyWindowHandle, String) {
+    let handle = open_context(cx, 0, "tests/fixtures/audit/events.jsonl").await;
+    let before = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            if mouse {
+                window.click("context-show", cx);
+            } else {
+                window.press("i", cx);
+            }
+            activate(window, cx, mouse, "context-compaction");
+            let cursor = window.find("context-cursor").label().unwrap().to_owned();
+            activate(window, cx, mouse, "context-rules");
+            if mouse {
+                window.click("rules-path", cx);
+            } else {
+                for _ in 0..32 {
+                    if window.find("review-load").focused() == Some(true) {
+                        break;
+                    }
+                    window.press("tab", cx);
+                }
+                assert_eq!(window.find("review-load").focused(), Some(true));
+                window.press("shift-tab", cx);
+                window.press("shift-tab", cx);
+            }
+            window.input("tests/fixtures/audit/AGENTS.md", cx);
+            window.press("tab", cx);
+            window.input("tests/fixtures/audit/report.jsonl", cx);
+            activate(window, cx, mouse, "review-load");
+            cursor
+        })
+        .unwrap();
+    cx.run_until_parked();
+    (handle, before)
+}
+
+#[gpui_kit::test]
+async fn audit_follows_the_edit_across_compaction_and_back(cx: &mut TestAppContext) {
+    for mouse in [true, false] {
+        let (handle, before) = open_audit(cx, mouse).await;
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("transmission").label(),
+                Some("Transmission inconnue")
+            );
+            assert_eq!(
+                window.find("compliance").label(),
+                Some("Conformité non évaluée")
+            );
+            assert_eq!(
+                window.find("current-checks").label(),
+                Some("Aucun résultat")
+            );
+            assert_eq!(
+                window.find("prior-checks").label(),
+                Some("v1 · manifeste · Réussi")
+            );
+            assert!(window.try_find("audit-evidence").is_none());
+            activate(window, cx, mouse, "audit-toggle");
+            let evidence = window.find("audit-evidence").label().unwrap().to_owned();
+            for expected in [
+                "Cargo.toml:3",
+                "Cargo.toml:4 · [dependencies] · +transfert",
+                "exemple",
+                "Accord non documenté",
+                "v2",
+            ] {
+                assert!(evidence.contains(expected), "{evidence}");
+            }
+            let link = window.find("audit-check-0").label().unwrap().to_owned();
+            for expected in ["v1", "avant", "manifeste", "Événement 3"] {
+                assert!(link.contains(expected), "{link}");
+            }
+            assert!(
+                window
+                    .find("applicability")
+                    .label()
+                    .unwrap()
+                    .contains("Violation potentielle")
+            );
+            activate(window, cx, mouse, "rule-next");
+            assert_eq!(window.find("applicability").label(), Some("À apprécier"));
+            assert_eq!(
+                window.find("transmission").label(),
+                Some("Règle transmise · Événement 8")
+            );
+            assert_eq!(
+                window.find("compliance").label(),
+                Some("Conformité non évaluée")
+            );
+            activate(window, cx, mouse, "rule-prev");
+            if mouse {
+                window.click("prev", cx);
+            } else {
+                activate(window, cx, false, "audit-check-0");
+            }
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(
+                window.find("transmission").label(),
+                Some("Règle transmise · Événement 3")
+            );
+            assert_eq!(
+                window.find("compliance").label(),
+                Some("Conforme · Seule la version change.")
+            );
+            assert_eq!(
+                window.find("current-checks").label(),
+                Some("manifeste · Réussi")
+            );
+            let evidence = window.find("audit-evidence").label().unwrap().to_owned();
+            assert!(evidence.contains("lignes 1, 2, 3") && !evidence.contains("+outil"));
+            if mouse {
+                window.click("timeline-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            assert_eq!(window.find("context-cursor").label(), Some(before.as_str()));
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
+async fn audit_counts_documented_violations_and_keeps_exceptions_open(cx: &mut TestAppContext) {
+    let (handle, _) = open_audit(cx, true).await;
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("rule-next", cx);
+        window.click("rule-next", cx);
+        window.click("audit-toggle", cx);
+        let report = window.find("recurrences").label().unwrap().to_owned();
+        for expected in ["/demo/atelier", "Récidives documentées · 1", "v1", "v2"] {
+            assert!(report.contains(expected), "{report}");
+        }
+        window.click("prev", cx);
+        let report = window.find("recurrences").label().unwrap().to_owned();
+        assert!(report.contains("Récidives documentées · 0") && !report.contains("v2"));
+        window.click("next", cx);
+        window.click("rule-next", cx);
+        assert!(
+            window
+                .find("rule-comparison")
+                .label()
+                .unwrap()
+                .contains("skill")
+        );
+        window.click("rule-next", cx);
+        window.click("rule-next", cx);
+        assert!(
+            window
+                .find("rule-comparison")
+                .label()
+                .unwrap()
+                .contains("hook")
+        );
+        window.click("rule-next", cx);
+        window.click("rule-next", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("applicability").label(),
+            Some("Applicabilité indéterminée")
+        );
+        assert!(
+            window
+                .find("audit-evidence")
+                .label()
+                .unwrap()
+                .contains("exception à vérifier")
+        );
+        assert_eq!(
+            window.find("compliance").label(),
+            Some("Conformité non évaluée")
+        );
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
@@ -586,6 +773,8 @@ async fn history_preserves_local_instants_and_the_period_after_a_diff(cx: &mut T
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert!(window.find_by_label("Lignes du diff").visible());
+        window.click("review", cx);
+        assert_eq!(window.find("review").label(), Some("Voir le diff"));
         window.press("escape", cx);
         assert_eq!(
             window.find("timeline-period").label(),
@@ -4473,7 +4662,10 @@ async fn only_the_clicked_session_reads_one_local_document(cx: &mut TestAppConte
         &local,
         "- Règle privée\n@AGENTS.md\n@regles.md\n[Suite](suite.md)",
     );
-    unread(&global, "- Règle privée");
+    unread(
+        &global,
+        "- Règle privée\n- Toujours signer les commits.\n- Ne jamais signer les commits.",
+    );
     unread(&parent, "- Règle parente");
     unread(&other, "- Autre projet");
     unread(&referenced, "@AGENTS.md");
@@ -4591,6 +4783,23 @@ async fn only_the_clicked_session_reads_one_local_document(cx: &mut TestAppConte
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
         assert_eq!(window.find("review-document").label(), global.to_str());
+        window.click("audit-toggle", cx);
+        let matches = window.find("rule-comparison").label().unwrap().to_owned();
+        for expected in [
+            "Répétition",
+            "Portées à vérifier",
+            &format!("Globale · {}:1", global.display()),
+            &format!("Projet · {}:1", local.display()),
+        ] {
+            assert!(matches.contains(expected), "{matches}");
+        }
+        window.click("rule-next", cx);
+        let conflict = window.find("rule-comparison").label().unwrap().to_owned();
+        assert!(conflict.contains("Contradiction"));
+        for line in [2, 3] {
+            assert!(conflict.contains(&format!("{}:{line}", global.display())));
+        }
+        assert!(!was_read(&referenced) && !was_read(&linked));
         click_label(window, &format!("Projet · {}", parent.display()), cx);
     })
     .unwrap();
@@ -4791,6 +5000,25 @@ async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_sour
         assert_eq!(
             window.find("current-checks").label(),
             Some("frontières · Réussi")
+        );
+        // Réouvrir le même fichier modifié avec l'ancien rapport.
+        fs::write(
+            &agents,
+            "# Architecture\n\n- Ne jamais modifier Cargo.toml.",
+        )
+        .unwrap();
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("report-warning").is_some());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
         );
         click_label(window, &format!("Projet · {}", claude.display()), cx);
     })

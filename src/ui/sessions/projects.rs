@@ -191,6 +191,19 @@ fn library(browsers: [&Browser; 4], harness: Harness) -> &[Session] {
 }
 
 impl AgentReplay {
+    pub(in crate::ui) fn review_project<'a>(
+        &'a self,
+        harness: Harness,
+        session: &'a Session,
+    ) -> Option<&'a str> {
+        let path = self.search_project(harness, session)?;
+        Some(
+            self.projects
+                .as_ref()
+                .map_or(path, |p| p.worktrees.project(path)),
+        )
+    }
+
     pub(super) fn search_project<'a>(
         &'a self,
         harness: Harness,

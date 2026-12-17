@@ -2,7 +2,9 @@
 
 ## Reprise de session
 
-Prochaine tâche · [29. Examiner les consignes et les écarts observés](docs/specs/29-audit-regles.spec.md) ([#23](https://github.com/anthonyroll/agent-replay/issues/23)).
+Prochaine tâche · [30. Repérer les optimisations possibles](docs/specs/30-optimisation.spec.md) ([#24](https://github.com/anthonyroll/agent-replay/issues/24)).
+
+La [revue des écarts](docs/usage.md#examiner-les-écarts) distingue les indices du diff et les violations annotées. Seules les secondes alimentent les récidives par règle et projet. La comparaison se limite aux consignes ouvertes dans le fil.
 
 La [recherche locale](docs/usage.md#rechercher-dans-les-sessions) se limite aux consignes déjà ouvertes pour le fil courant. Pour rejoindre un échange, elle attend la trace du bon fil et y retrouve la ligne et l’action correspondantes, même si plusieurs actions partagent la même date.
 

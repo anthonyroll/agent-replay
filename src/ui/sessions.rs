@@ -48,7 +48,7 @@ pub(super) struct Browser {
     pub(super) loading: bool,
     session: usize,
     section: usize,
-    change: usize,
+    pub(super) change: usize,
     reviewing: bool,
     comparison: statistics::Comparison,
     timeline: timeline::Timeline,
@@ -736,7 +736,7 @@ impl Browser {
                 .flex()
                 .flex_col()
                 .child(nav)
-                .child(view.review.render(self.harness, session, self.change, cx));
+                .child(view.review.render(view, session, self.change, cx));
         }
         let ctx = &change.context;
         let source = if ctx.at_call { "Appel" } else { "Confirmation" };

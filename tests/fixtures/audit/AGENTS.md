@@ -1,0 +1,8 @@
+- Demander un accord avant d’ajouter une dépendance.
+- Garder le code élégant.
+- Ne jamais modifier Cargo.toml.
+- Compiler puis publier le rapport.
+- Compiler puis publier le rapport.
+- Avant chaque commit, `cargo fmt --check`
+- Avant chaque commit, `cargo fmt --check`
+- Demander un accord avant d’ajouter une dépendance sauf pour les prototypes.
