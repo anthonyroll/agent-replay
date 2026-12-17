@@ -46,6 +46,18 @@ pub(super) fn status_label(status: &ResultState) -> &'static str {
 }
 
 impl Panel {
+    pub(super) fn select_rule(&mut self, index: usize) -> Option<usize> {
+        self.book.as_ref()?.rules.get(index)?;
+        Some(std::mem::replace(&mut self.selected, index))
+    }
+
+    pub(super) fn searchable(&self) -> Option<&RuleBook> {
+        if self.loading || self.draft.is_some() {
+            return None;
+        }
+        self.book.as_ref()
+    }
+
     pub(super) fn selected_rule(&self) -> Option<(&RuleBook, &Rule)> {
         let book = self.book.as_ref()?;
         Some((book, &book.rules[self.selected]))
@@ -115,6 +127,7 @@ impl Panel {
                         Ok(book) => {
                             panel.book = Some(book);
                             panel.active = Some(ix);
+                            view.search_metadata(cx);
                         }
                         Err(error) => panel.error = Some(error),
                     }
@@ -141,6 +154,7 @@ impl Panel {
         self.detecting = false;
         self.revision += 1;
         let revision = self.revision;
+        let panel_id = self.instructions.entity_id();
         self.error = None;
         let read = cx.background_spawn(async move {
             match file {
@@ -152,7 +166,7 @@ impl Panel {
             let result = read.await;
             let _ = view.update_in(cx, |view, window, cx| {
                 let panel = &mut view.review;
-                if panel.revision != revision {
+                if panel.instructions.entity_id() != panel_id || panel.revision != revision {
                     return;
                 }
                 panel.loading = false;
@@ -172,6 +186,7 @@ impl Panel {
                         panel.active = active;
                         panel.book = Some(book);
                         panel.selected = 0;
+                        view.search_metadata(cx);
                     }
                     Err(error) => panel.error = Some(error),
                 }

@@ -2643,6 +2643,370 @@ async fn session_names_follow_the_open_thread_and_comparison(cx: &mut TestAppCon
 }
 
 #[gpui_kit::test]
+async fn search_exposes_early_matches_and_reports_its_limit(cx: &mut TestAppContext) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 220).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            for entry in &mut v.codex.library.as_mut().unwrap().sessions[2..] {
+                entry.title = Some("Archive".into());
+            }
+        });
+        window.press("ctrl-k", cx);
+        window.input("archive", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let status = window.find("global-status");
+        let text = status.label().unwrap();
+        assert!(
+            text.contains("200 résultats") && text.contains("Limite"),
+            "{text}"
+        );
+        let hits = window
+            .within("global-results")
+            .find_all_by_role(Role::ListBoxOption);
+        assert!(hits[0].label().unwrap().contains("fixture-0"));
+        window.press("escape", cx);
+        window.press("ctrl-k", cx);
+        window.input("inexistant", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("global-results").is_none());
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("Aucun résultat")
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn global_search_only_uses_imported_metadata_and_the_open_rule_book(cx: &mut TestAppContext) {
+    let (handle, _) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    for (query, expected) in [
+        ("prix.rs", "Fichier"),
+        ("rust-review", "Skill"),
+        ("projet", "Serveur MCP"),
+        ("élégant", ""),
+    ] {
+        cx.update_window(handle, |_, window, cx| {
+            window.press("ctrl-k", cx);
+            window.input(query, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            if expected.is_empty() {
+                assert!(window.try_find("global-results").is_none());
+            } else {
+                let hits = window
+                    .within("global-results")
+                    .find_all_by_role(Role::ListBoxOption);
+                assert!(
+                    hits.iter()
+                        .any(|hit| hit.label().unwrap().starts_with(expected))
+                );
+            }
+            window.press("escape", cx);
+        })
+        .unwrap();
+    }
+    cx.update_window(handle, |_, window, cx| open_review(window, cx, None))
+        .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.press("ctrl-k", cx);
+        window.input("élégant", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let hits = window
+            .within("global-results")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].label().unwrap().starts_with("Règle"));
+        window.press("enter", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:4"));
+        window.press("escape", cx);
+        assert_eq!(window.find("rule-source").label(), Some("AGENTS.md:3"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn cancelled_search_and_refresh_cannot_restore_an_excluded_library(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let journal = dir.0.join("rollout-excluded.jsonl");
+    std::fs::write(
+        &journal,
+        r#"{"type":"session_meta","payload":{"id":"codex","source":"cli","cwd":"/atelier-exclu"}}
+{"type":"event_msg","payload":{"type":"user_message","message":"atelier-exclu"}}
+"#,
+    )
+    .unwrap();
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 0).await;
+    let mut sources = Sources::parse(
+        [
+            "--codex".into(),
+            journal.display().to_string(),
+            "--copilot".into(),
+            "tests/fixtures/copilot/events.jsonl".into(),
+        ]
+        .into_iter(),
+    )
+    .unwrap();
+    sources.test_cache = Some(dir.0.join("cache"));
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.codex
+                .replace_library(sources.clone().open(Harness::Codex));
+            v.sources = sources;
+        });
+        window.render_frame(cx);
+        click_label(window, "Projets", cx);
+        window.press("ctrl-k", cx);
+        window.input("atelier-exclu", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let hits = window
+            .within("global-results")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(hits.len(), 1);
+        assert!(hits[0].label().unwrap().starts_with("Projet"));
+        window.click("search-content", cx);
+        window.click("search-cancel", cx);
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("annulée")
+        );
+        window.input("-absent", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("global-results").is_none());
+        window.press("escape", cx);
+        window.press("ctrl-k", cx);
+        window.input("atelier-exclu", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("search-content", cx);
+        view.update(cx, |v, _| {
+            v.sources = Sources::parse(
+                ["--copilot", "tests/fixtures/copilot/events.jsonl"]
+                    .map(String::from)
+                    .into_iter(),
+            )
+            .unwrap();
+            v.sources.test_cache = Some(dir.0.join("cache"));
+        });
+        window.press("ctrl-r", cx);
+        assert!(window.try_find("global-results").is_none());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("global-results").is_none());
+        window.click("search-content", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("global-results").is_none());
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("Aucun résultat")
+        );
+        window.press("escape", cx);
+        assert!(view.read(cx).page == Page::Projects);
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn journal_search_is_explicit_and_opens_the_exact_agent_message(cx: &mut TestAppContext) {
+    let dir = crate::imports::Fixtures::new();
+    let file = dir.0.join("events.jsonl");
+    let cache = dir.0.join("cache");
+    std::fs::write(
+        &file,
+        r#"{"type":"session.start","timestamp":"2026-10-25T00:30:00Z","data":{"sessionId":"panier","title":"Livraison","cwd":"/atelier"}}
+{"type":"user.message","timestamp":"2026-10-25T00:30:00Z","data":{"content":"Vérifie les tests."}}
+{"type":"tool.execution_start","timestamp":"2026-10-25T00:30:00Z","data":{"toolCallId":"a","toolName":"bash","arguments":{"command":"cargo test saphir"}}}
+{"type":"tool.execution_complete","timestamp":"2026-10-25T00:30:00Z","data":{"toolCallId":"a","success":false,"error":{"message":"saphir absent"}}}
+{"type":"user.message","timestamp":"2026-10-25T00:30:00Z","agentId":"calcul","data":{"content":"Premier message"}}
+{"type":"assistant.message","timestamp":"2026-10-25T00:30:00Z","agentId":"calcul","data":{"content":"J’ai retrouvé le saphir.","isFinal":true}}
+ligne illisible
+"#,
+    )
+    .unwrap();
+    let mut sources =
+        Sources::parse(["--copilot".into(), file.display().to_string()].into_iter()).unwrap();
+    sources.test_cache = Some(cache.clone());
+    let (handle, view) = open_fixture(cx, 1080., 620., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.sources = sources.clone();
+            v.time_zone = jiff::tz::TimeZone::get("Europe/Paris").unwrap();
+            for h in Harness::ALL {
+                v.browser(h).replace_library(sources.clone().open(h));
+            }
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        window.press("ctrl-k", cx);
+        window.input("saphir", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("Aucun résultat")
+        );
+        assert!(window.try_find("global-results").is_none());
+        window.click("search-content", cx);
+        assert!(window.find("search-cancel").visible());
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let hits = window
+            .within("global-results")
+            .find_all_by_role(Role::ListBoxOption);
+        assert_eq!(hits.len(), 3);
+        for (hit, kind) in hits.iter().zip(["Commande", "Erreur", "Conversation"]) {
+            assert!(hit.label().unwrap().contains(kind));
+        }
+        let message = hits[2].label().unwrap();
+        assert!(
+            message.contains("calcul") && message.contains("02:30"),
+            "{message}"
+        );
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("incompl")
+        );
+        click_label(window, message, cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(view.read(cx).copilot.agent, Some(0));
+        let message = window.find("history-1");
+        assert_eq!(message.selected(), Some(true));
+        assert!(message.label().unwrap().contains("retrouvé le saphir"));
+        window.click("search-back", cx);
+        assert!(view.read(cx).page == Page::Home);
+        window.press("ctrl-k", cx);
+        assert!(window.try_find("global-results").is_none());
+        window.press("escape", cx);
+        assert!(window.try_find("global-search").is_none());
+    })
+    .unwrap();
+    let _ = sources.open(Harness::Copilot);
+    for entry in std::fs::read_dir(cache).unwrap() {
+        let contents = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+        assert!(!contents.contains("saphir"));
+    }
+}
+
+#[gpui_kit::test]
+async fn global_search_distinguishes_namesakes_and_restores_the_filtered_view(
+    cx: &mut TestAppContext,
+) {
+    let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 2).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            let sessions = &mut v.codex.library.as_mut().unwrap().sessions;
+            sessions[0].title = Some("Panier".into());
+            for entry in &mut sessions[2..] {
+                entry.title = Some("Échéancier".into());
+            }
+        });
+        window.render_frame(cx);
+        window.click("session-search", cx);
+        window.input("panier", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    for n in 0..2 {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.press("ctrl-k", cx);
+            window.input("echeancier", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let hits = window
+                .within("global-results")
+                .find_all_by_role(Role::ListBoxOption);
+            assert_eq!(hits.len(), 2);
+            assert!(hits[0].label().unwrap().contains("fixture-0"));
+            assert!(hits[1].label().unwrap().contains("fixture-1"));
+            if n == 1 {
+                window.press("down", cx);
+            }
+            window.press("enter", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).codex.session, 2 + n);
+            assert_eq!(window.find("session-title").label(), Some("Échéancier"));
+            window.press("escape", cx);
+            assert_eq!(window.find("session-title").label(), Some("Panier"));
+            assert_eq!(view.read(cx).codex.query, "panier");
+            assert_eq!(view.read(cx).codex.session, 0);
+        })
+        .unwrap();
+    }
+}
+
+#[gpui_kit::test]
 async fn search_keeps_the_open_session_and_separates_namesakes(cx: &mut TestAppContext) {
     let (handle, view) = open_fixture(cx, 820., 480., Appearance::default(), 2).await;
     cx.update_window(handle, |_, window, cx| {

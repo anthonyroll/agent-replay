@@ -32,7 +32,7 @@ pub(super) fn results(sessions: &[Session], query: &str, zone: &jiff::tz::TimeZo
         .collect()
 }
 
-fn fold(value: &str) -> String {
+pub(super) fn fold(value: &str) -> String {
     value
         .chars()
         .flat_map(char::to_lowercase)

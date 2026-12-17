@@ -104,6 +104,7 @@ impl AgentReplay {
                         links.overrides = values;
                         links.error = None;
                         view.refresh_projects();
+                        view.search_metadata(cx);
                     }
                     Err(_) if save => {
                         links.error =

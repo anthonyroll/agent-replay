@@ -18,6 +18,7 @@ use std::{
 #[derive(Default)]
 pub(super) struct Timeline {
     key: Option<(usize, Option<usize>)>,
+    pub(super) sought: Option<super::search::Location>,
     pending: Option<Arc<AtomicBool>>,
     trace: Option<Trace>,
     pub(super) in_diff: bool,
@@ -113,7 +114,11 @@ impl Browser {
     }
 
     pub(super) fn sync_timeline(&mut self, visible: bool, cx: &mut Context<AgentReplay>) {
-        if !visible || self.loading || !matches!(self.section, 0 | 2 | 3) {
+        if !visible
+            || self.loading
+            || !matches!(self.section, 0 | 2 | 3)
+            || self.timeline.inventory && self.section == 0
+        {
             return;
         }
         let key = (self.session, self.agent);
@@ -160,6 +165,19 @@ impl Browser {
                     timeline.pending = None;
                     timeline.trace = result;
                     timeline.history.detailed = detailed;
+                    if let Some(location) = timeline.sought.take()
+                        && let Some(trace) = &timeline.trace
+                    {
+                        if let Some(i) = trace.events.iter().position(|e| location.matches(e)) {
+                            timeline.cursor = i;
+                            timeline.fold_history(history::Fold::Message(i), true);
+                            timeline.reveal();
+                        } else {
+                            timeline.trace = None;
+                        }
+                        cx.notify();
+                        return;
+                    }
                     if let Some((at, identity)) = target
                         && let Some(trace) = &timeline.trace
                     {
@@ -327,6 +345,16 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
 }
 
 impl Timeline {
+    pub(super) fn resume(&mut self) {
+        if self.pending.is_some() {
+            self.key = None;
+        }
+    }
+
+    pub(super) fn show_inventory(&mut self) {
+        self.inventory = true;
+    }
+
     pub(super) fn set_detailed(&mut self, detailed: bool) {
         self.expanded = None;
         self.history.detailed = detailed;

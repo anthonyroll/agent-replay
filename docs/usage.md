@@ -22,6 +22,14 @@ L’activité d’un sous-agent compte pour la date de sa conversation parente. 
 
 Tab et Maj+Tab déplacent le focus entre les commandes, les listes et les zones de lecture. Dans une liste, utilise les flèches haut et bas, Début, Fin ou les touches de défilement par page. Entrée ou Espace ouvre le sous-agent ou coche le fil à comparer. Dans un diff, les flèches permettent aussi de faire défiler le code horizontalement.
 
+## Rechercher dans les sessions
+
+**Ctrl+K** ouvre la recherche dans toutes les bibliothèques du [périmètre d’import](#choisir-les-journaux-à-ouvrir). Saisis un titre, un projet, un nom de fichier modifié, un skill ou un serveur MCP. La recherche inclut les règles du document de consignes déjà ouvert pour le fil courant. Elle n’ouvre aucun autre document.
+
+Choisis **Inclure les journaux** pour chercher aussi dans les commandes, les erreurs, les fichiers mentionnés par les outils et les conversations. Les résultats s’ajoutent au fil de la lecture. **Annuler** l’interrompt. Si une source est incomplète ou si une étape atteint 200 résultats, précise ta recherche. Chaque modification de la requête et chaque actualisation avec **Ctrl+R** ramènent la recherche aux métadonnées.
+
+Utilise ↑ et ↓ puis **Entrée**, ou clique sur un résultat. Le type, la bibliothèque et l’identifiant du fil distinguent les homonymes. **Échap** ferme la recherche ou revient à la vue de départ après consultation. La requête et les extraits restent en mémoire le temps de la recherche et ne rejoignent pas l’index.
+
 ## Projets
 
 Ouvre **Projets** pour retrouver le travail d’un même dossier dans les quatre bibliothèques. Les sessions sont rangées par dernière activité, de la plus récente à la plus ancienne. Chaque ligne indique le fil, les dates connues, le harness, le système d’origine et la source du rattachement. Les éditions et les tokens concernent le fil principal. Un tiret indique une valeur inconnue et un astérisque une mesure partielle.

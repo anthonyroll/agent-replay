@@ -23,7 +23,11 @@ use gpui_kit::{
 
 use crate::imports::{Harness, Sources};
 use crate::model::{CheckStatus, Compliance, Replay, Review, Transmission};
-use sessions::{Browser, projects::Projects};
+use sessions::{
+    Browser,
+    projects::Projects,
+    search::{Search, Visit},
+};
 use theme::{Appearance, CODE, MODES, Palette, SCHEMES};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -49,11 +53,12 @@ impl CacheAction {
     }
 }
 
-gpui_kit::actions!(agent_replay, [Refresh, Dismiss]);
+gpui_kit::actions!(agent_replay, [Refresh, Dismiss, FindSession]);
 
 pub(super) fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-r", Refresh, Some("AgentReplay")),
+        KeyBinding::new("ctrl-k", FindSession, Some("AgentReplay")),
         KeyBinding::new("escape", Dismiss, Some("AgentReplay")),
     ]);
 }
@@ -73,6 +78,8 @@ pub(super) struct AgentReplay {
     demo: usize,
     snapshot: usize,
     page: Page,
+    search: Option<Search>,
+    visit: Option<Box<Visit>>,
     projects: Option<Projects>,
     sources: Sources,
     time_zone: jiff::tz::TimeZone,
@@ -147,6 +154,8 @@ impl AgentReplay {
             demo: 0,
             snapshot: 0,
             page,
+            search: None,
+            visit: None,
             projects: None,
             sources,
             time_zone: jiff::tz::TimeZone::system(),
@@ -165,8 +174,16 @@ impl AgentReplay {
         }
     }
 
-    fn refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
+    fn refresh(&mut self, _: &Refresh, window: &mut Window, cx: &mut Context<Self>) {
         if self.cache_action.busy() {
+            return;
+        }
+        self.return_from_hit(window, cx);
+        if self.search.is_some() {
+            if !self.loading() {
+                self.reload(cx);
+                self.search_metadata(cx);
+            }
             return;
         }
         match self.page {
@@ -180,7 +197,11 @@ impl AgentReplay {
     }
 
     fn dismiss(&mut self, _: &Dismiss, window: &mut Window, cx: &mut Context<Self>) {
-        if self.settings {
+        if self.search.is_some() {
+            self.close_search(window, cx);
+        } else if self.visit.is_some() {
+            self.return_from_hit(window, cx);
+        } else if self.settings {
             self.close_settings(window, cx);
         } else if self.color_picker.take().is_some() || self.cancel_assignment(window, cx) {
             cx.notify();
@@ -623,18 +644,29 @@ impl Render for AgentReplay {
             .bg(p.bg)
             .track_focus(&self.workspace)
             .key_context("AgentReplay")
+            .on_action(cx.listener(Self::find_session))
             .on_action(cx.listener(Self::refresh))
             .on_action(cx.listener(Self::dismiss))
             .on_key_down(cx.listener(|view, event: &gpui_kit::KeyDownEvent, _, cx| {
                 let key = event.keystroke.key.as_str();
-                if !view.settings
+                if view.search.is_none()
+                    && !view.settings
                     && matches!(view.page, Page::Harness(_))
                     && matches!(key, "pageup" | "pagedown")
                     && view.current_browser().statistics_key(key)
                 {
                     cx.notify();
                 }
-            }))
+            }));
+        if let Some(search) = &self.search {
+            return root.child(search.render(self, cx));
+        }
+        if self.visit.is_some() {
+            return root
+                .child(self.visit_header(cx))
+                .child(self.browsers().0.render(self, cx, window, width));
+        }
+        let root = root
             .child(self.header(width < window.rem_size() * 58., cx))
             .when(self.settings, |s| s.child(self.options(cx)))
             .when(self.settings && self.save_failed, |s| {

@@ -410,6 +410,7 @@ impl Library {
                     .push(Event {
                         fact: change.call_id().map(|id| {
                             Box::new(narrative::Fact {
+                                ordinal: 0,
                                 kind: narrative::FactKind::Technical,
                                 turn: None,
                                 operation: None,
