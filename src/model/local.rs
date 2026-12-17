@@ -1,6 +1,7 @@
 //! Documents de la revue locale. Aucun lien avec l’index.
 
 pub(crate) mod audit;
+pub(crate) mod changes;
 pub(crate) mod protocol;
 pub(crate) mod rules;
 
@@ -8,7 +9,8 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     hash::{DefaultHasher, Hasher},
-    io::Read,
+    io::{self, Read, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
 };
 
@@ -16,6 +18,24 @@ use serde::Deserialize;
 
 use super::{CheckStatus, Compliance};
 use crate::imports::{Harness, InstructionFile, Origin, Session};
+
+pub(crate) fn save_state(path: &Path, values: &impl serde::Serialize) -> io::Result<()> {
+    fs::create_dir_all(path.parent().unwrap())?;
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&temp)?;
+    let result = serde_json::to_writer(&mut file, values)
+        .map_err(io::Error::other)
+        .and_then(|_| file.flush())
+        .and_then(|_| fs::rename(&temp, path));
+    if result.is_err() {
+        let _ = fs::remove_file(temp);
+    }
+    result
+}
 
 pub(crate) struct Rule {
     pub line: usize,

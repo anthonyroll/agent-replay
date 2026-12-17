@@ -295,6 +295,7 @@ impl AgentReplay {
     }
 
     pub(in crate::ui) fn refresh_projects(&mut self) {
+        self.changes.invalidate();
         let Some(mut projects) = self.projects.take() else {
             return;
         };

@@ -4132,6 +4132,283 @@ async fn unreadable_report_keeps_the_last_review_outside_the_session_cache(
 const CLI: &str = include_str!("../../../tests/fixtures/codex/archived_sessions/rollout-cli.jsonl");
 const CONDITIONS: &str = include_str!("../../../tests/fixtures/triplet/conditions.jsonl");
 
+#[gpui_kit::test]
+async fn before_after_keeps_the_marker_and_explains_the_three_missing_initial_values(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let mut args = Vec::new();
+    for (id, hour, end, model, tokens) in [
+        ("a", 8, 8, "m", Some(8000)),
+        ("b", 9, 9, "m", Some(10000)),
+        ("c", 10, 10, "m", Some(12000)),
+        ("d", 13, 13, "m", Some(5000)),
+        ("e", 14, 14, "m", Some(6000)),
+        ("f", 15, 15, "m", Some(7000)),
+        ("autre", 8, 8, "v2", Some(90000)),
+        ("traverse", 11, 13, "m", Some(90000)),
+        ("absent", 9, 9, "m", None),
+    ] {
+        let path = dir.0.join(format!("{id}.jsonl"));
+        let start = serde_json::json!({
+            "type":"session.start", "timestamp":format!("2026-12-10T{hour:02}:00:00Z"),
+            "data":{"sessionId":id, "cwd":"/atelier", "selectedModel":model}
+        });
+        let sample = serde_json::json!({
+            "type":"session.usage_info", "timestamp":format!("2026-12-10T{end:02}:01:00Z"),
+            "data":{"isInitial":tokens.is_some(), "currentTokens":tokens.unwrap_or(90000)}
+        });
+        let mut lines = format!("{start}\n{sample}\n");
+        let before = end < 12;
+        for i in 0..if before { 1 } else { 2 } {
+            let call = serde_json::json!({
+                "type":"tool.execution_start", "timestamp":format!("2026-12-10T{end:02}:02:0{i}Z"),
+                "data":{"toolCallId":format!("appel-{i}"), "toolName":"view"}
+            });
+            let result = serde_json::json!({
+                "type":"tool.execution_complete", "timestamp":format!("2026-12-10T{end:02}:02:0{i}Z"),
+                "data":{"toolCallId":format!("appel-{i}"), "success":true}
+            });
+            lines.push_str(&format!("{call}\n{result}\n"));
+        }
+        for i in 0..if before { 2 } else { 1 } {
+            let compact = serde_json::json!({
+                "type":"session.compaction_complete", "timestamp":format!("2026-12-10T{end:02}:03:0{i}Z"),
+                "data":{"success":true}
+            });
+            lines.push_str(&format!("{compact}\n"));
+        }
+        std::fs::write(&path, lines).unwrap();
+        args.extend(["--copilot".to_owned(), path.display().to_string()]);
+    }
+    let (handle, view) = open_fixture(cx, 1080., 800., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, cx| {
+            v.sources = Sources::parse(args.into_iter()).unwrap();
+            for harness in Harness::ALL {
+                let library = v.sources.clone().load(harness);
+                v.browser(harness).replace_library(library);
+            }
+            v.selection_changed(cx);
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        window.click("recent-copilot", cx);
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.click("before-after", cx);
+        window.click("change-label", cx);
+        window.input("Consignes courtes", cx);
+        window.click("change-date", cx);
+        window.input("2026-12-10T12:00:00Z", cx);
+        window.click("change-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let text = window.find("change-context").label().unwrap().to_string();
+        for expected in ["10 000", "6 000", "−4 000", "−40 %", "3 / 4", "3 / 3"] {
+            assert!(text.contains(expected), "{text}");
+        }
+        let reasons = window
+            .find("change-exclusions")
+            .label()
+            .unwrap()
+            .to_string();
+        for expected in ["Autre modèle", "À cheval", "Contexte initial inconnu"] {
+            assert!(reasons.contains(expected), "{reasons}");
+        }
+        let repeats = window.find("change-repeats").label().unwrap().to_string();
+        assert!(
+            repeats.contains("+1 appel") && !repeats.contains('%'),
+            "{repeats}"
+        );
+        let compact = window
+            .find("change-compactions")
+            .label()
+            .unwrap()
+            .to_string();
+        assert!(
+            compact.contains("−1 compactage") && compact.contains("−50 %"),
+            "{compact}"
+        );
+        activate(window, cx, false, "change-free");
+        activate(window, cx, false, "before-after");
+        assert!(
+            window
+                .find("change-marker")
+                .label()
+                .unwrap()
+                .contains("Consignes courtes")
+        );
+        window.click("change-values", cx);
+        assert!(
+            window
+                .find("change-individual")
+                .label()
+                .unwrap()
+                .contains("8 000")
+        );
+        assert!(
+            window
+                .find("change-corrections")
+                .label()
+                .unwrap()
+                .contains("hooks requis")
+        );
+        window.click("change-edit", cx);
+        window.click("change-date", cx);
+        window.press("ctrl-a", cx);
+        window.input("2026-12-11", cx);
+        window.click("change-save", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("change-marker")
+                .label()
+                .unwrap()
+                .contains("2026-12-11")
+        );
+        let text = window.find("change-context").label().unwrap().to_string();
+        assert!(
+            text.contains("Écart indisponible") && !text.contains('%'),
+            "{text}"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn only_watched_files_leave_local_fingerprints_and_detection_is_not_a_date(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let config = dir.0.join("AGENTS.md");
+    let ignored = dir.0.join("CLAUDE.md");
+    let history = dir.0.join("state/changes.json");
+    let preferences = dir.0.join("state/appearance.json");
+    let journal = dir.0.join("events.jsonl");
+    let write_session = || {
+        let start = serde_json::json!({
+            "type":"session.start", "timestamp":jiff::Timestamp::now().to_string(),
+            "data":{"sessionId":"fil-fictif", "cwd":"/atelier", "selectedModel":"modele-test"}
+        });
+        std::fs::write(&journal, format!("{start}\n")).unwrap();
+    };
+    write_session();
+    std::fs::write(&config, "secret-fictif-1").unwrap();
+    std::fs::write(&ignored, "autre-fichier").unwrap();
+    let (handle, view) = open_fixture(cx, 1080., 800., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.preferences = Some(preferences.clone());
+            v.sources =
+                Sources::parse(["--copilot".to_owned(), journal.display().to_string()].into_iter())
+                    .unwrap();
+            v.sources.test_cache = Some(dir.0.join("cache"));
+            v.copilot
+                .replace_library(v.sources.clone().load(Harness::Copilot));
+            v.page = Page::Harness(Harness::Copilot);
+        });
+        window.render_frame(cx);
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.click("before-after", cx);
+        window.click("change-config", cx);
+        window.input(config.to_str().unwrap(), cx);
+        window.click("change-watch", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let first = std::fs::read_to_string(&history).unwrap();
+    assert!(first.contains("fingerprint") && !first.contains("secret-fictif"));
+    // Cette session se déroule entre les deux relevés.
+    write_session();
+    std::fs::write(&config, "secret-fictif-2").unwrap();
+    std::fs::write(&ignored, "secret-ignore").unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        window.click("reload", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let label = window.find("change-marker").label().unwrap().to_string();
+        for expected in [
+            "AGENTS.md",
+            "Date du changement inconnue",
+            "Relevé le",
+            "Détecté le",
+        ] {
+            assert!(label.contains(expected), "{label}");
+        }
+        window.click("change-free", cx);
+        window.click("before-after", cx);
+        window.click("change-run", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("change-exclusions")
+                .label()
+                .unwrap()
+                .contains("Intervalle incertain")
+        );
+    })
+    .unwrap();
+    let saved = std::fs::read_to_string(&history).unwrap();
+    assert_ne!(saved, first);
+    for private in [
+        "secret-fictif",
+        "CLAUDE.md",
+        "secret-ignore",
+        "fil-fictif",
+        "modele-test",
+    ] {
+        assert!(!saved.contains(private));
+    }
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), "secret-fictif-2");
+    assert!(!preferences.exists());
+    let copy = dir.0.join("old.md");
+    std::fs::rename(&config, &copy).unwrap();
+    std::os::unix::fs::symlink(&ignored, &config).unwrap();
+    let (second, reopened) = open_fixture(cx, 1080., 800., Appearance::default(), 0).await;
+    cx.update_window(second, |_, _, cx| {
+        reopened.update(cx, |v, cx| {
+            v.preferences = Some(preferences);
+            v.sources.test_cache = Some(dir.0.join("cache"));
+            v.reload(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(second, |_, window, cx| {
+        window.render_frame(cx);
+        click_label(window, "Statistiques", cx);
+        window.click("compare-open", cx);
+        window.click("before-after", cx);
+        assert!(
+            window
+                .find("change-marker")
+                .label()
+                .unwrap()
+                .contains("AGENTS.md")
+        );
+        assert!(window.try_find("change-others").is_none());
+    })
+    .unwrap();
+    assert_eq!(std::fs::read_to_string(history).unwrap(), saved);
+}
+
 async fn triplet_fixture(cx: &mut TestAppContext) -> (AnyWindowHandle, Entity<AgentReplay>) {
     triplet_from(cx, "tests/fixtures/triplet").await
 }
@@ -4200,6 +4477,12 @@ async fn protocol_orders_runs_and_names_each_base_on_a_small_screen(cx: &mut Tes
             Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
         );
         assert!(window.find("Durée observée").visible());
+        window.click("before-after", cx);
+        window.click("protocol-open", cx);
+        assert_eq!(
+            window.find("Durée observée").label(),
+            Some("A 30 s    B 36 s    C 27 s\nB − A  +6 s · +20,0 %    C − B  −9 s · −25,0 %")
+        );
         click_label(window, "Synthèse", cx);
     })
     .unwrap();

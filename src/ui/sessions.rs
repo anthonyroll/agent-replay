@@ -7,6 +7,7 @@ mod measures;
 pub(super) mod projects;
 pub(super) mod search;
 mod statistics;
+pub(super) use statistics::Changes;
 mod timeline;
 use list::Threads;
 
