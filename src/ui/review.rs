@@ -178,7 +178,13 @@ impl Panel {
                 }
                 panel.loading = false;
                 match result {
-                    Ok(book) if book.report_unavailable() && panel.book.is_some() => {
+                    Ok(book)
+                        if book.report_unavailable()
+                            && panel
+                                .book
+                                .as_ref()
+                                .is_some_and(|previous| !book.revises(previous)) =>
+                    {
                         panel.error = book.warning;
                     }
                     Ok(book) if !panel.bindings.accepts(&book) => {
@@ -462,7 +468,38 @@ impl Panel {
                 .child(heading(title).mt_2())
                 .child(p.status("current-checks", checks))
                 .child(heading("Historique").mt_2())
-                .child(p.status("prior-checks", history))
+                .when(!self.expanded || review.history.is_empty(), |d| {
+                    d.child(p.status("prior-checks", history))
+                })
+                .when(self.expanded, |d| {
+                    d.children(review.history.iter().enumerate().map(|(i, check)| {
+                        let index = check.index;
+                        let previous = &session.changes[index];
+                        let label = format!(
+                            "Revoir {} · Événement {} · {} · {} · {}",
+                            previous.call_id().unwrap_or_default(),
+                            previous.context.position,
+                            check.snapshot,
+                            check.id,
+                            status_label(&check.status)
+                        );
+                        gpui_kit::base::Button::new(format!("audit-check-{i}"))
+                            .accessibility_label(label.clone())
+                            .rounded_md()
+                            .border_1()
+                            .border_color(gpui_kit::transparent_black())
+                            .hover(|s| s.bg(p.hover))
+                            .focus_visible(|s| s.border_color(p.focus))
+                            .active(|s| s.bg(p.selected))
+                            .px_2()
+                            .py_1()
+                            .child(p.note(label).text_color(p.text).min_w_0().flex_1())
+                            .on_click(cx.listener(move |view, _, _, cx| {
+                                view.current_browser().change = index;
+                                view.selection_changed(cx);
+                            }))
+                    }))
+                })
                 .child(heading("Proposition").mt_2())
                 .child(p.status("proposal", proposal::description(rule)));
         }

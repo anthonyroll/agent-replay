@@ -265,6 +265,16 @@ impl RuleBook {
             && self.observations.is_empty()
             && self.rules.iter().all(|rule| rule.proposals.is_empty())
     }
+
+    pub fn revises(&self, previous: &Self) -> bool {
+        self.path == previous.path
+            && (self.rules.len() != previous.rules.len()
+                || self
+                    .rules
+                    .iter()
+                    .zip(&previous.rules)
+                    .any(|(a, b)| a.line != b.line || a.text != b.text))
+    }
 }
 
 #[derive(Deserialize)]
@@ -363,8 +373,7 @@ pub(crate) struct Violation<'a> {
 }
 
 pub(crate) struct HistoricalCheck<'a> {
-    pub edit: &'a str,
-    pub event: usize,
+    pub index: usize,
     pub snapshot: &'a str,
     pub id: &'a str,
     pub status: ResultState,
@@ -529,8 +538,7 @@ impl RuleBook {
                 review
                     .history
                     .extend(checks.into_iter().map(|(check, status)| HistoricalCheck {
-                        edit: id,
-                        event: edit.context.position,
+                        index: ix,
                         snapshot,
                         id: check,
                         status,

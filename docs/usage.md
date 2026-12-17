@@ -246,7 +246,7 @@ Pour essayer, lance `agent-replay --copilot tests/fixtures/copilot` depuis la ra
 
 ### Examiner les écarts
 
-Depuis la timeline, ouvre une édition puis **Règles**. Dans **Contexte → Compactage**, **Règles** rejoint la première édition qui suit le compactage dans le même fil. **← Timeline** ou Échap retrouve la sélection et le zoom. Avec Tab puis Entrée, déplie **Motifs** pour retrouver l’appel ou sa confirmation, l’instant, le snapshot et les lignes du rapport. Les résultats antérieurs citent leur édition et leur contrôle.
+Depuis la timeline, ouvre une édition puis **Règles**. Dans **Contexte → Compactage**, **Règles** rejoint la première édition qui suit le compactage dans le même fil. **← Timeline** ou Échap retrouve la sélection et le zoom. Avec Tab puis Entrée, déplie **Motifs** pour retrouver l’appel ou sa confirmation, l’instant, le snapshot et les lignes du rapport. Dans **Historique**, sélectionne un contrôle pour revoir la règle sur l’édition correspondante.
 
 La revue confronte la règle lue au diff disponible. Elle ne reconstitue pas le fichier de consignes historique.
 
@@ -286,7 +286,7 @@ Pour chaque preuve, recopie la source (`copilot`, `codex_desktop`, `codex_cli`, 
 - **Transmission** — `context` doit correspondre au numéro de l’événement d’appel qui a produit l’édition. Si seule la confirmation est connue, la transmission reste inconnue.
 - **Conformité** — `compliant` ou `violation` avec une justification portant sur le diff. Sans annotation justifiée, la conformité reste non évaluée.
 
-Un identifiant d’édition manquant ou une association ambiguë entre édition et snapshot empêche l’attribution. L’historique suit l’ordre des éditions du même fil pour la même règle. Les lignes invalides sont signalées, les autres restent utilisables. Si le nouveau rapport est illisible, la revue précédente reste affichée avec ses chemins.
+Un identifiant d’édition manquant ou une association ambiguë entre édition et snapshot empêche l’attribution. L’historique suit l’ordre des éditions du même fil pour la même règle. Les lignes invalides sont signalées, les autres restent utilisables. Si le nouveau rapport est illisible, la revue précédente reste affichée avec ses chemins. Si les règles du fichier actif ont changé à la réouverture, la nouvelle version apparaît et les preuves sans correspondance sont écartées.
 
 ## Démos et apparence
 

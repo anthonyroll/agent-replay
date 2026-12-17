@@ -48,7 +48,7 @@ pub(super) struct Browser {
     pub(super) loading: bool,
     session: usize,
     section: usize,
-    change: usize,
+    pub(super) change: usize,
     reviewing: bool,
     comparison: statistics::Comparison,
     timeline: timeline::Timeline,

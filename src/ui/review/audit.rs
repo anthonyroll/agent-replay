@@ -1,4 +1,4 @@
-use super::{AgentReplay, Rule, RuleBook, Session, source, status_label};
+use super::{AgentReplay, Rule, RuleBook, Session, source};
 use crate::{imports::Change, model::local::Review};
 
 pub(super) fn evidence(
@@ -44,16 +44,6 @@ pub(super) fn evidence(
         details.push("Diff partiel · Seuls les fragments disponibles sont examinés.".into());
     }
     details.extend(reasons);
-    for check in &review.history {
-        details.push(format!(
-            "Historique · Édition {} · Événement {} · {} · {} · {}",
-            check.edit,
-            check.event,
-            check.snapshot,
-            check.id,
-            status_label(&check.status)
-        ));
-    }
     details.join("\n")
 }
 

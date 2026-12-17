@@ -298,14 +298,16 @@ async fn audit_follows_the_edit_across_compaction_and_back(cx: &mut TestAppConte
             let evidence = window.find("audit-evidence").label().unwrap().to_owned();
             for expected in [
                 "Cargo.toml:3",
+                "Cargo.toml:4 · [dependencies] · +transfert",
                 "exemple",
                 "Accord non documenté",
                 "v2",
-                "v1",
-                "avant",
-                "manifeste",
             ] {
                 assert!(evidence.contains(expected), "{evidence}");
+            }
+            let link = window.find("audit-check-0").label().unwrap().to_owned();
+            for expected in ["v1", "avant", "manifeste", "Événement 3"] {
+                assert!(link.contains(expected), "{link}");
             }
             assert!(
                 window
@@ -325,7 +327,11 @@ async fn audit_follows_the_edit_across_compaction_and_back(cx: &mut TestAppConte
                 Some("Conformité non évaluée")
             );
             activate(window, cx, mouse, "rule-prev");
-            activate(window, cx, mouse, "prev");
+            if mouse {
+                window.click("prev", cx);
+            } else {
+                activate(window, cx, false, "audit-check-0");
+            }
         })
         .unwrap();
         cx.run_until_parked();
@@ -4994,6 +5000,25 @@ async fn copilot_prefers_local_agents_and_never_reuses_a_report_for_another_sour
         assert_eq!(
             window.find("current-checks").label(),
             Some("frontières · Réussi")
+        );
+        // Réouvrir le même fichier modifié avec l'ancien rapport.
+        fs::write(
+            &agents,
+            "# Architecture\n\n- Ne jamais modifier Cargo.toml.",
+        )
+        .unwrap();
+        window.click("report-path", cx);
+        window.input("tests/fixtures/review/report.jsonl", cx);
+        window.click("review-load", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(window.try_find("report-warning").is_some());
+        assert_eq!(
+            window.find("current-checks").label(),
+            Some("Aucun résultat")
         );
         click_label(window, &format!("Projet · {}", claude.display()), cx);
     })

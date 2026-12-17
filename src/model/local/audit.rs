@@ -1,7 +1,7 @@
 //! Indices tirés du diff déjà ouvert. Ils ne constituent jamais une annotation.
 
 use super::{Rule, rules::directive};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Default)]
 pub(crate) struct Evidence {
@@ -14,15 +14,32 @@ struct File {
     deleted: bool,
     changed: bool,
     section: Option<String>,
-    removed: BTreeSet<String>,
+    previous_section: Option<String>,
+    removed: BTreeMap<String, BTreeSet<String>>,
     added: Vec<(String, String, Option<usize>)>,
+}
+
+impl File {
+    fn set_section(&mut self, sign: u8, name: Option<&str>) {
+        if sign != b'-' {
+            self.section = name.map(str::to_owned);
+        }
+        if sign != b'+' {
+            self.previous_section = name.map(str::to_owned);
+        }
+    }
 }
 
 impl Evidence {
     pub fn file(&mut self, old: &str, new: &str) {
         let deleted = new == "/dev/null";
+        let path = if deleted { old } else { new };
         self.files.push(File {
-            path: if deleted { old } else { new }.to_owned(),
+            path: if path.len() <= 4096 {
+                path.to_owned()
+            } else {
+                String::new()
+            },
             deleted,
             ..File::default()
         });
@@ -30,7 +47,7 @@ impl Evidence {
 
     pub fn hunk(&mut self) {
         if let Some(file) = self.files.last_mut() {
-            file.section = None;
+            file.set_section(b' ', None);
         }
     }
 
@@ -38,22 +55,27 @@ impl Evidence {
         let Some(file) = self.files.last_mut() else {
             return;
         };
+        if file.path.is_empty() {
+            return;
+        }
         file.changed |= sign != b' ';
+        if text.len() > 4096 {
+            file.set_section(sign, None);
+            return;
+        }
         let text = text.trim();
         let name = file.path.rsplit(['/', '\\']).next();
         let key = match name {
             Some("Cargo.toml") => {
                 if text.starts_with('[') {
-                    if sign != b'-' {
-                        file.section = matches!(
-                            text,
-                            "[dependencies]"
-                                | "[dev-dependencies]"
-                                | "[build-dependencies]"
-                                | "[workspace.dependencies]"
-                        )
-                        .then(|| text.to_owned());
-                    }
+                    let recognized = matches!(
+                        text,
+                        "[dependencies]"
+                            | "[dev-dependencies]"
+                            | "[build-dependencies]"
+                            | "[workspace.dependencies]"
+                    );
+                    file.set_section(sign, recognized.then_some(text));
                     return;
                 }
                 let Some((key, value)) = text.split_once('=') else {
@@ -70,8 +92,8 @@ impl Evidence {
                 key
             }
             Some("package.json") => {
-                if text.starts_with('}') && sign != b'-' {
-                    file.section = None;
+                if text.starts_with('}') {
+                    file.set_section(sign, None);
                 }
                 let Some((key, value)) = text.split_once(':') else {
                     return;
@@ -83,15 +105,15 @@ impl Evidence {
                 else {
                     return;
                 };
-                if value.trim() == "{" && sign != b'-' {
-                    file.section = matches!(
+                if value.trim() == "{" {
+                    let recognized = matches!(
                         key,
                         "dependencies"
                             | "devDependencies"
                             | "peerDependencies"
                             | "optionalDependencies"
-                    )
-                    .then(|| key.to_owned());
+                    );
+                    file.set_section(sign, recognized.then_some(key));
                     return;
                 }
                 if !value.trim_start().starts_with('"') {
@@ -101,16 +123,20 @@ impl Evidence {
             }
             _ => return,
         };
-        if let Some(section) = &file.section
-            && !key.is_empty()
+        if key.is_empty() {
+            return;
+        }
+        if sign == b'-'
+            && let Some(section) = &file.previous_section
         {
-            match sign {
-                b'-' => {
-                    file.removed.insert(key.to_owned());
-                }
-                b'+' => file.added.push((section.clone(), key.to_owned(), number)),
-                _ => {}
-            }
+            file.removed
+                .entry(section.clone())
+                .or_default()
+                .insert(key.to_owned());
+        } else if sign == b'+'
+            && let Some(section) = &file.section
+        {
+            file.added.push((section.clone(), key.to_owned(), number));
         }
     }
 
@@ -118,7 +144,16 @@ impl Evidence {
         let mut additions = Vec::new();
         for file in &self.files {
             for (section, key, number) in &file.added {
-                if !file.deleted && !file.removed.contains(key) {
+                if !file.deleted
+                    && file
+                        .removed
+                        .get(section)
+                        .is_none_or(|keys| !keys.contains(key))
+                {
+                    if additions.len() == 20 {
+                        additions.push("Autres ajouts visibles dans le diff.".into());
+                        return additions;
+                    }
                     let line = number.map(|n| format!(":{n}")).unwrap_or_default();
                     additions.push(format!("{}{line} · {section} · +{key}", file.path));
                 }
@@ -143,12 +178,15 @@ impl Rule {
         };
         let dependency = [
             "demander un accord avant d'ajouter une dépendance",
+            "demander un accord avant d'ajouter des dépendances",
             "demander un accord préalable avant d'ajouter une dépendance",
             "demander l'accord avant d'ajouter une dépendance",
             "demander une autorisation avant d'ajouter une dépendance",
             "demander l'autorisation avant d'ajouter une dépendance",
             "demander un accord avant tout ajout de dépendance",
+            "ne pas ajouter de dépendance sans accord préalable",
             "ne pas ajouter de dépendance sans accord",
+            "ne jamais ajouter de dépendance sans accord préalable",
             "ne jamais ajouter de dépendance sans accord",
             "tout ajout de dépendance nécessite un accord préalable",
             "ask before adding dependencies",
