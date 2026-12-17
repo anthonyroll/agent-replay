@@ -141,8 +141,16 @@ impl Browser {
                     (e.agent == self.agent).then_some((e.position, e.track)),
                 )
             });
+        let sought = self.timeline.sought;
         self.timeline = Timeline::default();
-        let request = if self.agent.is_some() {
+        self.timeline.sought = sought;
+        let request = if self
+            .timeline
+            .sought
+            .is_some_and(|location| location.exported())
+        {
+            lib.extension_request(session, &root.id)
+        } else if self.agent.is_some() {
             lib.thread_activity_request(session, &root.id)
         } else {
             lib.activity_request(root)
@@ -170,6 +178,10 @@ impl Browser {
                     {
                         if let Some(i) = trace.events.iter().position(|e| location.matches(e)) {
                             timeline.cursor = i;
+                            // Un chargement ou un résultat ordinaire peut être absent
+                            // des échanges synthétiques. Révéler alors la ligne technique.
+                            timeline.history.journal =
+                                !trace.exchanges.groups.iter().any(|g| g.items.contains(&i));
                             timeline.fold_history(history::Fold::Message(i), true);
                             timeline.reveal();
                         } else {

@@ -46,6 +46,18 @@ Le rattachement utilise les chemins absolus des métadonnées. Codex et Claude C
 
 Dans **Sans projet**, ouvre une session dont la racine manque ou dont les sources se contredisent. **Modifier le projet…** permet de choisir une racine connue ou de laisser le fil sans projet. **Automatique** retire la correction. Le fichier local `projects.json` se trouve à côté de `appearance.json`. Il reste indépendant du cache et des préférences exportables. La correction conserve l’identité et les provenances du fil.
 
+## Optimisation
+
+Dans **Optimisation**, choisis un projet, un harness et une période, puis clique sur **Analyser**. Les filtres sont partagés avec **Projets**. L’analyse relit uniquement les sources sélectionnées. Déplie une extension, puis une session. Entrée ou un clic sur une preuve ouvre le fil à l’événement indiqué. **Retour** ou Échap rétablit les résultats et les filtres. Relance l’analyse après une actualisation ou un changement de filtre.
+
+Les annonces, les chargements et les appels sont comptés séparément. Une annonce seule ne permet pas de conclure à zéro appel. Si deux sessions sans appel comportent chacune un seul chargement mesuré à 300 tokens, éviter ces deux chargements représenterait au plus 600 tokens de contexte. Une extension rarement invoquée peut rester indispensable.
+
+Les détecteurs v1 repèrent les délais dépassés sur code structuré comme `ETIMEDOUT`, les refus bloquants et les réussites liées à une tentative antérieure du même échange et du même fil. Un motif devient récurrent dès deux sessions distinctes. Les résultats indéterminés restent hors du dénominateur. Les durées et coûts en tokens affichent leur couverture. Ils ne mesurent aucun gain.
+
+Un export OpenTelemetry peut compléter les mesures d’un appel identifié dans le même fil. Si une opération risque de faire doublon faute d’identifiant, l’analyse conserve le journal natif et signale la couverture partielle.
+
+Pour consulter les réglages, saisis le chemin local absolu d’un fichier texte de 256 Kio au plus, puis clique sur **Lire le fichier**. La lecture ignore les références dans le contenu et refuse les liens. Aucun réglage n’est modifié.
+
 ## Timeline en temps actif
 
 Depuis l’accueil, **Timeline** ouvre la dernière session en entier. Dans une bibliothèque, ouvre **Synthèse**. **Contexte** conserve la liste des modèles, skills, serveurs MCP et outils. Pour essayer le parcours, lance `agent-replay --copilot tests/fixtures/timeline/events.jsonl`.

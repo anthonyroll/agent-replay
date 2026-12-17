@@ -422,6 +422,148 @@ async fn audit_counts_documented_violations_and_keeps_exceptions_open(cx: &mut T
 }
 
 #[gpui_kit::test]
+async fn optimisation_counts_only_documented_loads_in_the_selected_project(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let mut args = Vec::new();
+    for i in 0..5 {
+        let path = dir.0.join(format!("session-{i}.jsonl"));
+        let root = if i == 4 { "/b/atelier" } else { "/a/atelier" };
+        let mut lines = vec![
+            serde_json::json!({"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":format!("s{i}"),"cwd":root}}),
+        ];
+        if i != 3 {
+            lines.push(serde_json::json!({"type":"session.mcp_server_tools_loaded","data":{"serverName":"catalogue","tokenCount":300}}));
+        }
+        if i == 0 {
+            lines.push(serde_json::json!({"type":"tool.execution_start","data":{"toolCallId":"a","mcpServerName":"catalogue","toolName":"search"}}));
+            lines.push(serde_json::json!({"type":"tool.execution_complete","data":{"toolCallId":"a","success":true}}));
+        }
+        let body = lines
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        std::fs::write(&path, body).unwrap();
+        args.extend(["--copilot".into(), path.display().to_string()]);
+    }
+    let library = Sources::parse(args.into_iter())
+        .unwrap()
+        .load(Harness::Copilot);
+    let (handle, view) = open_fixture(cx, 1080., 720., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.time_zone = jiff::tz::TimeZone::UTC;
+            v.copilot.replace_library(library);
+        });
+        window.render_frame(cx);
+        click_label(window, "Optimisation", cx);
+    })
+    .unwrap();
+    filter_copilot_day(handle, cx);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(window.find("projects-count").label(), Some("Sessions (4)"));
+        window.click("optimisation-run", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        let group = window.find("optimisation-group-0");
+        assert!(group.label().unwrap().contains("1 sur 3"));
+        window.click("optimisation-group-0", cx);
+        let potential = window.find("optimisation-potential");
+        let label = potential.label().unwrap();
+        assert!(
+            label.contains("600 tokens") && label.contains("300 + 300"),
+            "{label}"
+        );
+        assert!(window.try_find("optimisation-session-2").is_some());
+        assert!(window.try_find("optimisation-session-3").is_none());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+async fn optimisation_returns_from_a_child_failure_and_invalidates_changed_period(
+    cx: &mut TestAppContext,
+) {
+    let dir = crate::imports::Fixtures::new();
+    let path = dir.0.join("optimisation.jsonl");
+    let log = r#"{"type":"session.start","timestamp":"2026-12-10T09:00:00Z","data":{"sessionId":"optimisation-fictive"}}
+{"type":"user.message","timestamp":"2026-12-10T09:00:01Z","data":{"content":"Vérifie le catalogue."}}
+{"type":"assistant.turn_start","timestamp":"2026-12-10T09:00:02Z","data":{"turnId":"parent"}}
+{"type":"tool.execution_start","timestamp":"2026-12-10T09:00:03Z","agentId":"agent-fictif","data":{"toolCallId":"appel-fictif","toolName":"catalogue.search","mcpServerName":"catalogue","mcpToolName":"search","arguments":{"query":"exemple"}}}
+{"type":"tool.execution_complete","timestamp":"2026-12-10T09:00:04Z","agentId":"agent-fictif","data":{"toolCallId":"appel-fictif","success":false,"error":{"code":"ETIMEDOUT","message":"Délai fictif dépassé"}}}
+{"type":"assistant.turn_end","timestamp":"2026-12-10T09:00:05Z","data":{"turnId":"parent"}}"#;
+    std::fs::write(&path, log).unwrap();
+    let sources =
+        Sources::parse(["--copilot".into(), path.display().to_string()].into_iter()).unwrap();
+    for (interface, mouse) in [(0, true), (1, false)] {
+        let appearance = Appearance {
+            interface,
+            code: interface,
+        };
+        let (handle, view) = open_fixture(cx, 1080., 680., appearance, 0).await;
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, _| {
+                v.time_zone = jiff::tz::TimeZone::UTC;
+                v.copilot
+                    .replace_library(sources.clone().load(Harness::Copilot));
+            });
+            window.render_frame(cx);
+            click_label(window, "Optimisation", cx);
+            for input in ["projects-from", "projects-until"] {
+                window.click(input, cx);
+                window.input("2026-12-10", cx);
+            }
+            click_label(window, "Copilot", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click("optimisation-run", cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            activate(window, cx, mouse, "optimisation-group-0");
+            activate(window, cx, mouse, "optimisation-session-0");
+            activate(window, cx, mouse, "optimisation-proof-0");
+        })
+        .unwrap();
+        cx.run_until_parked();
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            assert_eq!(view.read(cx).copilot.agent, Some(0));
+            assert!(
+                window
+                    .find("timeline-summary")
+                    .label()
+                    .unwrap()
+                    .contains("Délai fictif dépassé")
+            );
+            if mouse {
+                window.click("search-back", cx);
+            } else {
+                window.press("escape", cx);
+            }
+            window.render_frame(cx);
+            assert!(window.try_find("optimisation-summary").is_some());
+            assert!(window.try_find("optimisation-proof-0").is_some());
+            window.click("projects-clear", cx);
+            assert!(window.try_find("optimisation-summary").is_none());
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+}
+
+#[gpui_kit::test]
 async fn history_groups_and_expands_without_moving_the_cursor(cx: &mut TestAppContext) {
     let dir = crate::imports::Fixtures::new();
     let path = dir.0.join("events.jsonl");

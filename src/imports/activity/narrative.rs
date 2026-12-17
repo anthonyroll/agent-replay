@@ -1,4 +1,4 @@
-use super::{Edge, Sample, Track};
+use super::{Edge, Sample, Track, optimization::Signal};
 use crate::imports::index::Kind;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -47,6 +47,7 @@ pub(crate) enum FactKind {
 
 #[derive(Debug)]
 pub(crate) struct Fact {
+    pub(super) signals: Vec<Signal>,
     // Plusieurs appels d’outil peuvent partager une ligne du journal.
     pub ordinal: usize,
     pub kind: FactKind,
@@ -59,8 +60,9 @@ pub(crate) struct Fact {
 
 #[derive(Default)]
 pub(crate) struct Story {
+    pub(super) collect_signals: bool,
     turn: Option<String>,
-    pending: HashMap<String, String>,
+    pending: HashMap<String, Option<String>>,
 }
 
 fn text(value: &Value) -> Option<&str> {
@@ -232,7 +234,8 @@ fn tool_action(
             &data["mcpServerName"],
         ])
         .unwrap_or_default();
-        let key = format!("{server:?}:{name:?}:{args}");
+        let tool = text(&data["mcpToolName"]).unwrap_or(&name);
+        let key = format!("{server:?}:{tool:?}:{args}");
         (key.len() <= 4096 && name != "Outil").then_some(key)
     });
     (
@@ -410,6 +413,7 @@ impl Story {
             })
             .map(str::to_owned);
         let mut operation = None;
+        let mut signals = Vec::new();
 
         let edge = sample.edge.as_ref().map(|(edge, _)| *edge);
         let fact_kind = if edge == Some(Edge::TurnStart) {
@@ -423,14 +427,27 @@ impl Story {
                 .or_else(|| data.get("invocation"))
                 .unwrap_or(data);
             let (action, key) = tool_action(source, data, item, sample.track);
-            if let (Some(id), Some(key)) = (&id, &key) {
-                self.pending.insert(id.clone(), key.clone());
+            if let Some(id) = edge_id {
+                self.pending
+                    .entry(id.to_owned())
+                    .and_modify(|previous| {
+                        if *previous != key {
+                            *previous = None;
+                        }
+                    })
+                    .or_insert_with(|| key.clone());
+            }
+            if self.collect_signals {
+                signals.extend(Signal::action(source, data, &action, edge_id.is_some()));
             }
             operation = key;
             action
         } else if edge == Some(Edge::ToolEnd) {
-            operation = id.as_ref().and_then(|id| self.pending.remove(id));
+            operation = edge_id.and_then(|id| self.pending.remove(id)).flatten();
             let source = block.or(item).unwrap_or(data);
+            if self.collect_signals {
+                signals.push(Signal::result(source));
+            }
             tool_result(source, sample.track)
         } else if kind == Kind::Copilot && event_type == Some("session.model_change") {
             FactKind::ModelChange
@@ -464,6 +481,12 @@ impl Story {
         } else {
             message_or_skill(kind, event, data, sample.track, ordinal)
         };
+        if self.collect_signals
+            && ordinal == 0
+            && !matches!(edge, Some(Edge::ToolStart | Edge::ToolEnd))
+        {
+            signals = Signal::other(kind, event, data, edge, &fact_kind);
+        }
         let model = if model_changed && ordinal == 0 {
             match kind {
                 Kind::Copilot => first([&data["newModel"], &data["selectedModel"], &data["model"]]),
@@ -479,6 +502,7 @@ impl Story {
             self.turn = None;
         }
         Some(Box::new(Fact {
+            signals,
             ordinal,
             kind: fact_kind,
             turn: fact_turn,

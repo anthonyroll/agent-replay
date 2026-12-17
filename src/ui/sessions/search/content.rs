@@ -2,34 +2,12 @@ use super::{AgentReplay, Hit, LIMIT, Target, excerpt};
 use crate::imports::{
     Harness,
     activity::{
-        Event, Nanos, Request, Track,
+        Event, Location, Request,
         narrative::{ActionKind, FactKind},
     },
 };
 use gpui_kit::{AppContext, Context, Focusable, Window};
 use std::sync::{Arc, atomic::Ordering};
-
-#[derive(Clone, Copy, Debug)]
-pub(in crate::ui::sessions) struct Location {
-    pub(super) at: Option<Nanos>,
-    position: usize,
-    ordinal: usize,
-    track: Track,
-}
-
-impl Location {
-    // Une trace de sous-agent renumérote ses indices et n’a plus de voie parente.
-    pub(in crate::ui::sessions) fn matches(self, event: &Event) -> bool {
-        event.agent.is_none()
-            && event.at == self.at
-            && event.position == self.position
-            && event.track == self.track
-            && event
-                .fact
-                .as_ref()
-                .is_some_and(|f| f.ordinal == self.ordinal)
-    }
-}
 
 fn search_event(event: &Event, query: &str) -> Option<(&'static str, String)> {
     match &event.fact.as_ref()?.kind {
@@ -82,12 +60,7 @@ fn scan(
             return None;
         }
         if let Some((kind, excerpt)) = search_event(event, query) {
-            let location = Location {
-                at: event.at,
-                position: event.position,
-                ordinal: event.fact.as_ref()?.ordinal,
-                track: event.track,
-            };
+            let location = Location::of(event)?;
             hits.push(Hit {
                 harness,
                 session,
