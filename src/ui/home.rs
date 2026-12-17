@@ -64,7 +64,20 @@ impl AgentReplay {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child("Dernières sessions"),
                     )
-                    .child(refresh),
+                    .child(
+                        row()
+                            .gap_2()
+                            .child(
+                                gpui_kit::component::button::Button::new("find-session")
+                                    .small()
+                                    .outline()
+                                    .label("Rechercher · Ctrl+K")
+                                    .on_click(cx.listener(|v, _, window, cx| {
+                                        v.find_session(&super::FindSession, window, cx)
+                                    })),
+                            )
+                            .child(refresh),
+                    ),
             )
             .when(self.all_browsers().iter().any(|b| {
                 b.library.as_ref().is_some_and(|lib| lib.windows_unavailable)

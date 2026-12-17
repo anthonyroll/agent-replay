@@ -5,6 +5,7 @@ mod interaction;
 pub(super) mod list;
 mod measures;
 pub(super) mod projects;
+pub(super) mod search;
 mod statistics;
 mod timeline;
 use list::Threads;
@@ -219,6 +220,7 @@ impl Browser {
                 #[cfg(test)]
                 super::measurement::loaded(view);
                 view.selection_changed(cx);
+                view.search_metadata(cx);
             });
         })
         .detach();
@@ -374,7 +376,11 @@ impl Browser {
         let p = Palette::current(cx);
         let rem = window.rem_size();
         let compact = width < rem * 61.;
-        let panel = (rem * if compact { 15. } else { 17. }).min(width * 0.32);
+        let panel = if view.visit.is_some() {
+            rem * 0.
+        } else {
+            (rem * if compact { 15. } else { 17. }).min(width * 0.32)
+        };
         let Some(library) = &self.library else {
             return div().p_7().child(p.status(
                 "library-status",
@@ -390,7 +396,9 @@ impl Browser {
             .bg(p.panel)
             .border_r_1()
             .border_color(p.line);
-        let sidebar = if let Some(projects) = view.projects.as_ref().filter(|_| view.in_project()) {
+        let sidebar = if view.visit.is_some() {
+            div()
+        } else if let Some(projects) = view.projects.as_ref().filter(|_| view.in_project()) {
             sidebar.child(projects.sidebar(view, cx))
         } else {
             sidebar
@@ -655,6 +663,18 @@ impl Browser {
     ) -> Div {
         let p = Palette::current(cx);
         let Some(change) = session.changes.get(self.change) else {
+            if self.reviewing
+                && let Some((book, rule)) = view.review.selected_rule()
+            {
+                return div().flex_1().min_h_0().child(super::reader::document(
+                    "rule-without-edit",
+                    "Consigne du fil",
+                    div()
+                        .px_6()
+                        .child(p.status("rule-source", format!("{}:{}", book.name(), rule.line)))
+                        .child(heading(rule.text.clone())),
+                ));
+            }
             return div()
                 .px_6()
                 .py_4()

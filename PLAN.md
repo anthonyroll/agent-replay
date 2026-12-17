@@ -2,7 +2,9 @@
 
 ## Reprise de session
 
-Prochaine tâche · [28. Rechercher dans les sessions avec Ctrl+K](docs/specs/28-recherche.spec.md) ([#22](https://github.com/anthonyroll/agent-replay/issues/22)). Pour rejoindre un échange, ouvrir le bon fil, attendre la trace correspondante, puis cibler l’événement par son identité dans cette trace. Garder les extraits en mémoire et respecter le fuseau local. Au retour, préserver les filtres, la position et le titre de la session ouverte, y compris si un homonyme reste seul visible.
+Prochaine tâche · [29. Examiner les consignes et les écarts observés](docs/specs/29-audit-regles.spec.md) ([#23](https://github.com/anthonyroll/agent-replay/issues/23)).
+
+La [recherche locale](docs/usage.md#rechercher-dans-les-sessions) se limite aux consignes déjà ouvertes pour le fil courant. Pour rejoindre un échange, elle attend la trace du bon fil et y retrouve la ligne et l’action correspondantes, même si plusieurs actions partagent la même date.
 
 Pour les [titres](docs/specs/19-statistiques-et-sessions.spec.md), réutiliser le nom du fil après enrichissement à l’import. Les métadonnées externes sont relues après le cache. Sans détection d’Antigravity sur le système source, ignorer toute recherche de titre pour ce harness.
 

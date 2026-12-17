@@ -77,11 +77,26 @@ impl Timeline {
                     "Revenir à la chronologie",
                     Inventory,
                 )))
-                .child(div().flex_1().min_h_0().child(crate::ui::reader::document(
-                    key,
-                    "Contexte du fil",
-                    context(session, p).pb_6(),
-                )));
+                .child(
+                    div().flex_1().min_h_0().child(crate::ui::reader::document(
+                        key,
+                        "Contexte du fil",
+                        div()
+                            .when_some(view.inventory_match(session), |body, label| {
+                                body.child(
+                                    div()
+                                        .mx_6()
+                                        .my_2()
+                                        .px_3()
+                                        .py_2()
+                                        .rounded_md()
+                                        .bg(p.selected)
+                                        .child(p.status("inventory-match", label)),
+                                )
+                            })
+                            .child(context(session, p).pb_6()),
+                    )),
+                );
         }
         let zone = &view.time_zone;
         let trace = self.trace.as_ref();

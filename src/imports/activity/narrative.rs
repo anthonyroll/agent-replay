@@ -47,6 +47,8 @@ pub(crate) enum FactKind {
 
 #[derive(Debug)]
 pub(crate) struct Fact {
+    // Plusieurs appels d’outil peuvent partager une ligne du journal.
+    pub ordinal: usize,
     pub kind: FactKind,
     pub turn: Option<String>,
     pub operation: Option<String>,
@@ -146,7 +148,20 @@ fn nonempty(value: &Value) -> bool {
     }
 }
 
-fn target(args: &Value) -> Option<String> {
+fn target(args: &Value, nature: ActionKind) -> Option<String> {
+    if nature == ActionKind::Command {
+        for field in [&args["command"], &args["cmd"]] {
+            if let Some(command) = text(field) {
+                return Some(command.to_owned());
+            }
+            if let Some(parts) = field.as_array()
+                && !parts.is_empty()
+                && let Some(words) = parts.iter().map(Value::as_str).collect::<Option<Vec<_>>>()
+            {
+                return Some(words.join(" "));
+            }
+        }
+    }
     [
         "path",
         "file_path",
@@ -202,10 +217,11 @@ fn tool_action(
     ]
     .into_iter()
     .find_map(arguments);
+    let nature = action_kind(&name, track);
     let target = args
         .as_ref()
-        .and_then(target)
-        .or_else(|| item.and_then(target));
+        .and_then(|args| target(args, nature))
+        .or_else(|| item.and_then(|item| target(item, nature)));
     let operation = args.filter(nonempty).and_then(|args| {
         // L'identité de l'opération ne sert qu'au rapprochement en mémoire.
         let server = first([
@@ -221,7 +237,7 @@ fn tool_action(
     });
     (
         FactKind::Action {
-            nature: action_kind(&name, track),
+            nature,
             name,
             target,
         },
@@ -239,7 +255,14 @@ fn tool_result(source: &Value, track: Track) -> FactKind {
             _ => None,
         })
         .or_else(|| (track == Track::Error).then_some(false));
-    let error = error_text(&source["error"]);
+    let error = error_text(&source["error"]).or_else(|| {
+        if success != Some(false) {
+            return None;
+        }
+        first([&source["stderr"], &source["message"]])
+            .map(str::to_owned)
+            .or_else(|| message(&source["content"]))
+    });
 
     FactKind::Result {
         success,
@@ -415,7 +438,9 @@ impl Story {
             FactKind::Compaction
         } else if sample.track == Track::Error {
             FactKind::Error {
-                error: error_text(&data["error"]),
+                error: error_text(&data["error"])
+                    .or_else(|| error_text(&data["message"]))
+                    .or_else(|| error_text(&event["error"])),
             }
         } else if matches!(
             (kind, event_type, subtype),
@@ -454,6 +479,7 @@ impl Story {
             self.turn = None;
         }
         Some(Box::new(Fact {
+            ordinal,
             kind: fact_kind,
             turn: fact_turn,
             operation,

@@ -191,6 +191,17 @@ fn library(browsers: [&Browser; 4], harness: Harness) -> &[Session] {
 }
 
 impl AgentReplay {
+    pub(super) fn search_project<'a>(
+        &'a self,
+        harness: Harness,
+        s: &'a Session,
+    ) -> Option<&'a str> {
+        match &self.projects {
+            Some(projects) => projects.links.root(harness, s),
+            None => root(s),
+        }
+    }
+
     pub(in crate::ui) fn cancel_assignment(
         &mut self,
         window: &mut Window,

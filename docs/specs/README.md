@@ -8,7 +8,6 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 
 | Tâche | Fiche | Prérequis | Issue GitHub |
 | ---: | --- | --- | --- |
-| 28 | [Rechercher dans les sessions avec Ctrl+K](28-recherche.spec.md) | 19, 27 | [#22](https://github.com/anthonyroll/agent-replay/issues/22) |
 | 29 | [Examiner les consignes et les écarts observés](29-audit-regles.spec.md) | 13.1, 25 | [#23](https://github.com/anthonyroll/agent-replay/issues/23) |
 | 30 | [Repérer les optimisations possibles](30-optimisation.spec.md) | 19, 27, 29 | [#24](https://github.com/anthonyroll/agent-replay/issues/24) |
 | 31 | [Comparer les sessions avant et après un changement](31-avant-apres.spec.md) | 14, 30 | [#25](https://github.com/anthonyroll/agent-replay/issues/25) |
@@ -40,5 +39,6 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 | 23 | [Détecter les harness Windows depuis WSL et indiquer la provenance des sessions](23-sources-wsl-windows.spec.md) | 12 | [#12](https://github.com/anthonyroll/agent-replay/issues/12) |
 | 27 | [Parcourir les projets et filtrer leurs sessions](27-projets.spec.md) | 23, 26 | [#21](https://github.com/anthonyroll/agent-replay/issues/21) |
 | 35 | [Lire les échanges et les actions sous la timeline](35-historique-session.spec.md) | 19, 24, 25, 26 | [#40](https://github.com/anthonyroll/agent-replay/issues/40) |
+| 28 | [Rechercher dans les sessions avec Ctrl+K](28-recherche.spec.md) | 19, 27 | [#22](https://github.com/anthonyroll/agent-replay/issues/22) |
 
 La [fiche individuelle 5 bis](../../PLAN.md#statistiques-et-comparaison-de-sessions) précède la tâche 19. Les [mesures de référence](../../PLAN.md#mesures-de-référence) suivent le [protocole local](../usage.md#vérification).
