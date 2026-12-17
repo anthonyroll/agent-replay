@@ -32,6 +32,34 @@ impl AgentReplay {
         let (harness, session, agent, target) = (hit.harness, hit.session, hit.agent, hit.target);
         let previous = search.previous.clone();
         self.search = None;
+        self.visit_target((harness, session, agent), target, previous, window, cx);
+    }
+
+    pub(in crate::ui::sessions) fn open_proof(
+        &mut self,
+        thread: (super::Harness, usize, Option<usize>),
+        location: super::Location,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let previous = window.focused(cx).unwrap_or_else(|| self.workspace.clone());
+        self.visit_target(
+            thread,
+            Target::Event("Observation", location),
+            previous,
+            window,
+            cx,
+        );
+    }
+
+    fn visit_target(
+        &mut self,
+        (harness, session, agent): (super::Harness, usize, Option<usize>),
+        target: Target,
+        previous: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let mut next = Browser::new(harness);
         let b = self.browser(harness);
         next.library = b.library.take();
@@ -72,10 +100,10 @@ impl AgentReplay {
             color_picker: self.color_picker.take(),
         }));
         self.page = Page::Harness(harness);
-        self.selection_changed(cx);
         if let Target::Event(_, location) = target {
             self.current_browser().timeline.sought = Some(location);
         }
+        self.selection_changed(cx);
         if matches!(
             target,
             Target::Session | Target::Agent | Target::Project | Target::Event(..)

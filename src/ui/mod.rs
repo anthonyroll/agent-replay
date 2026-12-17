@@ -34,6 +34,7 @@ use theme::{Appearance, CODE, MODES, Palette, SCHEMES};
 enum Page {
     Home,
     Projects,
+    Optimization,
     Harness(Harness),
     Demos,
 }
@@ -187,7 +188,7 @@ impl AgentReplay {
             return;
         }
         match self.page {
-            Page::Home | Page::Projects if !self.loading() => self.reload(cx),
+            Page::Home | Page::Projects | Page::Optimization if !self.loading() => self.reload(cx),
             Page::Harness(harness) if !self.browsers().0.loading => {
                 self.reload_library(harness, cx)
             }
@@ -231,6 +232,9 @@ impl AgentReplay {
 
     fn reload_library(&mut self, harness: Harness, cx: &mut Context<Self>) {
         if !self.cache_action.busy() {
+            if let Some(projects) = &mut self.projects {
+                projects.invalidate_optimization();
+            }
             self.cache_action = CacheAction::Idle;
             let sources = self.sources.clone();
             self.browser(harness).load(sources, cx);
@@ -338,6 +342,7 @@ impl AgentReplay {
                 Harness::Antigravity.label(),
             ),
             ("projects", Page::Projects, "Projets"),
+            ("optimization", Page::Optimization, "Optimisation"),
             ("demos", Page::Demos, "Démos"),
         ];
         let navigation = gpui_kit::base::Tabs::new("pages")
@@ -378,7 +383,7 @@ impl AgentReplay {
                             projects.leave_session();
                         }
                         view.page = page;
-                        if page == Page::Projects {
+                        if matches!(page, Page::Projects | Page::Optimization) {
                             view.open_projects(window, cx);
                         }
                         view.settings = false;
@@ -386,11 +391,12 @@ impl AgentReplay {
                     }));
                 match page {
                     Page::Harness(harness)
-                        if Self::browsers_for(self.all_browsers(), harness)
-                            .0
-                            .library
-                            .as_ref()
-                            .is_none_or(|lib| lib.installed.is_none()) =>
+                        if compact
+                            || Self::browsers_for(self.all_browsers(), harness)
+                                .0
+                                .library
+                                .as_ref()
+                                .is_none_or(|lib| lib.installed.is_none()) =>
                     {
                         tab.child(brand(harness, 1.125, fg))
                     }
@@ -667,7 +673,7 @@ impl Render for AgentReplay {
                 .child(self.browsers().0.render(self, cx, window, width));
         }
         let root = root
-            .child(self.header(width < window.rem_size() * 58., cx))
+            .child(self.header(width < window.rem_size() * 65., cx))
             .when(self.settings, |s| s.child(self.options(cx)))
             .when(self.settings && self.save_failed, |s| {
                 s.child(
@@ -680,7 +686,7 @@ impl Render for AgentReplay {
 
         root.child(match self.page {
             Page::Home => self.home(cx),
-            Page::Projects => self.projects.as_ref().unwrap().render(self, cx),
+            Page::Projects | Page::Optimization => self.projects.as_ref().unwrap().render(self, cx),
             Page::Demos => self.demos(cx, width, window.rem_size()),
             Page::Harness(_) => self.browsers().0.render(self, cx, window, width),
         })

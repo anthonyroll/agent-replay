@@ -30,6 +30,8 @@ pub(crate) struct Exchanges {
     pub partial: bool,
     pub groups: Vec<Group>,
     pub calls: HashMap<usize, usize>,
+    pub recoveries: HashMap<usize, usize>,
+    pub comparable: HashSet<usize>,
 }
 
 #[derive(Default)]
@@ -46,7 +48,7 @@ impl Exchanges {
         let mut history = Self::default();
         let mut threads = HashMap::new();
         let mut pending = HashMap::new();
-        let mut failures = HashSet::new();
+        let mut failures = HashMap::<_, Vec<usize>>::new();
         let edits: HashSet<_> = events
             .iter()
             .filter(|e| e.edit.is_some())
@@ -132,8 +134,33 @@ impl Exchanges {
                     let operation = fact
                         .and_then(|f| f.operation.as_deref())
                         .map(|op| (e.agent, exchange, op));
-                    let recovered = *success == Some(true)
-                        && operation.is_some_and(|key| failures.remove(&key));
+                    let mut recovered = false;
+                    if let Some(key) = operation
+                        && let Some((begin, _, _)) = start
+                    {
+                        if request.is_some() || turn.is_some() {
+                            history.comparable.insert(i);
+                        }
+                        if *success == Some(true)
+                            && let Some(previous) = failures.get_mut(&key)
+                        {
+                            previous.retain(|&failure| {
+                                // Deux opérations simultanées ne sont pas des tentatives successives.
+                                if events[failure].position >= events[begin].position {
+                                    return true;
+                                }
+                                recovered = true;
+                                if history.comparable.contains(&failure)
+                                    && history.comparable.contains(&i)
+                                {
+                                    history.recoveries.insert(failure, i);
+                                }
+                                false
+                            });
+                        } else if failed {
+                            failures.entry(key).or_default().push(i);
+                        }
+                    }
                     if let Some((start, _, _)) = start {
                         history.calls.insert(i, start);
                         if failed || recovered {
@@ -141,7 +168,6 @@ impl Exchanges {
                         }
                     }
                     let result = if failed {
-                        failures.extend(operation);
                         Step::Failure
                     } else if recovered {
                         Step::Recovery

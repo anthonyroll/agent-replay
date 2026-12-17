@@ -7,6 +7,7 @@ pub(crate) mod contributions;
 pub(crate) mod exchanges;
 mod formats;
 pub(crate) mod narrative;
+pub(crate) mod optimization;
 
 use super::{
     Library, Session,
@@ -114,6 +115,41 @@ pub(crate) struct Event {
     pub span: Option<Span>,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Location {
+    pub at: Option<Nanos>,
+    pub position: usize,
+    ordinal: usize,
+    track: Track,
+}
+
+impl Location {
+    pub(crate) fn exported(self) -> bool {
+        self.ordinal == usize::MAX
+    }
+
+    pub(crate) fn of(event: &Event) -> Option<Self> {
+        Some(Self {
+            at: event.at,
+            position: event.position,
+            ordinal: event.fact.as_ref()?.ordinal,
+            track: event.track,
+        })
+    }
+
+    // La trace d’un sous-agent renumérote ses indices et n’a plus de voie parente.
+    pub(crate) fn matches(self, event: &Event) -> bool {
+        event.agent.is_none()
+            && event.at == self.at
+            && event.position == self.position
+            && event.track == self.track
+            && event
+                .fact
+                .as_ref()
+                .is_some_and(|f| f.ordinal == self.ordinal)
+    }
+}
+
 #[cfg(test)]
 impl Event {
     pub fn stamp(&self) -> String {
@@ -134,6 +170,7 @@ pub(crate) struct Details {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    missing_records: bool,
     pub exchanges: exchanges::Exchanges,
     pub details: Details,
     pub events: Vec<Event>,
@@ -361,21 +398,30 @@ impl Library {
     }
 
     pub(crate) fn thread_activity_request(&self, session: &Session, conversation: &str) -> Request {
+        self.request(session, conversation, false)
+    }
+
+    pub(crate) fn extension_request(&self, session: &Session, conversation: &str) -> Request {
+        self.request(session, conversation, true)
+    }
+
+    fn request(&self, session: &Session, conversation: &str, supplement: bool) -> Request {
         let mut request = Request::default();
         for (i, thread) in std::iter::once(session).chain(&session.agents).enumerate() {
             let agent = i.checked_sub(1);
+            request.trace.missing_records |= thread.stats.incomplete;
             if !session.agents.is_empty() {
                 request.trace.lanes.entry(agent).or_default().partial =
                     thread.journal.is_none() || thread.stats.incomplete;
             }
+            if thread.otel && (thread.journal.is_none() || supplement) {
+                let child = (thread.id != conversation).then(|| thread.id.clone());
+                request
+                    .exported
+                    .insert((conversation.to_owned(), child), agent);
+            }
             let Some(file) = thread.journal else {
                 request.trace.partial = true;
-                if thread.otel {
-                    let child = (thread.id != conversation).then(|| thread.id.clone());
-                    request
-                        .exported
-                        .insert((conversation.to_owned(), child), agent);
-                }
                 continue;
             };
             let journal = request.journals.entry(file).or_insert_with(|| Journal {
@@ -402,6 +448,7 @@ impl Library {
                     .collect(),
                 ..Default::default()
             };
+            stream.story.collect_signals = supplement;
             for (edit, change) in thread.changes.iter().enumerate() {
                 stream
                     .edits
@@ -410,6 +457,7 @@ impl Library {
                     .push(Event {
                         fact: change.call_id().map(|id| {
                             Box::new(narrative::Fact {
+                                signals: Vec::new(),
                                 ordinal: 0,
                                 kind: narrative::FactKind::Technical,
                                 turn: None,
@@ -496,6 +544,7 @@ impl Request {
                 return None;
             }
             self.trace.partial |= skipped != 0;
+            self.trace.missing_records |= skipped != 0;
             for stream in journal.threads.drain().map(|(_, s)| s) {
                 if !stream.edits.is_empty() {
                     self.trace.partial = true;
@@ -520,12 +569,40 @@ impl Request {
                 }
             }
         }
+        // Même règle que Statistics::supplement. Un appel sans clé commune
+        // ne prouve pas une invocation supplémentaire sur un fil déjà documenté.
+        let mut ids = HashSet::new();
+        let mut native = HashSet::new();
+        let mut unidentified = HashSet::new();
+        if !self.exported.is_empty() {
+            for event in &self.trace.events {
+                let Some(fact) = &event.fact else { continue };
+                if matches!(fact.kind, narrative::FactKind::Action { .. }) {
+                    native.insert(event.agent);
+                    if let Some(id) = &fact.technical_id {
+                        ids.insert((event.agent, id.clone()));
+                    } else {
+                        unidentified.insert(event.agent);
+                    }
+                }
+            }
+        }
         let mut position = 0;
-        spans.activity(|root, child, start, end, track| {
+        spans.activity(|root, child, start, end, track, id, mut signal| {
             position += 1;
             let Some(&agent) = self.exported.get(&(root.into(), child.map(str::to_owned))) else {
                 return;
             };
+            if native.contains(&agent)
+                && (signal.is_none() || id.is_none() || unidentified.contains(&agent))
+            {
+                return;
+            }
+            if let Some(id) = id
+                && !ids.insert((agent, id.to_owned()))
+            {
+                return;
+            }
             let start = start.and_then(timestamp);
             let end = end.and_then(timestamp);
             let span = start.zip(end).filter(|(a, b)| a <= b).map(|(a, b)| a..b);
@@ -538,7 +615,18 @@ impl Request {
             }
             for (at, label, kind) in [(start, "Début", track), (end, "Fin", Track::Other)] {
                 self.trace.events.push(Event {
-                    fact: None,
+                    fact: signal.take().map(|signal| {
+                        Box::new(narrative::Fact {
+                            signals: vec![signal],
+                            ordinal: usize::MAX,
+                            kind: narrative::FactKind::Technical,
+                            turn: None,
+                            operation: None,
+                            technical_type: None,
+                            technical_id: None,
+                            model: None,
+                        })
+                    }),
                     at,
                     position,
                     agent,
@@ -716,6 +804,23 @@ fn copilot(event: &Value) -> Sample {
             Skill,
             format!("Skill · {}", data["name"].as_str().unwrap_or("inconnu")),
         ),
+        "hook.start" | "hook.end" => {
+            let start = event["type"] == "hook.start";
+            let edge = if start {
+                Edge::ToolStart
+            } else {
+                Edge::ToolEnd
+            };
+            Sample::new(
+                Tool,
+                if start {
+                    "Début du hook"
+                } else {
+                    "Fin du hook"
+                },
+            )
+            .edge(edge, data["hookInvocationId"].as_str())
+        }
         "session.compaction_start" => Sample::new(Compaction, "Début du compactage"),
         "session.compaction_complete" => Sample::new(Compaction, "Compactage"),
         "session.error" => Sample::new(Error, "Erreur de session"),

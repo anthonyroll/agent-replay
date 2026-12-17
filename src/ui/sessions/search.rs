@@ -2,7 +2,7 @@ mod content;
 mod navigation;
 mod render;
 
-pub(super) use content::Location;
+pub(super) use crate::imports::activity::Location;
 pub(in crate::ui) use navigation::Visit;
 
 use super::{AgentReplay, Harness, Inventory, list};

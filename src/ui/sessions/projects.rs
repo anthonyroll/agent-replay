@@ -1,4 +1,5 @@
 mod links;
+mod optimization;
 mod worktrees;
 use super::{
     AgentReplay, Browser, Harness, Palette, Session, edits, heading, list, row, statistics, time,
@@ -168,6 +169,7 @@ impl Filters {
 }
 
 pub(in crate::ui) struct Projects {
+    optimization: optimization::Panel,
     choices: Vec<Project>,
     worktrees: Worktrees,
     filters: Filters,
@@ -261,6 +263,7 @@ impl AgentReplay {
                 input
             });
             self.projects = Some(Projects {
+                optimization: optimization::Panel::new(window, cx),
                 choices: Vec::new(),
                 worktrees: Worktrees::default(),
                 dates,
@@ -357,6 +360,10 @@ impl AgentReplay {
 }
 
 impl Projects {
+    pub(in crate::ui) fn invalidate_optimization(&mut self) {
+        self.optimization.invalidate();
+    }
+
     fn assignment(&self) -> Project {
         self.links
             .choice(self.opened.as_ref().unwrap(), &self.worktrees)
@@ -436,6 +443,7 @@ impl Projects {
     }
 
     fn filter(&mut self, view: &AgentReplay) {
+        self.optimization.invalidate();
         let browsers = view.all_browsers();
         self.rows.clear();
         self.undated = 0;
@@ -572,6 +580,8 @@ impl Projects {
                                 "Aucune session. Modifiez ou réinitialisez les filtres."
                             },
                         ))
+                    } else if view.page == Page::Optimization {
+                        self.optimization.render(self, view, cx)
                     } else {
                         Pane::Sessions.render(view, self.rows.len(), cx)
                     }),

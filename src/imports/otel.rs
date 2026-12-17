@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
+use super::activity::optimization::Signal;
 use super::time;
 use super::{Origin, Session, Systems};
 
@@ -30,6 +31,7 @@ struct Span {
     facts: Session,
     operation: Operation,
     failed: Option<bool>,
+    timeout: bool,
     skills: Vec<Option<u64>>,
 }
 
@@ -257,6 +259,10 @@ impl Reader {
             facts,
             operation,
             failed,
+            timeout: matches!(
+                field(attrs, "error.type"),
+                Some("ETIMEDOUT" | "DEADLINE_EXCEEDED")
+            ),
             skills,
         });
     }
@@ -326,7 +332,15 @@ impl Reader {
 
     pub(super) fn activity(
         &self,
-        mut emit: impl FnMut(&str, Option<&str>, Option<&str>, Option<&str>, super::activity::Track),
+        mut emit: impl FnMut(
+            &str,
+            Option<&str>,
+            Option<&str>,
+            Option<&str>,
+            super::activity::Track,
+            Option<&str>,
+            Option<Signal>,
+        ),
     ) {
         use super::activity::Track;
         let Some(times) = &self.times else { return };
@@ -342,12 +356,21 @@ impl Reader {
                 Operation::Tool { .. } => Track::Tool,
                 _ => Track::Turn,
             };
+            let (id, signal) = match &span.operation {
+                Operation::Tool { id, tokens, .. } => (
+                    id.as_deref(),
+                    Signal::exported(&span.facts, span.failed, span.timeout, *tokens),
+                ),
+                _ => (None, None),
+            };
             emit(
                 &owner.root,
                 owner.child.as_deref(),
                 start.as_deref(),
                 end.as_deref(),
                 track,
+                id,
+                signal,
             );
         }
     }
