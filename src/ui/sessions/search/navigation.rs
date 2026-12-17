@@ -1,4 +1,4 @@
-use super::super::{Browser, DiffState};
+use super::super::{Browser, DiffState, Session};
 use super::{AgentReplay, Page, Target, names};
 use crate::ui::{review, row};
 use gpui_kit::{
@@ -17,6 +17,7 @@ pub(in crate::ui) struct Visit {
     back: FocusHandle,
     browser: Browser,
     target: Target,
+    agent: Option<usize>,
     panel: Option<review::Panel>,
     rule: Option<usize>,
     color_picker: Option<&'static str>,
@@ -57,7 +58,7 @@ impl AgentReplay {
             _ => {}
         }
         let browser = std::mem::replace(self.browser(harness), next);
-        let panel = (rule.is_none() && self.review.searchable().is_some())
+        let panel = (rule.is_none() && self.review.selected_rule().is_some())
             .then(|| std::mem::replace(&mut self.review, review::Panel::new(window, cx)));
         self.visit = Some(Box::new(Visit {
             page: self.page,
@@ -65,6 +66,7 @@ impl AgentReplay {
             back: cx.focus_handle().tab_stop(true),
             browser,
             target,
+            agent,
             panel,
             rule,
             color_picker: self.color_picker.take(),
@@ -82,6 +84,20 @@ impl AgentReplay {
         } else {
             window.focus(&self.visit.as_ref().unwrap().back, cx);
         }
+    }
+
+    pub(in crate::ui::sessions) fn inventory_match(&self, thread: &Session) -> Option<String> {
+        let visit = self.visit.as_ref()?;
+        if self.browsers().0.agent != visit.agent {
+            return None;
+        }
+        let (inventory, i) = match visit.target {
+            Target::Skill(i) => (&thread.skills, i),
+            Target::Mcp(i) => (&thread.mcp, i),
+            _ => return None,
+        };
+        let name = names(inventory).nth(i)?;
+        Some(format!("{} · {name}", visit.target.label()))
     }
 
     pub(in crate::ui) fn return_from_hit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -115,10 +131,10 @@ impl AgentReplay {
         let thread = b.agent.map_or(session, |i| &session.agents[i]);
         let visit = self.visit.as_ref().unwrap();
         let detail = match visit.target {
-            Target::Project => self.search_project(b.harness, thread),
-            Target::Skill(i) => names(&thread.skills).nth(i).map(String::as_str),
-            Target::Mcp(i) => names(&thread.mcp).nth(i).map(String::as_str),
-            Target::Change(i) => thread.changes.get(i).map(|c| c.label.as_str()),
+            Target::Project if visit.agent == b.agent => self.search_project(b.harness, thread),
+            Target::Change(_) if b.section == 1 => {
+                thread.changes.get(b.change).map(|c| c.label.as_str())
+            }
             _ => None,
         };
         let mut label = format!("{} · {}", b.harness.label(), thread.id);

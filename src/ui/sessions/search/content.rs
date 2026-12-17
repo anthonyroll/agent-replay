@@ -1,4 +1,4 @@
-use super::{AgentReplay, Hit, LIMIT, Run, Target, excerpt};
+use super::{AgentReplay, Hit, LIMIT, Target, excerpt};
 use crate::imports::{
     Harness,
     activity::{
@@ -31,30 +31,35 @@ impl Location {
     }
 }
 
-fn searchable(event: &Event) -> Option<(&'static str, &str)> {
+fn search_event(event: &Event, query: &str) -> Option<(&'static str, String)> {
     match &event.fact.as_ref()?.kind {
-        FactKind::User(text) | FactKind::Assistant { text, .. } => Some(("Conversation", text)),
+        FactKind::User(text) | FactKind::Assistant { text, .. } => {
+            Some(("Conversation", excerpt(text, query)?))
+        }
         FactKind::Action {
             nature,
             name,
             target,
         } => {
-            let kind = match nature {
-                ActionKind::Command => "Commande",
-                ActionKind::Read | ActionKind::EditRequest => "Fichier",
-                _ => return None,
-            };
-            Some((kind, target.as_ref().unwrap_or(name)))
+            let sample = target.as_ref().and_then(|text| excerpt(text, query));
+            match nature {
+                ActionKind::Command => Some(("Commande", sample.or_else(|| excerpt(name, query))?)),
+                ActionKind::Read | ActionKind::EditRequest => Some(("Fichier", sample?)),
+                _ => None,
+            }
         }
         FactKind::Error { error }
         | FactKind::Result {
             error,
             success: Some(false),
             ..
-        } => Some(("Erreur", error.as_deref().unwrap_or(&event.label))),
+        } => Some((
+            "Erreur",
+            excerpt(error.as_deref().unwrap_or(&event.label), query)?,
+        )),
         FactKind::Result {
             error: Some(error), ..
-        } => Some(("Erreur", error)),
+        } => Some(("Erreur", excerpt(error, query)?)),
         _ => None,
     }
 }
@@ -67,15 +72,16 @@ fn scan(
     remaining: usize,
 ) -> Option<(Vec<Hit>, bool)> {
     let token = request.cancelled.clone();
+    if token.load(Ordering::Relaxed) {
+        return None;
+    }
     let trace = request.read()?;
     let mut hits = Vec::new();
     for event in &trace.events {
         if token.load(Ordering::Relaxed) {
             return None;
         }
-        if let Some((kind, text)) = searchable(event)
-            && let Some(excerpt) = excerpt(text, query)
-        {
+        if let Some((kind, excerpt)) = search_event(event, query) {
             let location = Location {
                 at: event.at,
                 position: event.position,
@@ -97,22 +103,24 @@ fn scan(
     Some((hits, trace.partial || trace.exchanges.partial))
 }
 
-impl Run {
-    pub(super) fn stopped(&self) -> bool {
-        self.cancelled.load(Ordering::Relaxed)
-    }
-}
-
 impl AgentReplay {
+    pub(super) fn cancel_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(search) = &self.search
+            && search.run.running()
+        {
+            search.run.cancelled.store(true, Ordering::Relaxed);
+            window.focus(&search.input.focus_handle(cx), cx);
+            cx.notify();
+        }
+    }
+
     pub(super) fn search_content(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(search) = &mut self.search else {
             return;
         };
         let run = &mut search.run;
         window.focus(&search.input.focus_handle(cx), cx);
-        if run.running() {
-            run.cancelled.store(true, Ordering::Relaxed);
-        } else if !run.query.is_empty() && run.content_start.is_none() && !run.stopped() {
+        if run.can_read() {
             run.done = 0;
             run.content_start = Some(run.hits.len());
             self.read_next(cx);

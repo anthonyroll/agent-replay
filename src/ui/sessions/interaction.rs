@@ -2695,7 +2695,7 @@ async fn global_search_only_uses_imported_metadata_and_the_open_rule_book(cx: &m
         ("prix.rs", "Fichier"),
         ("rust-review", "Skill"),
         ("projet", "Serveur MCP"),
-        ("élégant", ""),
+        ("elegant", ""),
     ] {
         cx.update_window(handle, |_, window, cx| {
             window.press("ctrl-k", cx);
@@ -2711,10 +2711,21 @@ async fn global_search_only_uses_imported_metadata_and_the_open_rule_book(cx: &m
                 let hits = window
                     .within("global-results")
                     .find_all_by_role(Role::ListBoxOption);
-                assert!(
-                    hits.iter()
-                        .any(|hit| hit.label().unwrap().starts_with(expected))
-                );
+                let hit = hits
+                    .iter()
+                    .find(|hit| hit.label().unwrap().starts_with(expected))
+                    .unwrap();
+                if matches!(expected, "Skill" | "Serveur MCP") {
+                    click_label(window, hit.label().unwrap(), cx);
+                    window.render_frame(cx);
+                    assert!(
+                        window
+                            .find("inventory-match")
+                            .label()
+                            .unwrap()
+                            .contains(query)
+                    );
+                }
             }
             window.press("escape", cx);
         })
@@ -2725,7 +2736,7 @@ async fn global_search_only_uses_imported_metadata_and_the_open_rule_book(cx: &m
     cx.run_until_parked();
     cx.update_window(handle, |_, window, cx| {
         window.press("ctrl-k", cx);
-        window.input("élégant", cx);
+        window.input("elegant", cx);
     })
     .unwrap();
     cx.run_until_parked();
@@ -2793,6 +2804,14 @@ async fn cancelled_search_and_refresh_cannot_restore_an_excluded_library(cx: &mu
         assert_eq!(hits.len(), 1);
         assert!(hits[0].label().unwrap().starts_with("Projet"));
         window.click("search-content", cx);
+        assert!(window.find("global-results").visible());
+        assert!(
+            window
+                .find("global-status")
+                .label()
+                .unwrap()
+                .contains("Journaux")
+        );
         window.click("search-cancel", cx);
         assert!(
             window
@@ -2863,7 +2882,7 @@ async fn journal_search_is_explicit_and_opens_the_exact_agent_message(cx: &mut T
         &file,
         r#"{"type":"session.start","timestamp":"2026-10-25T00:30:00Z","data":{"sessionId":"panier","title":"Livraison","cwd":"/atelier"}}
 {"type":"user.message","timestamp":"2026-10-25T00:30:00Z","data":{"content":"Vérifie les tests."}}
-{"type":"tool.execution_start","timestamp":"2026-10-25T00:30:00Z","data":{"toolCallId":"a","toolName":"bash","arguments":{"command":"cargo test saphir"}}}
+{"type":"tool.execution_start","timestamp":"2026-10-25T00:30:00Z","data":{"toolCallId":"a","toolName":"bash","arguments":{"command":["cargo","test","saphir"]}}}
 {"type":"tool.execution_complete","timestamp":"2026-10-25T00:30:00Z","data":{"toolCallId":"a","success":false,"error":{"message":"saphir absent"}}}
 {"type":"user.message","timestamp":"2026-10-25T00:30:00Z","agentId":"calcul","data":{"content":"Premier message"}}
 {"type":"assistant.message","timestamp":"2026-10-25T00:30:00Z","agentId":"calcul","data":{"content":"J’ai retrouvé le saphir.","isFinal":true}}
@@ -2938,16 +2957,25 @@ ligne illisible
         assert!(message.label().unwrap().contains("retrouvé le saphir"));
         window.click("search-back", cx);
         assert!(view.read(cx).page == Page::Home);
-        window.press("ctrl-k", cx);
+        window.click("find-session", cx);
         assert!(window.try_find("global-results").is_none());
         window.press("escape", cx);
         assert!(window.try_find("global-search").is_none());
     })
     .unwrap();
-    let _ = sources.open(Harness::Copilot);
-    for entry in std::fs::read_dir(cache).unwrap() {
-        let contents = std::fs::read_to_string(entry.unwrap().path()).unwrap();
-        assert!(!contents.contains("saphir"));
+    for restart in [false, true] {
+        if restart {
+            let _ = sources.clone().open(Harness::Copilot);
+        }
+        let files = std::fs::read_dir(&cache)
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(!files.is_empty());
+        for entry in files {
+            let contents = std::fs::read_to_string(entry.path()).unwrap();
+            assert!(!contents.contains("saphir"));
+        }
     }
 }
 

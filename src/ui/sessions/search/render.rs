@@ -1,7 +1,7 @@
 use super::{AgentReplay, Hit, LIMIT, Run, Search, Target, list};
 use crate::ui::{Palette, heading, row, time};
 use gpui_kit::{
-    Context, Div, Role, ScrollStrategy, TestSupportExt,
+    Context, Div, Focusable, Role, ScrollStrategy, TestSupportExt,
     component::{
         Sizable,
         button::Button,
@@ -21,6 +21,9 @@ impl Hit {
         let title = list::title(s, &view.time_zone);
         let kind = self.target.label();
         let mut source = format!("{} · {} · {}", self.harness.label(), s.source(), s.id);
+        if let Some(parent) = &s.parent_id {
+            source.push_str(&format!(" · Parent {parent}"));
+        }
         if let Some(ix) = self.agent {
             source.push_str(&format!(" · Sous-agent {}", s.agents[ix].id));
         }
@@ -47,7 +50,14 @@ impl Hit {
                     .child(heading(kind).w(rems(7.)).flex_shrink_0())
                     .child(heading(title.clone()).flex_1().min_w_0().truncate()),
             )
-            .child(div().truncate().child(self.excerpt.clone()))
+            .child(
+                div()
+                    .truncate()
+                    .when(matches!(kind, "Commande" | "Erreur" | "Fichier"), |s| {
+                        s.font_family("JetBrains Mono").text_size(rems(0.875))
+                    })
+                    .child(self.excerpt.clone()),
+            )
             .child(p.note(description.clone()).truncate());
         list::Item {
             id: format!(
@@ -155,15 +165,12 @@ impl Search {
                                 .outline()
                                 .label("Annuler")
                                 .on_click(
-                                    cx.listener(|v, _, window, cx| v.search_content(window, cx)),
+                                    cx.listener(|v, _, window, cx| v.cancel_search(window, cx)),
                                 ),
                         )
                     })
                     .when(
-                        !self.run.running()
-                            && !self.run.stopped()
-                            && self.run.content_start.is_none()
-                            && !self.run.scope.is_empty(),
+                        self.run.can_read(),
                         |bar| {
                             bar.child(
                                 Button::new("search-content")
@@ -181,9 +188,9 @@ impl Search {
             )
             .child(
                 p.note(if self.run.content_start.is_some() {
-                    "Commandes, erreurs et conversations · Uniquement les consignes déjà ouvertes"
+                    "Métadonnées, consignes ouvertes, commandes, erreurs et conversations"
                 } else {
-                    "Métadonnées et consignes ouvertes · Journaux non parcourus"
+                    "Journaux non parcourus · Incluez-les pour chercher dans les commandes, erreurs et conversations."
                 })
                 .px_5()
                 .pb_2(),
@@ -204,13 +211,14 @@ impl Search {
         let rows = uniform_list(
             "global-rows",
             count,
-            cx.processor(move |view, range: Range<usize>, _, cx| {
+            cx.processor(move |view, range: Range<usize>, window, cx| {
                 let search = view.search.as_ref().unwrap();
+                let focused = search.input.focus_handle(cx).is_focused(window);
                 range
                     .map(|ix| {
                         let mut item = search.run.hits[ix].item(view, p);
                         item.selected = search.cursor == ix;
-                        let button = item.button(ix, count, search.cursor, true, p).on_click(
+                        let button = item.button(ix, count, search.cursor, focused, p).on_click(
                             cx.listener(move |v, _, window, cx| v.open_hit(ix, window, cx)),
                         );
                         div().px_2().py_0p5().child(button)

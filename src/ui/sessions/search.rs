@@ -82,9 +82,17 @@ impl Drop for Run {
 }
 
 impl Run {
+    fn stopped(&self) -> bool {
+        self.cancelled.load(Ordering::Relaxed)
+    }
+
+    fn can_read(&self) -> bool {
+        !self.running() && !self.stopped() && self.content_start.is_none() && !self.scope.is_empty()
+    }
+
     fn running(&self) -> bool {
         self.done < self.scope.len()
-            && !self.cancelled.load(Ordering::Relaxed)
+            && !self.stopped()
             && match self.content_start {
                 Some(start) => self.hits.len() - start < LIMIT,
                 None => !self.limited,
