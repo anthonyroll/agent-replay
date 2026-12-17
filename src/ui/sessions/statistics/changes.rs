@@ -18,6 +18,10 @@ use gpui_kit::{
     prelude::*,
 };
 use jiff::{Timestamp, civil::Date};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Default)]
 pub(in crate::ui) struct Changes {
@@ -30,10 +34,9 @@ pub(in crate::ui) struct Changes {
     scope: Option<Scope>,
     fields: Option<Fields>,
     editing: bool,
-    generation: u64,
-    reading: bool,
+    pending: Option<Arc<AtomicBool>>,
     results: Option<Results>,
-    individual: bool,
+    individual: Option<usize>,
     other_changes: bool,
 }
 
@@ -143,10 +146,11 @@ pub(super) fn free_button(cx: &Context<AgentReplay>) -> Button {
 
 impl Changes {
     pub(in crate::ui) fn invalidate(&mut self) {
-        self.generation += 1;
+        if let Some(cancelled) = self.pending.take() {
+            cancelled.store(true, Ordering::Relaxed);
+        }
         self.results = None;
-        self.reading = false;
-        self.individual = false;
+        self.individual = None;
     }
 
     fn marker(&self) -> Option<&Marker> {
@@ -347,10 +351,11 @@ impl AgentReplay {
         };
         let batch = periods.collect(self, scope);
         self.changes.error = None;
-        self.changes.reading = true;
-        let generation = self.changes.generation;
+        let cancelled = Arc::new(AtomicBool::new(false));
+        self.changes.pending = Some(cancelled.clone());
+        let token = cancelled.clone();
         let task = cx.background_spawn(async move {
-            let report = batch.read();
+            let report = batch.read(&token);
             Results {
                 summary: report.summary(),
                 measures: std::array::from_fn(|i| report.measure(i)),
@@ -360,9 +365,9 @@ impl AgentReplay {
         cx.spawn(async move |view, cx| {
             let results = task.await;
             let _ = view.update(cx, |view, cx| {
-                if view.changes.generation == generation {
+                if !cancelled.load(Ordering::Relaxed) {
                     view.changes.results = Some(results);
-                    view.changes.reading = false;
+                    view.changes.pending = None;
                     cx.notify();
                 }
             });
@@ -391,6 +396,7 @@ impl Changes {
         let marker = self.marker();
         let count = self.history.markers.len();
         let locked = self.unreadable || self.busy;
+        let reading = self.pending.is_some();
         let mut content = div()
             .px_5()
             .child(
@@ -492,8 +498,8 @@ impl Changes {
                         .child(field(&fields.days[1], "change-until", "Fin après", p))
                         .child(
                             p.button("change-run", "Comparer", cx, AgentReplay::compare_periods)
-                                .loading(self.reading)
-                                .disabled(locked || self.reading || view.loading()),
+                                .loading(reading)
+                                .disabled(locked || reading || view.loading()),
                         ),
                 )
                 .child(p.note(format!(
@@ -511,14 +517,14 @@ impl Changes {
                         .child(heading("Médianes par session").flex_1())
                         .child(p.button(
                             "change-values",
-                            if self.individual {
+                            if self.individual.is_some() {
                                 "Masquer les valeurs"
                             } else {
                                 "Valeurs individuelles"
                             },
                             cx,
                             |v, _| {
-                                v.changes.individual = !v.changes.individual;
+                                v.changes.individual = v.changes.individual.is_none().then_some(0);
                             },
                         )),
                 )
@@ -534,8 +540,29 @@ impl Changes {
                         .child(p.status(id, text.clone())),
                 );
             }
-            if self.individual {
-                content = content.child(p.status("change-individual", results.report.individual()));
+            if let Some(page) = self.individual {
+                let pages = results.report.pages();
+                content =
+                    content.child(p.status("change-individual", results.report.individual(page)));
+                if pages > 1 {
+                    content = content.child(
+                        row()
+                            .gap_2()
+                            .child(p.note(format!("Page {} sur {pages}", page + 1)))
+                            .child(
+                                p.button("values-prev", "Précédente", cx, move |v, _| {
+                                    v.changes.individual = Some(page.saturating_sub(1));
+                                })
+                                .disabled(page == 0),
+                            )
+                            .child(
+                                p.button("values-next", "Suivante", cx, move |v, _| {
+                                    v.changes.individual = Some(page + 1);
+                                })
+                                .disabled(page + 1 == pages),
+                            ),
+                    );
+                }
             }
         }
         if count > 1 {
@@ -559,14 +586,45 @@ impl Changes {
                 }
             }
         }
-        content = content.child(heading("Configurations suivies").mt_4())
-            .child(p.note("Seuls les fichiers choisis sont relus à l’ouverture et à l’actualisation. Une empreinte détecte les changements, sans conserver le contenu."))
-            .child(row().gap_2().mt_2()
-                .child(div().flex_1().min_w_0().child(Input::new(&fields.config).id("change-config").small().aria_label("Configuration à suivre")))
-                .child(p.button("change-watch", "Suivre", cx, |v, cx| {
-                    let path = local_path(v.changes.fields.as_ref().unwrap().config.read(cx).value().trim());
-                    v.update_history(Action::Watch(path), cx);
-                }).disabled(locked)));
+        content.child(self.configurations(fields, locked, cx, p))
+    }
+
+    fn configurations(
+        &self,
+        fields: &Fields,
+        locked: bool,
+        cx: &Context<AgentReplay>,
+        p: Palette,
+    ) -> Div {
+        let input = fields.config.clone();
+        let watch = p.button("change-watch", "Suivre", cx, move |v, cx| {
+            let path = local_path(input.read(cx).value().trim());
+            v.update_history(Action::Watch(path), cx);
+        });
+        let mut content =
+            div()
+                .mt_4()
+                .child(heading("Configurations suivies"))
+                .child(p.note(
+                    "À l’ouverture et à l’actualisation, seuls les fichiers choisis sont relus.",
+                ))
+                .child(p.note(
+                    "L’historique conserve une empreinte et les dates de relevé, sans le contenu.",
+                ))
+                .child(
+                    row()
+                        .gap_2()
+                        .mt_2()
+                        .child(
+                            div().flex_1().min_w_0().child(
+                                Input::new(&fields.config)
+                                    .id("change-config")
+                                    .small()
+                                    .aria_label("Configuration à suivre"),
+                            ),
+                        )
+                        .child(watch.disabled(locked)),
+                );
         if self.history.unavailable > 0 {
             content = content.child(p.note(format!(
                 "Relevés indisponibles · {}",

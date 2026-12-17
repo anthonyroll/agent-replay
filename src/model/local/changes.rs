@@ -7,6 +7,7 @@ use std::{
     fs,
     hash::{DefaultHasher, Hasher},
     io,
+    os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
 };
 
@@ -27,7 +28,6 @@ impl Reading {
         let mut hash = DefaultHasher::new();
         hash.write(&read_file(file)?);
         let end = config.open()?.metadata().ok()?;
-        use std::os::unix::fs::MetadataExt;
         if (
             start.dev(),
             start.ino(),
@@ -147,6 +147,7 @@ impl History {
             }
             Action::Stop(path) => {
                 self.watches.remove(&path);
+                self.unavailable = self.unavailable.min(self.watches.len());
             }
             Action::Annotate { index, label, date } => {
                 let label = label.trim();

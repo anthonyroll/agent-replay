@@ -4158,7 +4158,27 @@ async fn before_after_keeps_the_marker_and_explains_the_three_missing_initial_va
             "type":"session.usage_info", "timestamp":format!("2026-12-10T{end:02}:01:00Z"),
             "data":{"isInitial":tokens.is_some(), "currentTokens":tokens.unwrap_or(90000)}
         });
-        std::fs::write(&path, format!("{start}\n{sample}\n")).unwrap();
+        let mut lines = format!("{start}\n{sample}\n");
+        let before = end < 12;
+        for i in 0..if before { 1 } else { 2 } {
+            let call = serde_json::json!({
+                "type":"tool.execution_start", "timestamp":format!("2026-12-10T{end:02}:02:0{i}Z"),
+                "data":{"toolCallId":format!("appel-{i}"), "toolName":"view"}
+            });
+            let result = serde_json::json!({
+                "type":"tool.execution_complete", "timestamp":format!("2026-12-10T{end:02}:02:0{i}Z"),
+                "data":{"toolCallId":format!("appel-{i}"), "success":true}
+            });
+            lines.push_str(&format!("{call}\n{result}\n"));
+        }
+        for i in 0..if before { 2 } else { 1 } {
+            let compact = serde_json::json!({
+                "type":"session.compaction_complete", "timestamp":format!("2026-12-10T{end:02}:03:0{i}Z"),
+                "data":{"success":true}
+            });
+            lines.push_str(&format!("{compact}\n"));
+        }
+        std::fs::write(&path, lines).unwrap();
         args.extend(["--copilot".to_owned(), path.display().to_string()]);
     }
     let (handle, view) = open_fixture(cx, 1080., 800., Appearance::default(), 0).await;
@@ -4199,6 +4219,20 @@ async fn before_after_keeps_the_marker_and_explains_the_three_missing_initial_va
         for expected in ["Autre modèle", "À cheval", "Contexte initial inconnu"] {
             assert!(reasons.contains(expected), "{reasons}");
         }
+        let repeats = window.find("change-repeats").label().unwrap().to_string();
+        assert!(
+            repeats.contains("+1 appel") && !repeats.contains('%'),
+            "{repeats}"
+        );
+        let compact = window
+            .find("change-compactions")
+            .label()
+            .unwrap()
+            .to_string();
+        assert!(
+            compact.contains("−1 compactage") && compact.contains("−50 %"),
+            "{compact}"
+        );
         activate(window, cx, false, "change-free");
         activate(window, cx, false, "before-after");
         assert!(
@@ -4258,13 +4292,28 @@ async fn only_watched_files_leave_local_fingerprints_and_detection_is_not_a_date
     let ignored = dir.0.join("CLAUDE.md");
     let history = dir.0.join("state/changes.json");
     let preferences = dir.0.join("state/appearance.json");
+    let journal = dir.0.join("events.jsonl");
+    let write_session = || {
+        let start = serde_json::json!({
+            "type":"session.start", "timestamp":jiff::Timestamp::now().to_string(),
+            "data":{"sessionId":"fil-fictif", "cwd":"/atelier", "selectedModel":"modele-test"}
+        });
+        std::fs::write(&journal, format!("{start}\n")).unwrap();
+    };
+    write_session();
     std::fs::write(&config, "secret-fictif-1").unwrap();
     std::fs::write(&ignored, "autre-fichier").unwrap();
     let (handle, view) = open_fixture(cx, 1080., 800., Appearance::default(), 0).await;
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |v, _| {
             v.preferences = Some(preferences.clone());
+            v.sources =
+                Sources::parse(["--copilot".to_owned(), journal.display().to_string()].into_iter())
+                    .unwrap();
             v.sources.test_cache = Some(dir.0.join("cache"));
+            v.copilot
+                .replace_library(v.sources.clone().load(Harness::Copilot));
+            v.page = Page::Harness(Harness::Copilot);
         });
         window.render_frame(cx);
         click_label(window, "Statistiques", cx);
@@ -4278,6 +4327,8 @@ async fn only_watched_files_leave_local_fingerprints_and_detection_is_not_a_date
     cx.run_until_parked();
     let first = std::fs::read_to_string(&history).unwrap();
     assert!(first.contains("fingerprint") && !first.contains("secret-fictif"));
+    // Cette session se déroule entre les deux relevés.
+    write_session();
     std::fs::write(&config, "secret-fictif-2").unwrap();
     std::fs::write(&ignored, "secret-ignore").unwrap();
     cx.update_window(handle, |_, window, cx| {
@@ -4299,11 +4350,30 @@ async fn only_watched_files_leave_local_fingerprints_and_detection_is_not_a_date
         }
         window.click("change-free", cx);
         window.click("before-after", cx);
+        window.click("change-run", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("change-exclusions")
+                .label()
+                .unwrap()
+                .contains("Intervalle incertain")
+        );
     })
     .unwrap();
     let saved = std::fs::read_to_string(&history).unwrap();
     assert_ne!(saved, first);
-    for private in ["secret-fictif", "CLAUDE.md", "secret-ignore", "demo-panier"] {
+    for private in [
+        "secret-fictif",
+        "CLAUDE.md",
+        "secret-ignore",
+        "fil-fictif",
+        "modele-test",
+    ] {
         assert!(!saved.contains(private));
     }
     assert_eq!(std::fs::read_to_string(&config).unwrap(), "secret-fictif-2");

@@ -1,9 +1,16 @@
 //! Une session donne au plus une valeur par mesure. Les bornes portent sur
 //! la session entière, les compteurs uniquement sur le fil retenu.
 use super::{AgentReplay, Harness, Origin, Session, short_id};
-use crate::imports::activity::{Request, Trace, narrative::FactKind};
+use crate::imports::activity::{
+    Request, Trace,
+    narrative::{ActionKind, FactKind},
+};
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Scope {
@@ -132,7 +139,10 @@ impl Periods {
         let unknown = || Omission::Unknown("Dates incomplètes");
         let start = instant(root.first_activity_at()).ok_or_else(unknown)?;
         let end = instant(root.activity_at()).ok_or_else(unknown)?;
-        if end < start || root.stats.incomplete {
+        if root.stats.incomplete {
+            return Err(Omission::Unknown("Journal incomplet"));
+        }
+        if end < start {
             return Err(unknown());
         }
         if self.from.is_some_and(|date| {
@@ -145,7 +155,7 @@ impl Periods {
         let (left, right) = self.bounds;
         if end < left {
             Ok(0)
-        } else if start >= right && (left == right || start > right) {
+        } else if start > right || (start == right && left == right) {
             Ok(1)
         } else if left != right {
             Err(Omission::Excluded("Intervalle incertain"))
@@ -170,8 +180,9 @@ impl Periods {
                         batch.jobs.push(Job {
                             request: library.thread_activity_request(thread, &root.id),
                             name: format!(
-                                "{} · {}",
+                                "{} · {} · {}",
                                 super::list::title(root, &view.time_zone),
+                                thread.source(),
                                 short_id(thread)
                             ),
                             side,
@@ -206,8 +217,12 @@ pub(super) struct Batch {
 }
 
 impl Batch {
-    pub fn read(mut self) -> Report {
-        for job in self.jobs {
+    pub fn read(mut self, cancelled: &Arc<AtomicBool>) -> Report {
+        for mut job in self.jobs {
+            if cancelled.load(Ordering::Relaxed) {
+                break;
+            }
+            job.request.cancelled = cancelled.clone();
             let Some(trace) = job.request.read() else {
                 self.report
                     .omit(Omission::Unknown("Source indisponible ou modifiée"));
@@ -239,17 +254,41 @@ impl Batch {
 // au même outil. Aucune identité ni aucun argument ne sort de la lecture.
 fn repetitions(trace: &Trace, calls: u64) -> Option<u64> {
     let mut names = BTreeSet::new();
+    let mut ids = BTreeMap::new();
     let mut count = 0;
     for event in trace.events.iter().filter(|e| e.agent.is_none()) {
-        if let Some(FactKind::Action { name, .. }) = event.fact.as_deref().map(|f| &f.kind) {
-            if name.is_empty() || name == "Outil" {
+        let Some(fact) = event.fact.as_deref() else {
+            continue;
+        };
+        let FactKind::Action { name, nature, .. } = &fact.kind else {
+            continue;
+        };
+        if matches!(
+            fact.technical_type.as_deref(),
+            Some("skill.invoked" | "event_msg.skill_invoked")
+        ) {
+            continue;
+        }
+        // Deux serveurs peuvent proposer le même nom. Sans nom qualifié,
+        // leurs appels ne prouvent pas la répétition du même outil.
+        if name.is_empty()
+            || name == "Outil"
+            || *nature == ActionKind::Mcp && !name.starts_with("mcp__")
+        {
+            return None;
+        }
+        if let Some(id) = &fact.technical_id
+            && let Some(previous) = ids.insert(id, name)
+        {
+            if previous != name {
                 return None;
             }
-            names.insert(name);
-            count += 1;
+            continue;
         }
+        names.insert(name);
+        count += 1;
     }
-    (calls == count && calls > 0).then(|| calls - names.len() as u64)
+    (calls == count).then(|| calls - names.len() as u64)
 }
 
 struct Sample {
@@ -327,8 +366,8 @@ impl Report {
                 .collect::<Vec<_>>();
             let count = values.len();
             let median = median(values);
-            let value = median.map(amount).unwrap_or_else(|| "—".into());
-            (median, format!("{value} {unit} ({count} / {})", side.len()))
+            let value = quantity(median, unit);
+            (median, format!("{value} ({count} / {})", side.len()))
         });
         let delta = match (a.0, b.0) {
             (Some(before), Some(after)) if sources.len() == 1 => difference(before, after, unit),
@@ -341,24 +380,31 @@ impl Report {
         format!("Avant {} · Après {}\n{delta}", a.1, b.1)
     }
 
-    pub fn individual(&self) -> String {
+    const PAGE_SIZE: usize = 10;
+
+    pub fn pages(&self) -> usize {
+        (self.sides[0].len() + self.sides[1].len()).div_ceil(Self::PAGE_SIZE)
+    }
+
+    pub fn individual(&self, page: usize) -> String {
+        let mut skip = page * Self::PAGE_SIZE;
         let mut lines = Vec::new();
         for (side, samples) in ["Avant", "Après"].into_iter().zip(&self.sides) {
-            for sample in samples {
+            for sample in samples
+                .iter()
+                .skip(skip)
+                .take(Self::PAGE_SIZE - lines.len())
+            {
                 let values = sample
                     .values
                     .into_iter()
                     .zip(MEASURES)
-                    .map(|(value, (_, _, unit))| {
-                        let text = value
-                            .map(|n| amount(u128::from(n) * 2))
-                            .unwrap_or_else(|| "—".into());
-                        format!("{text} {unit}")
-                    })
+                    .map(|(value, (_, _, unit))| quantity(value.map(|n| u128::from(n) * 2), unit))
                     .collect::<Vec<_>>()
                     .join(" · ");
                 lines.push(format!("{side} · {}\n{values}", sample.name));
             }
+            skip = skip.saturating_sub(samples.len());
         }
         lines.join("\n")
     }
@@ -385,6 +431,18 @@ fn amount(halves: u128) -> String {
     text
 }
 
+fn quantity(value: Option<u128>, unit: &str) -> String {
+    let Some(halves) = value else {
+        return format!("— {unit}");
+    };
+    let unit = match (halves, unit) {
+        (2, "appels répétés") => "appel répété",
+        (2, _) => unit.trim_end_matches('s'),
+        _ => unit,
+    };
+    format!("{} {unit}", amount(halves))
+}
+
 fn difference(before: u128, after: u128, unit: &str) -> String {
     let sign = match after.cmp(&before) {
         std::cmp::Ordering::Equal => return "Identique".to_owned(),
@@ -392,7 +450,7 @@ fn difference(before: u128, after: u128, unit: &str) -> String {
         std::cmp::Ordering::Less => "−",
     };
     let diff = after.abs_diff(before);
-    let mut text = format!("{sign}{} {unit}", amount(diff));
+    let mut text = format!("{sign}{}", quantity(Some(diff), unit));
     if before != 0 {
         let tenths = (diff * 1000 + before / 2) / before;
         let integer = tenths / 10;
