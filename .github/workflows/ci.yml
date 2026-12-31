@@ -38,6 +38,10 @@ jobs:
         shell: pwsh
         run: ./scripts/check-docs.ps1
 
+      - name: Inspection locale sur journaux fictifs
+        if: steps.changes.outputs.docs_only != 'true'
+        run: python3 -IS tests/test_inspect_logs.py
+
       - name: Formatage
         if: steps.changes.outputs.docs_only != 'true'
         run: cargo fmt --check

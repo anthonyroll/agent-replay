@@ -36,12 +36,12 @@ On the home screen (**Accueil**), **Vider le cache** clears the [local session i
 
 ## Inspect real log structures locally
 
-The read-only inspection tool can summarize locally stored session formats without printing prompt text or tool output:
+Run the [local inspector](docs/inspection-journaux.md) from the repository root on Linux or WSL with Python 3.10+. Start with the synthetic example below.
 
 ```bash
-python3 scripts/inspect-logs.py --harness auto /path/to/relevant/log-directory
+python3 -IS scripts/inspect-logs.py --harness auto --summary tests/fixtures/analysis/events.jsonl
 ```
 
-Use `--json` for machine-readable aggregated output and `--compare-results` to compare session identities from an AgentReplay JSON or JSONL report. The script reports event types, JSON schemas and field presence rates, version differences, harness metrics and parser-format warnings. Raw record values are not emitted. Never pass real logs to automated tests or CI.
+Choose explicit files or a narrowly scoped directory. No path is selected by default. Use `--json` for aggregate output, `--compare-results` for session and metric comparisons, or `--index` with an explicit harness for a local cache check. Unknown field names and event labels are masked. Keep real logs, indexes and private reports out of tests, CI and Git.
 
 <a name="vérification"></a>[Run the tests](docs/usage.md#vérification) · [View the specifications](docs/specs/README.md)
