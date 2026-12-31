@@ -8,8 +8,6 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 
 | Tâche | Fiche | Prérequis | Issue GitHub |
 | ---: | --- | --- | --- |
-| 31 | [Comparer les sessions avant et après un changement](31-avant-apres.spec.md) | 14, 30 | [#25](https://github.com/anthonyroll/agent-replay/issues/25) |
-| 32 | [Repérer les corrections avec des hooks facultatifs](32-hooks.spec.md) | 27, 30 | [#26](https://github.com/anthonyroll/agent-replay/issues/26) |
 | 33 | [Suivre une session active pendant son exécution](33-suivi-direct.spec.md) | 12, 19, 25, 26 | [#27](https://github.com/anthonyroll/agent-replay/issues/27) |
 | 34 | [Retrouver les nouveautés depuis une barre latérale compacte](34-navigation.spec.md) | 19, 27, 28, 30 | [#28](https://github.com/anthonyroll/agent-replay/issues/28) |
 | 15 | [Respecter la préférence de réduction des animations](15-reduction-animations.spec.md) | Aucun | [#6](https://github.com/anthonyroll/agent-replay/issues/6) |
@@ -41,5 +39,7 @@ Les numéros de tâche restent stables. La colonne **Prérequis** renvoie aux t�
 | 28 | [Rechercher dans les sessions avec Ctrl+K](28-recherche.spec.md) | 19, 27 | [#22](https://github.com/anthonyroll/agent-replay/issues/22) |
 | 29 | [Examiner les consignes et les écarts observés](29-audit-regles.spec.md) | 13.1, 25 | [#23](https://github.com/anthonyroll/agent-replay/issues/23) |
 | 30 | [Repérer les optimisations possibles](30-optimisation.spec.md) | 19, 27, 29 | [#24](https://github.com/anthonyroll/agent-replay/issues/24) |
+| 31 | [Comparer les sessions avant et après un changement](31-avant-apres.spec.md) | 14, 30 | [#25](https://github.com/anthonyroll/agent-replay/issues/25) |
+| 32 | [Repérer les corrections avec des hooks facultatifs](32-hooks.spec.md) | 27, 30 | [#26](https://github.com/anthonyroll/agent-replay/issues/26) |
 
 La [fiche individuelle 5 bis](../../PLAN.md#statistiques-et-comparaison-de-sessions) précède la tâche 19. Les [mesures de référence](../../PLAN.md#mesures-de-référence) suivent le [protocole local](../usage.md#vérification).

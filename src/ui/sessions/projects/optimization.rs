@@ -1,4 +1,5 @@
 use super::{AgentReplay, Harness, Palette, Projects, heading, library, list, row, time};
+use crate::imports::activity::corrections::{Choice, Profile};
 use crate::imports::activity::optimization::{
     Counts, Extension, Group, Measures, Pattern, Phase, Proof, Report, Selected, VERSION, Verdict,
 };
@@ -76,7 +77,9 @@ impl Panel {
                     session,
                     project: view.review_project(harness, root).map(str::to_owned),
                     day: time::local(root.activity_at(), &view.time_zone).map(|d| d.date()),
-                    request: library.extension_request(root, &root.id),
+                    request: library
+                        .extension_request(root, &root.id)
+                        .with_hooks(Profile::new(view.preferences.as_deref(), harness, root)),
                 }
             })
             .collect::<Vec<_>>();
@@ -160,6 +163,41 @@ impl Panel {
                     "{} sources illisibles ou modifiées · {} formats incompatibles",
                     report.unreadable, report.incompatible
                 )));
+            }
+            if !report.corrections.is_empty() {
+                content = content.child(heading("Repères par session"));
+            }
+            for (ix, marker) in report.corrections.iter().enumerate() {
+                let root = &library(view.all_browsers(), marker.harness)[marker.session];
+                let origin = if marker.choice == Some(Choice::Manual) {
+                    "Marquage manuel".to_owned()
+                } else {
+                    format!(
+                        "Détection · {} · {}",
+                        marker.reason,
+                        marker.choice.map_or("À examiner", Choice::label)
+                    )
+                };
+                content = content.child(p.note(format!(
+                    "{} · {} · {origin}",
+                    marker.harness.label(),
+                    root.id
+                )));
+                for (j, &(agent, location)) in marker.events.iter().enumerate() {
+                    let thread = (marker.harness, marker.session, agent);
+                    let who = agent.map_or_else(
+                        || "Fil principal".to_owned(),
+                        |a| format!("Sous-agent {}", root.agents[a].id),
+                    );
+                    let label = format!("{who} · Ligne {}", location.position);
+                    content = content.child(
+                        link(format!("optimisation-marker-{ix}-{j}"), label, p).on_click(
+                            cx.listener(move |view, _, window, cx| {
+                                view.open_proof(thread, location, window, cx)
+                            }),
+                        ),
+                    );
+                }
             }
             if report.groups.is_empty() {
                 content =

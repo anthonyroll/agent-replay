@@ -69,6 +69,9 @@ impl Timeline {
                 .on_click(cx.listener(move |view, _, window, cx| act(view, action, window, cx)))
         };
         let mut body = div().flex_1().min_h_0().flex().flex_col().px_3().gap_1();
+        if self.hooks.open {
+            return self.hooks.render(self, view, cx, p);
+        }
         if self.inventory {
             return body
                 .child(row().child(button(
@@ -178,6 +181,15 @@ impl Timeline {
                         )
                         .disabled(trace.is_none_or(|tr| tr.events.is_empty()))
                     })
+                    .child(
+                        button(
+                            "timeline-hooks",
+                            "Repères",
+                            "Corrections, annotations et hooks facultatifs",
+                            Hooks,
+                        )
+                        .disabled(trace.is_none()),
+                    )
                     .child(button(
                         "timeline-inventory",
                         "Contexte",

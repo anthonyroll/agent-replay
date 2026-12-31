@@ -6010,3 +6010,116 @@ async fn keyboard_scroll_and_empty_library_recovery(cx: &mut TestAppContext) {
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+async fn hooks_are_independent_and_a_confirmed_sequence_survives_suspension(
+    cx: &mut TestAppContext,
+) {
+    use crate::imports::activity::corrections::tests::invoke;
+    use serde_json::{Value, json};
+    use std::fs;
+
+    let dir = crate::imports::Fixtures::new();
+    let journal = dir.0.join("demo.jsonl");
+    let prefs = dir.0.join("agent-replay/appearance.json");
+    let config = dir.0.join("agent-replay/hooks/claude.json");
+    let request = json!({"sessionId":"demo","cwd":"/demo/a","timestamp":"2025-01-01T00:00:00Z",
+        "type":"user","message":{"content":"exemple"}});
+    fs::write(&journal, request.to_string()).unwrap();
+    let sources =
+        Sources::parse(["--claude".into(), journal.display().to_string()].into_iter()).unwrap();
+    let (handle, view) = open_fixture(cx, 1280., 1100., Appearance::default(), 0).await;
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |v, _| {
+            v.preferences = Some(prefs);
+            v.claude
+                .replace_library(sources.clone().load(Harness::Claude));
+        });
+        window.render_frame(cx);
+        click_label(window, "Accueil", cx);
+        click_label(window, "Claude Code", cx);
+    })
+    .unwrap();
+    cx.run_until_parked();
+    let click = |cx: &mut TestAppContext, id: &'static str| {
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            window.click(id, cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+    };
+    click(cx, "timeline-expand");
+    click(cx, "timeline-hooks");
+    assert!(!config.exists());
+    click(cx, "hooks-PostToolUseFailure");
+    let settings: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    assert_eq!(settings.as_array().unwrap().len(), 1);
+    let start = settings[0]["start"].as_u64().unwrap();
+    let mut log = vec![request.to_string()];
+    let records = dir.0.join(format!("agent-replay/hooks/{start}-demo.jsonl"));
+    for id in ["a", "b"] {
+        let stamp = jiff::Timestamp::now();
+        for (role, block) in [
+            (
+                "assistant",
+                json!({"type":"tool_use","id":id,"name":"Bash","input":{"command":"exemple"}}),
+            ),
+            (
+                "user",
+                json!({"type":"tool_result","tool_use_id":id,"is_error":true,"content":"erreur"}),
+            ),
+        ] {
+            log.push(
+                json!({"sessionId":"demo","cwd":"/demo/a","timestamp":stamp.to_string(),
+                "type":role,"message":{"content":[block]}})
+                .to_string(),
+            );
+        }
+        invoke(&dir.0, "/demo/a", "PostToolUseFailure", id);
+    }
+    fs::write(&journal, log.join("\n")).unwrap();
+    let data = fs::read_to_string(&records).unwrap();
+    assert_eq!(data.lines().count(), 2);
+    eprintln!("GPUI ouvert · 2 dépôts · {} octets", data.len());
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |v, cx| {
+            v.claude.replace_library(sources.load(Harness::Claude));
+            v.selection_changed(cx);
+        });
+    })
+    .unwrap();
+    cx.run_until_parked();
+    click(cx, "timeline-hooks");
+    click(cx, "hook-event-0-1");
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert!(
+            window
+                .find("timeline-summary")
+                .label()
+                .unwrap()
+                .contains("erreur")
+        );
+    })
+    .unwrap();
+    click(cx, "timeline-hooks");
+    click(cx, "hook-confirm-0");
+    click(cx, "hooks-PostToolUseFailure");
+    for id in ["a", "b"] {
+        invoke(&dir.0, "/demo/a", "PostToolUseFailure", id);
+    }
+    assert_eq!(fs::read_to_string(&records).unwrap(), data);
+    cx.update_window(handle, |_, window, cx| {
+        window.render_frame(cx);
+        assert_eq!(
+            window.find("hooks-PostToolUseFailure").label(),
+            Some("Reprendre")
+        );
+        assert_eq!(
+            window.find("hook-confirm-0").label(),
+            Some("Annuler le choix")
+        );
+    })
+    .unwrap();
+}

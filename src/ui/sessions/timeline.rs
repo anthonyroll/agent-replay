@@ -1,4 +1,5 @@
 mod history;
+mod hooks;
 mod inspection;
 mod plot;
 mod view;
@@ -17,6 +18,8 @@ use std::{
 
 #[derive(Default)]
 pub(super) struct Timeline {
+    hooks: hooks::Panel,
+    exported: bool,
     key: Option<(usize, Option<usize>)>,
     pub(super) sought: Option<super::search::Location>,
     pending: Option<Arc<AtomicBool>>,
@@ -66,6 +69,7 @@ impl Browser {
     pub(in crate::ui) fn open_timeline(&mut self) {
         self.section = 0;
         self.timeline.inventory = false;
+        self.timeline.hooks.open = false;
         self.timeline.inspection = None;
         self.timeline.context_back = None;
         self.timeline.in_diff = false;
@@ -87,7 +91,9 @@ impl Browser {
         if self.section != 0 {
             return false;
         }
-        if t.inventory {
+        if t.hooks.open {
+            t.hooks.open = false;
+        } else if t.inventory {
             t.inventory = false;
         } else if t.context_back.is_some() {
             t.restore_context();
@@ -144,11 +150,11 @@ impl Browser {
         let sought = self.timeline.sought;
         self.timeline = Timeline::default();
         self.timeline.sought = sought;
-        let request = if self
+        self.timeline.exported = self
             .timeline
             .sought
-            .is_some_and(|location| location.exported())
-        {
+            .is_some_and(|location| location.exported());
+        let request = if self.timeline.exported {
             lib.extension_request(session, &root.id)
         } else if self.agent.is_some() {
             lib.thread_activity_request(session, &root.id)
@@ -220,6 +226,7 @@ impl Browser {
 
 #[derive(Clone, Copy)]
 enum Action {
+    Hooks,
     Inspect,
     Initial,
     Category(usize),
@@ -252,6 +259,10 @@ fn act(view: &mut AgentReplay, action: Action, window: &mut Window, cx: &mut Con
     t.hover = None;
     let len = t.trace.as_ref().map_or(0, |tr| tr.events.len());
     match action {
+        Action::Hooks => {
+            hooks::show(view, cx);
+            return;
+        }
         Action::Inventory => t.inventory = !t.inventory,
         Action::Journal => t.toggle_journal(),
         Action::Compaction => {

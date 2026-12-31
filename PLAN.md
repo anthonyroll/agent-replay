@@ -2,7 +2,7 @@
 
 ## Reprise de session
 
-Prochaine tâche · [31. Comparer les sessions avant et après un changement](docs/specs/31-avant-apres.spec.md) ([#25](https://github.com/anthonyroll/agent-replay/issues/25)).
+Prochaine tâche · [33. Suivre une session active pendant son exécution](docs/specs/33-suivi-direct.spec.md) ([#27](https://github.com/anthonyroll/agent-replay/issues/27)).
 
 [Optimisation](docs/usage.md#optimisation) partage les filtres de Projets. Les chargements sans appel ne donnent qu’une hypothèse. Réserver les écarts mesurés à la comparaison avant/après.
 
@@ -14,7 +14,7 @@ Pour les [titres](docs/specs/19-statistiques-et-sessions.spec.md), réutiliser l
 
 ## Ordre validé
 
-Le [sommaire](docs/specs/README.md) distingue les priorités des dépendances techniques. Le mode détaillé et l’affichage simplifié restent indépendants. Les tâches 32 et 33 peuvent avancer en parallèle. Conserver la comparaison libre et réévaluer l’usage du protocole A/B/C avant toute suppression.
+Le [sommaire](docs/specs/README.md) distingue les priorités des dépendances techniques. Le mode détaillé et l’affichage simplifié restent indépendants. Le suivi direct doit rester indépendant des [hooks facultatifs](docs/usage.md#repères-de-correction). Conserver la comparaison libre et réévaluer l’usage du protocole A/B/C avant toute suppression.
 
 ### Cache local des sessions
 
@@ -25,6 +25,15 @@ Le [sommaire](docs/specs/README.md) distingue les priorités des dépendances te
 La fiche individuelle (5 bis) et la comparaison libre partagent les [définitions des mesures](docs/usage.md#statistiques-et-comparaison). Les indicateurs restent neutres par défaut.
 
 ## Mesures de référence
+
+**Hooks Claude Code.** [Mesure reproductible](scripts/measure-hooks.py) sur Linux x86-64, Python 3.12.14, 30 événements fictifs par condition et par projet. Durée médiane du processus complet, lancement de Python inclus. Le harness lance la commande en asynchrone. Sans installation, aucun processus ni dépôt. Le projet non autorisé ne reçoit aucun octet.
+
+| État | Sans lecteur | Relecture simulée entre les appels | Dépôts par série | Octets par série |
+| --- | ---: | ---: | ---: | ---: |
+| Suspendu, commande encore installée | 38,111 ms | 26,425 ms | 0 | 0 |
+| Actif | 31,554 ms | 21,332 ms | 30 | 2 220 |
+
+Chemin de dépôt indisponible, un appel par condition terminé en 28,061 et 19,862 ms. Les variations entre séries ne permettent pas de conclure à un gain. La simulation lit le JSONL entre deux appels. Le [scénario GPUI](src/ui/sessions/interaction.rs) chronomètre aussi l’adaptateur actif puis suspendu avec la fenêtre de test ouverte. Ces durées et la latence perçue dans Claude Code restent à relever.
 
 ### Tâche 10
 
