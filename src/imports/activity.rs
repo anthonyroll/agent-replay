@@ -543,9 +543,7 @@ impl Request {
                     ""
                 };
                 if let Some(stream) = journal.threads.get_mut(id) {
-                    if source.kind == Kind::Claude {
-                        hooks.capture(stream.agent, stream.position + 1, event);
-                    }
+                    hooks.capture(stream.agent, stream.position + 1, event);
                     stream.push(source.kind, event, &mut self.trace);
                 }
                 true

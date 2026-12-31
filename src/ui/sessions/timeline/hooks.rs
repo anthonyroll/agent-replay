@@ -1,6 +1,9 @@
 use super::{AgentReplay, Palette, Timeline, history, row};
 use crate::{
-    imports::activity::corrections::{Choice, Hook, Profile, Review, State},
+    imports::{
+        Harness,
+        activity::corrections::{Choice, Hook, Profile, Review, State},
+    },
     ui::{reader, time},
 };
 use gpui_kit::{
@@ -181,9 +184,9 @@ impl Panel {
         if let Some(path) = &profile.project {
             content = content.child(p.status(
                 "hooks-project",
-                format!("Claude Code · {path} · répertoire exact"),
+                format!("{} · {path} · répertoire exact", profile.harness.label()),
             ));
-            for hook in Hook::ALL {
+            for &hook in profile.hooks() {
                 let state = review.state(hook);
                 let mut controls = row().gap_2().child(button(
                     format!("hooks-{hook:?}"),
@@ -210,21 +213,39 @@ impl Panel {
                         cx,
                     ));
                 }
-                content = content
-                    .child(controls.child(p.note(format!("{hook:?} · {}", hook.description()))));
+                content = content.child(controls.child(p.note(format!(
+                    "{} · {}",
+                    hook.name(profile.harness),
+                    hook.description()
+                ))));
             }
-            content = content.child(p.note("Activez puis ajoutez vous-même le hook choisi dans .claude/settings.local.json avec async et la commande python3 -IS /chemin/claude-hook.py (scripts, voir docs/usage.md). Suspendre arrête les dépôts. Après Retirer, supprimez la commande."))
+            let setup = match profile.harness {
+                Harness::Claude => {
+                    ".claude/settings.local.json · async · python3 -IS /chemin/claude-hook.py"
+                }
+                Harness::Codex => {
+                    ".codex/hooks.json · async · python3 -IS /chemin/claude-hook.py codex"
+                }
+                Harness::Copilot => {
+                    ".github/hooks/agent-replay.json · timeoutSec 2 · python3 -IS /chemin/claude-hook.py copilot NOM_DU_HOOK"
+                }
+                Harness::Antigravity => unreachable!(),
+            };
+            content = content
+                .child(p.note("Activez le hook puis ajoutez sa commande aux réglages locaux du projet. Voir les exemples dans docs/usage.md."))
+                .child(p.note(setup))
+                .child(p.note("Suspendre arrête les dépôts. Après Retirer, supprimez la commande."))
                 .child(p.note("Dépôt local · heure, type, session et identifiant d’appel si disponible. Aucun texte collecté. Les choix humains restent hors index et hors export."));
         } else {
-            content = content.child(p.note("Source incompatible · ouvrez une session principale Claude Code sous Linux ou WSL avec un seul répertoire identifié. Marquage manuel disponible."));
+            content = content.child(p.note("Source incompatible · ouvrez une session principale native Codex, Copilot CLI ou Claude Code sous Linux ou WSL avec un seul répertoire identifié. Marquage manuel disponible."));
         }
         if review.coverage.is_empty() {
             content = content.child(p.note("Couverture inconnue · aucun relevé rapproché."));
         }
         for c in review.coverage.values() {
             content = content.child(p.note(format!(
-                "{:?} · {} relevé(s) rapproché(s) · {} → {}",
-                c.hook,
+                "{} · {} relevé(s) rapproché(s) · {} → {}",
+                c.hook.name(profile.harness),
                 c.count,
                 time::precise(c.first.into(), zone),
                 time::precise(c.last.into(), zone)
