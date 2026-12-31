@@ -5,8 +5,10 @@
   when investigating import formats, validating metrics or
   diagnosing parsing issues.
 - Only access logs relevant to the current task.
-- Prefer local scripts that extract schemas, field names,
-  types and aggregated statistics.
+- Use [the local inspector](docs/inspection-journaux.md) with
+  `python3 -IS scripts/inspect-logs.py --summary` and explicit
+  relevant paths. Only share allowlisted schemas and aggregates.
+  Never print raw logs, indexes or private reports.
 - Never expose raw prompts, source code, credentials,
   tool outputs or personal information to the model.
 - Never commit, upload, export or modify real logs.

@@ -1,493 +1,651 @@
 #!/usr/bin/env python3
-"""Read-only, privacy-preserving inspection of local agent logs."""
-
-from __future__ import annotations
-
+"""Diagnostic local des schémas JSONL. Voir docs/inspection-journaux.md."""
 import argparse
-import hashlib
-import json
-import re
-import sys
 from collections import Counter, defaultdict
+from contextlib import contextmanager
+import json
+import os
 from pathlib import Path
-from typing import Iterable, Iterator
+import re
+import stat
+import sys
 
+MAX_LINE = 8 * 1024 * 1024
+MAX_INDEX = 32 * 1024 * 1024
+MAX_TOKEN = 2**64 - 1
+INDEX_FORMAT = 9  # src/imports/index.rs
 
-EXTENSIONS = {".json", ".jsonl", ".ndjson"}
-VERSION_KEYS = re.compile(
-    r"(?:^|[_.-])(version|copilot.?version|codex.?version|claude.?version)$",
-    re.IGNORECASE,
-)
-METRIC_PARTS = re.compile(
-    r"(usage|tokens?|input|output|cache|cost|latency|duration|elapsed|model|count|rate|bytes?|price)",
-    re.IGNORECASE,
-)
-SAFE_VERSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.+-]{0,63}")
-SESSION_KEYS = {
-    "sessionid",
-    "session_id",
-    "threadid",
-    "thread_id",
-    "conversationid",
-    "conversation_id",
+# Liste fermée : même un nom de clé ou un type d'événement peut être un secret.
+EVENTS = {
+    "unknown": [],
+    "codex": """session_meta turn_context event_msg response_item compacted
+        thread.started turn.started turn.completed turn.failed item.started
+        item.completed item.updated error""".split(),
+    "copilot": """session.start session.resume session.shutdown session.usage_info
+        session.usage_checkpoint session.error session.model_change session.compaction_start
+        session.compaction_complete session.skills_loaded session.tool_baseline
+        assistant.turn_start assistant.turn_end assistant.message assistant.usage
+        user.message tool.execution_start tool.execution_complete skill.invoked
+        subagent.started subagent.completed subagent.failed""".split(),
+    "claude": "user assistant system summary progress file-history-snapshot custom-title".split(),
+    "antigravity": "USER_INPUT PLANNER_RESPONSE CODE_ACTION RUN_COMMAND GENERIC".split(),
 }
-PARSE_ERROR = object()
+SUBTYPES = """token_count task_started task_complete turn_started turn_completed
+    context_compacted context_compaction compact_boundary message function_call
+    function_call_output custom_tool_call custom_tool_call_output exec_command_end
+    patch_apply_end mcp_tool_call_begin mcp_tool_call_end error""".split()
+USAGE = """input_tokens output_tokens total_tokens cached_input_tokens cache_write_input_tokens
+    reasoning_output_tokens cache_read_input_tokens cache_creation_input_tokens billed_tokens"""
+# Seuls ces objets structurels sont parcourus. Les textes et cartes
+# dynamiques (arguments, outils, chemins, modèles...) restent opaques.
+SCHEMA = {
+    "": """type subtype timestamp created_at version id sessionId agentId isSidechain
+        thread_id message payload data usage model step_index tool_calls input_tokens output_tokens""",
+    "payload": """type id thread_id model cli_version timestamp turn_id call_id success status info
+        usage pre_compaction_tokens post_compaction_tokens""",
+    "payload.info": """context_tokens model_context_window total_token_usage
+        last_token_usage last_usage_includes_reasoning""",
+    "payload.info.total_token_usage": USAGE,
+    "payload.info.last_token_usage": USAGE,
+    "payload.usage": USAGE,
+    "usage": USAGE,
+    "message": "id model role usage content",
+    "message.usage": USAGE,
+    "message.content[]": "type id role",
+    "data": """sessionId timestamp model version copilotVersion turnId toolCallId success
+        tokenLimit currentTokens systemTokens conversationTokens toolDefinitionsTokens
+        messagesLength isInitial inputTokens outputTokens billedTokens cacheReadTokens
+        cacheWriteTokens preCompactionTokens postCompactionTokens modelMetrics""",
+}
+SCHEMA = {path: set(fields.split()) for path, fields in SCHEMA.items()}
+TYPES = {dict: "object", list: "array", str: "string", bool: "boolean",
+         int: "integer", float: "number", type(None): "null"}
 
 
-def json_type(value: object) -> str:
-    if value is None:
-        return "null"
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, int) or isinstance(value, float):
-        return "number"
-    if isinstance(value, str):
-        return "string"
-    if isinstance(value, list):
-        return "array"
-    if isinstance(value, dict):
-        return "object"
-    return type(value).__name__
+def obj(value):
+    return value if isinstance(value, dict) else {}
 
 
-def safe_field_key(key: object) -> str:
-    text = str(key)
-    if (
-        "/" in text
-        or "\\" in text
-        or text.startswith(".")
-        or re.search(r"\s", text)
-        or len(text) > 128
-    ):
-        return "<dynamic-field>"
-    return text
+def number(value):
+    return type(value) is int and 0 <= value <= MAX_TOKEN
 
 
-class Schema:
-    def __init__(self) -> None:
-        self.count = 0
-        self.presence: Counter[str] = Counter()
-        self.types: dict[str, set[str]] = defaultdict(set)
-        self.versions: Counter[str] = Counter()
-
-    def add(self, value: object) -> None:
-        self.count += 1
-        self._visit(value, "")
-
-    def _visit(self, value: object, prefix: str) -> None:
-        kind = json_type(value)
-        if prefix:
-            self.presence[prefix] += 1
-            self.types[prefix].add(kind)
-
-        if isinstance(value, dict):
-            for key, child in value.items():
-                safe_key = safe_field_key(key)
-                path = f"{prefix}.{safe_key}" if prefix else safe_key
-                self._visit(child, path)
-        elif isinstance(value, list):
-            for child in value:
-                item_path = f"{prefix}[]" if prefix else "[]"
-                self._visit(child, item_path)
-
-    def report(self) -> dict[str, object]:
-        fields = {}
-        for path in sorted(self.presence):
-            fields[path] = {
-                "presence": round(100 * self.presence[path] / self.count, 2),
-                "types": sorted(self.types[path]),
-            }
-        return {"records": self.count, "fields": fields}
+def event_name(harness, row):
+    name = row.get("type")
+    if name not in EVENTS[harness]:
+        return "other"
+    if name in ("event_msg", "response_item"):
+        sub = obj(row.get("payload")).get("type")
+        return name + "." + (sub if sub in SUBTYPES else "other")
+    if name == "system" and row.get("subtype") == "compact_boundary":
+        return "system.compact_boundary"
+    return name
 
 
-def iter_records(path: Path, max_records: int) -> Iterator[tuple[int, object]]:
-    if path.name == "-" or not path.exists():
-        return
-    try:
-        with path.open("r", encoding="utf-8") as handle:
-            if path.suffix.lower() in {".jsonl", ".ndjson"}:
-                for line_number, line in enumerate(handle, 1):
-                    if not line.strip():
-                        continue
-                    try:
-                        yield line_number, json.loads(line)
-                    except json.JSONDecodeError:
-                        yield line_number, PARSE_ERROR
-                        continue
-            else:
-                try:
-                    value = json.load(handle)
-                except json.JSONDecodeError:
-                    yield 1, PARSE_ERROR
-                    return
-                if isinstance(value, list):
-                    for index, item in enumerate(value):
-                        if index >= max_records:
-                            return
-                        yield index + 1, item
-                else:
-                    yield 1, value
-    except (OSError, UnicodeDecodeError):
-        return
-
-
-def iter_files(paths: Iterable[Path], max_files: int) -> Iterator[Path]:
-    yielded = 0
-    for supplied in paths:
-        if yielded >= max_files:
-            return
-        if supplied == Path("-"):
+def fields(row, path=""):
+    unknown = False
+    for key, value in row.items():
+        if key not in SCHEMA[path]:
+            unknown = True
             continue
-        if supplied.is_file():
-            if supplied.suffix.lower() in EXTENSIONS:
-                yield supplied
-                yielded += 1
-        elif supplied.is_dir():
-            for candidate in sorted(supplied.rglob("*")):
-                if yielded >= max_files:
-                    return
-                if candidate.is_file() and candidate.suffix.lower() in EXTENSIONS:
-                    yield candidate
-                    yielded += 1
+        child = path + "." + key if path else key
+        yield child, TYPES[type(value)]
+        if child in SCHEMA and isinstance(value, dict):
+            yield from fields(value, child)
+        if child + "[]" in SCHEMA and isinstance(value, list):
+            for item in value:
+                if isinstance(item, dict):
+                    yield from fields(item, child + "[]")
+    if unknown:
+        yield (path + "." if path else "") + "*", "masked"
 
 
-def detect_harness(record: object) -> str:
-    if not isinstance(record, dict):
-        return "unknown"
-    if "resourceSpans" in record or "scopeSpans" in record or "spans" in record:
+@contextmanager
+def open_local(path):
+    # Ouvrir chaque composant relativement au descripteur du parent déjà vérifié.
+    if ".." in path.parts or not path.name or os.name != "posix":
+        raise ValueError
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    directory = os.open(path.anchor or ".", flags | os.O_DIRECTORY)
+    try:
+        for part in path.parts[int(path.is_absolute()):-1]:
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        if not stat.S_ISREG(os.stat(path.name, dir_fd=directory, follow_symlinks=False).st_mode):
+            raise ValueError
+        fd = os.open(path.name, flags | os.O_NONBLOCK, dir_fd=directory)
+    finally:
+        os.close(directory)
+    with os.fdopen(fd, "rb") as stream:
+        before = os.fstat(fd)
+        if not stat.S_ISREG(before.st_mode):
+            raise ValueError
+        yield stream, before
+        if stamp(before) != stamp(os.fstat(fd)):
+            raise ValueError
+
+
+def stamp(info):
+    return dict(device=info.st_dev, inode=info.st_ino, size=info.st_size,
+                modified=list(divmod(info.st_mtime_ns, 10**9)),
+                changed=list(divmod(info.st_ctime_ns, 10**9)))
+
+
+def reject(_):
+    raise ValueError
+
+
+def unique(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError
+        result[key] = value
+    return result
+
+
+def decode(raw):
+    return json.loads(raw.decode("utf-8"), parse_constant=reject, object_pairs_hook=unique)
+
+
+def rows(stream, skipped, suffix):
+    if suffix == ".json":
+        raw = stream.read(MAX_LINE + 1)
+        if len(raw) > MAX_LINE:
+            skipped["oversized"] += 1
+            return
+        try:
+            value = decode(raw)
+        except (ValueError, RecursionError):
+            skipped["invalid"] += 1
+            return
+        for row in value if isinstance(value, list) else [value]:
+            if isinstance(row, dict):
+                yield row
+            else:
+                skipped["invalid"] += 1
+        return
+    while line := stream.readline(MAX_LINE + 1):
+        if len(line) > MAX_LINE:
+            skipped["oversized"] += 1
+            while line and not line.endswith(b"\n"):
+                line = stream.readline(MAX_LINE + 1)
+            continue
+        if not line.strip():
+            continue
+        try:
+            row = decode(line)
+            if not isinstance(row, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            skipped["invalid"] += 1
+            continue
+        yield row
+
+
+class Usage:
+    """Référence indépendante pour les seuls compteurs comparables du fichier."""
+
+    def __init__(self):
+        self.seen = {}
+        self.totals = None
+        self.mode = None
+        self.uncertain = False
+
+    def observe(self, name, row):
+        payload = obj(row.get("payload"))
+        data = obj(row.get("data"))
+        keys = ("input_tokens", "output_tokens")
+        identity = None
+        if name == "event_msg.token_count":
+            info = obj(payload.get("info"))
+            if not info:
+                return
+            usage = obj(info.get("total_token_usage"))
+        elif name == "turn.completed":
+            usage = obj(row.get("usage", payload.get("usage")))
+        elif name == "assistant":
+            message = obj(row.get("message"))
+            identity = message.get("id")
+            usage = obj(message.get("usage"))
+            keys += ("cache_read_input_tokens", "cache_creation_input_tokens")
+            if not row.get("sessionId") or not identity:
+                self.uncertain = True
+        elif name == "assistant.usage" and not row.get("agentId"):
+            identity = row.get("id")
+            usage = data
+            keys = ("inputTokens", "outputTokens")
+        elif name == "PLANNER_RESPONSE":
+            usage = row
+        else:
+            if name == "session.shutdown" and data.get("modelMetrics"):
+                self.uncertain = True  # Bilan final potentiellement agrégé.
+            return
+
+        values = tuple(usage.get(key) for key in keys)
+        if not all(map(number, values)) or self.mode not in (None, name):
+            self.uncertain = True
+            return
+        self.mode = name
+        if identity:
+            if not isinstance(identity, str) or len(identity) > 256:
+                self.uncertain = True
+                return
+            if identity in self.seen:
+                self.uncertain |= self.seen[identity] != values
+                return
+            self.seen[identity] = values
+        incoming, outgoing, *cache = values
+        pair = incoming + sum(cache), outgoing
+        if self.totals is None:
+            self.totals = pair
+        elif name == "event_msg.token_count":
+            self.uncertain |= any(a < b for a, b in zip(pair, self.totals))
+            self.totals = pair
+        else:
+            self.totals = tuple(a + b for a, b in zip(pair, self.totals))
+        self.uncertain |= not all(map(number, self.totals))
+
+
+def read_index(path, harness):
+    with open_local(path) as (stream, info):
+        if info.st_size > MAX_INDEX:
+            raise ValueError
+        raw = stream.read(MAX_INDEX + 1)
+        if len(raw) != info.st_size:
+            raise ValueError
+        index = obj(decode(raw))
+    parts = index.get("contributions")
+    if index.get("format") != INDEX_FORMAT or not isinstance(parts, list):
+        raise ValueError
+    # Vérifier le même checksum que le cache Rust. Jamais de lecture des chemins décrits.
+    checksum = 0xcbf29ce484222325
+    for byte in json.dumps(parts, ensure_ascii=False, separators=(",", ":")).encode():
+        checksum = (checksum ^ byte) * 0x100000001b3 & MAX_TOKEN
+    if checksum != index.get("checksum"):
+        raise ValueError
+    by_path = defaultdict(list)
+    for part in parts:
+        files = obj(part).get("files")
+        if not isinstance(files, list) or len(files) != 1:
+            continue
+        source = obj(files[0])
+        if source.get("kind") == harness.capitalize() and isinstance(source.get("path"), str):
+            by_path[source["path"]].append((source, part))
+    return by_path
+
+
+def compare(index, path, info, usage, skipped):
+    matches = index.get(str(path.absolute()), [])
+    if len(matches) != 1:
+        return "missing" if not matches else "ambiguous"
+    source, part = matches[0]
+    if obj(source.get("stamp")).get("File") != stamp(info):
+        return "stale"
+    sessions = part.get("sessions")
+    if skipped or not isinstance(sessions, list) or len(sessions) != 1 or part.get("warnings"):
+        return "incomplete"
+    if usage.uncertain or usage.totals is None:
+        return "unverifiable"
+    stats = obj(obj(sessions[0]).get("stats"))
+    if stats.get("incomplete") or stats.get("ambiguous_usage"):
+        return "incomplete"
+    metrics = [obj(stats.get(k)) for k in ("input", "output")]
+    values = tuple(m.get("value") for m in metrics)
+    if not all(map(number, values)):
+        return "unverifiable"
+    partial = any(m.get("partial") is not False for m in metrics)
+    return ("partial_" if partial else "") + ("match" if values == usage.totals else "difference")
+
+
+def signals(name, row):
+    """Présence d'un signal dans un fichier, sans conclure à sa complétude."""
+    payload = obj(row.get("payload"))
+    data = obj(row.get("data"))
+    usage = {}
+    if name == "event_msg.token_count":
+        info = obj(payload.get("info"))
+        if number(info.get("model_context_window")):
+            yield "context_capacity"
+        if number(info.get("context_tokens")):
+            yield "context_reading"
+        for key in ("last_token_usage", "total_token_usage"):
+            if number(obj(info.get(key)).get("input_tokens")):
+                yield key
+        usage = obj(info.get("total_token_usage"))
+    elif name == "turn.completed":
+        usage = obj(row.get("usage", payload.get("usage")))
+    elif name == "session.usage_info":
+        if number(data.get("currentTokens")):
+            yield "context_reading"
+            if data.get("isInitial") is True:
+                yield "initial_context"
+        if number(data.get("tokenLimit")):
+            yield "context_capacity"
+    elif name == "assistant":
+        usage = obj(obj(row.get("message")).get("usage"))
+    elif name == "assistant.usage":
+        usage = {"input_tokens": data.get("inputTokens"), "output_tokens": data.get("outputTokens")}
+    elif name == "PLANNER_RESPONSE":
+        usage = row
+    for key in ("input_tokens", "output_tokens", "cache_read_input_tokens",
+                "cache_creation_input_tokens", "cached_input_tokens", "cache_write_input_tokens"):
+        if number(usage.get(key)):
+            yield key
+    for key in ("preCompactionTokens", "postCompactionTokens"):
+        if name in ("session.compaction_start", "session.compaction_complete") and number(data.get(key)):
+            yield key
+    if name in ("compacted", "event_msg.context_compacted", "response_item.context_compaction",
+                "system.compact_boundary", "session.compaction_start", "session.compaction_complete"):
+        yield "compaction_marker"
+
+
+def detect(row):
+    for harness, names in EVENTS.items():
+        if row.get("type") in names:
+            return harness
+    if any(key in row for key in ("resourceSpans", "scopeSpans", "spans")):
         return "copilot"
-    kind = record.get("type")
-    if kind == "session.start" or (
-        isinstance(kind, str) and kind.startswith(("session.", "tool.", "skill.", "subagent.", "permission.", "assistant."))
-    ):
-        return "copilot"
-    if kind in {"session_meta", "turn_context", "event_msg", "response_item", "thread.started", "item.completed"}:
-        return "codex"
-    if kind in {"user", "assistant", "system", "progress", "file-history-snapshot", "summary"}:
-        if "sessionId" in record or "message" in record:
-            return "claude"
-    if "role" in record and ("content" in record or "parts" in record):
+    if "role" in row and ("content" in row or "parts" in row):
         return "antigravity"
     return "unknown"
 
 
-def event_label(record: object) -> str:
-    if not isinstance(record, dict):
-        return "non-object"
-    top = record.get("type")
-    if isinstance(top, str):
-        payload = record.get("payload")
-        subtype = payload.get("type") if isinstance(payload, dict) else None
-        if subtype and top in {"event_msg", "response_item"}:
-            return f"{top}/{subtype}"
-        if top == "session.start" and isinstance(record.get("data"), dict):
-            return top
-        return top
-    if isinstance(record.get("role"), str):
-        return f"role/{record['role']}"
-    return "unknown"
-
-
-def walk(value: object) -> Iterator[tuple[str, object]]:
-    if isinstance(value, dict):
-        for key, child in value.items():
-            yield str(key), child
-            yield from walk(child)
-    elif isinstance(value, list):
-        for child in value:
-            yield from walk(child)
-
-
-def sanitized_version(value: object) -> str | None:
-    if not isinstance(value, (str, int, float)):
-        return None
-    text = str(value).strip()
-    match = SAFE_VERSION.fullmatch(text)
-    return match.group(0) if match else "<redacted>"
-
-
-def session_hashes(records: Iterable[object]) -> set[str]:
-    hashes = set()
-    for record in records:
-        for key, value in walk(record):
-            if key.lower().replace("-", "_") in SESSION_KEYS and isinstance(value, (str, int)):
-                text = str(value).strip()
-                if text:
-                    hashes.add(hashlib.sha256(text.encode("utf-8")).hexdigest())
-    return hashes
-
-
-def compare_results(result_path: Path, log_records: Iterable[object]) -> dict[str, object]:
-    result_records = []
-    parse_errors = 0
-    if result_path.is_file():
-        with result_path.open("r", encoding="utf-8") as handle:
-            if result_path.suffix.lower() in {".jsonl", ".ndjson"}:
-                for line in handle:
-                    if not line.strip():
-                        continue
-                    try:
-                        result_records.append(json.loads(line))
-                    except json.JSONDecodeError:
-                        parse_errors += 1
-            else:
-                try:
-                    value = json.load(handle)
-                    result_records = value if isinstance(value, list) else [value]
-                except json.JSONDecodeError:
-                    parse_errors += 1
-
-    result_ids = session_hashes(result_records)
-    log_ids = session_hashes(log_records)
-    return {
-        "parse_errors": parse_errors,
-        "reported_session_count": len(result_ids),
-        "log_session_count": len(log_ids),
-        "matched_session_count": len(result_ids & log_ids),
-        "result_only_session_count": len(result_ids - log_ids),
-        "log_only_session_count": len(log_ids - result_ids),
-    }
-
-
-def parser_warnings(harness: str, event_counts: Counter[str], schema: Schema) -> list[str]:
-    warnings = []
-    fields = set(schema.presence)
-    if harness == "copilot":
-        if "session.start" not in event_counts:
-            warnings.append("No session.start event; start model and session metadata may be missing.")
-        if not any(field.endswith("data.sessionId") or field.endswith("data.session_id") for field in fields):
-            warnings.append("No Copilot session identity field was observed.")
-    elif harness == "codex":
-        if "session_meta" not in event_counts and "thread.started" not in event_counts:
-            warnings.append("No Codex session_meta/thread.started event was observed.")
-        if not any(field.endswith("payload.id") or field.endswith("payload.thread_id") for field in fields):
-            warnings.append("No Codex thread identifier field was observed.")
-    elif harness == "claude":
-        if "user" not in event_counts and "assistant" not in event_counts:
-            warnings.append("No Claude user/assistant exchange event was observed.")
-        if not any(field.endswith("sessionId") or field.endswith("session_id") for field in fields):
-            warnings.append("No Claude session identity field was observed.")
-    return warnings
-
-
-def metric_report(schema: Schema) -> dict[str, object]:
-    metrics = {}
-    for path in sorted(schema.presence):
-        leaf = path.rsplit(".", 1)[-1].lower()
-        if METRIC_PARTS.search(leaf):
-            metrics[path] = {
-                "presence": round(100 * schema.presence[path] / schema.count, 2),
-                "types": sorted(schema.types[path]),
-            }
-    return metrics
-
-
-def text_output(report: dict[str, object]) -> None:
-    print("AgentReplay local log inspection")
-    print("Privacy: no raw prompts, source text, credentials or tool output values were emitted.")
-    print(f"Files inspected: {report['files_inspected']}")
-    print(f"Records inspected: {report['records_inspected']}")
-    print(f"Records unreadable: {report['unreadable_records']}")
-    print(f"Harnesses: {', '.join(report['harnesses']) or 'none detected'}")
-
-    print("\nEvent types:")
-    for harness, events in report["events"].items():
-        if not events:
-            continue
-        print(f"  {harness}:")
-        for name, count in sorted(events.items(), key=lambda item: (-item[1], item[0])):
-            print(f"    {name}: {count}")
-
-    print("\nJSON fields:")
-    for harness, schema in report["schemas"].items():
-        print(f"  {harness}:")
-        for name, details in schema["fields"].items():
-            print(
-                f"    {name}: {','.join(details['types'])} "
-                f"({details['presence']}% presence)"
-            )
-
-    print("\nAvailable metrics:")
-    for harness, metrics in report["metrics"].items():
-        print(f"  {harness}:")
-        if metrics:
-            for name, details in metrics.items():
-                print(
-                    f"    {name}: {','.join(details['types'])} "
-                    f"({details['presence']}% presence)"
-                )
+def files(paths):
+    for path in paths:
+        if ".." in path.parts or any(p.is_symlink() for p in (path, *path.parents)):
+            raise ValueError
+        if path.is_dir():
+            for root, dirs, names in os.walk(path, onerror=reject):
+                dirs.sort()
+                for name in sorted(names):
+                    candidate = Path(root) / name
+                    if candidate.suffix.lower() in (".jsonl", ".ndjson", ".json"):
+                        yield candidate
+        elif path.suffix.lower() in (".jsonl", ".ndjson", ".json"):
+            yield path
         else:
-            print("    none identified")
-
-    if report["versions"]:
-        print("\nDetected versions:")
-        for harness, versions in report["versions"].items():
-            for version, count in sorted(versions.items()):
-                print(f"  {harness} {version}: {count} records")
-
-    if report["format_diffs"]:
-        print("\nCross-version format differences:")
-        for harness, diffs in report["format_diffs"].items():
-            for diff in diffs:
-                print(f"  {harness} {diff}")
-
-    if report["warnings"]:
-        print("\nParser-format warnings:")
-        for harness, warnings in report["warnings"].items():
-            for warning in warnings:
-                print(f"  {harness}: {warning}")
-
-    if report["comparison"] is not None:
-        print("\nAgentReplay result comparison:")
-        comparison = report["comparison"]
-        for name, value in comparison.items():
-            print(f"  {name}: {value}")
+            raise ValueError
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Inspect local agent logs without exposing raw record values."
-    )
-    parser.add_argument(
-        "paths",
-        nargs="*",
-        type=Path,
-        help="Files or directories to inspect; defaults to the current directory.",
-    )
-    parser.add_argument(
-        "--harness",
-        choices=["auto", "copilot", "codex", "claude", "antigravity"],
-        default="auto",
-        help="Force a harness instead of detecting it per record.",
-    )
-    parser.add_argument("--json", action="store_true", help="Emit machine-readable JSON.")
-    parser.add_argument(
-        "--compare-results",
-        type=Path,
-        help="Compare session identities with an AgentReplay JSON or JSONL report.",
-    )
-    parser.add_argument("--max-files", type=int, default=1000)
-    parser.add_argument("--max-records", type=int, default=100000)
-    args = parser.parse_args()
+def version(row, name):
+    # Seules les métadonnées du client peuvent identifier une version.
+    if name == "session_meta":
+        value = obj(row.get("payload")).get("cli_version")
+    elif name == "session.start":
+        data = obj(row.get("data"))
+        value = data.get("copilotVersion", data.get("version"))
+    elif name in EVENTS["claude"] or name in EVENTS["antigravity"]:
+        value = row.get("version")
+    else:
+        return None
+    if isinstance(value, str) and re.fullmatch(r"v?\d{1,5}(?:\.\d{1,5}){1,2}", value, re.ASCII):
+        return tuple(map(int, value.lstrip("v").split(".")))
 
-    if args.max_files < 1 or args.max_records < 1:
-        parser.error("--max-files and --max-records must be positive")
 
-    paths = args.paths or [Path.cwd()]
-    files = list(iter_files(paths, args.max_files))
-
-    harness_schemas = defaultdict(Schema)
-    harness_events: dict[str, Counter[str]] = defaultdict(Counter)
-    harness_versions: dict[str, Counter[str]] = defaultdict(Counter)
-    harness_records: dict[str, list[object]] = defaultdict(list)
-    records_inspected = 0
-    unreadable_records = 0
-
-    for file in files:
-        record_index = 0
-        for line_number, record in iter_records(file, args.max_records - record_index):
-            if record_index >= args.max_records:
+def identity(row, name):
+    payload = obj(row.get("payload"))
+    if name == "session_meta":
+        value = payload.get("id")
+    elif name == "thread.started":
+        value = row.get("thread_id", payload.get("thread_id"))
+    elif name == "session.start":
+        value = obj(row.get("data")).get("sessionId")
+    elif row.get("isSidechain") is True:
+        value = row.get("agentId")
+    else:
+        for key in ("sessionId", "session_id", "threadId", "thread_id",
+                    "conversationId", "conversation_id", "thread"):
+            if key in row:
+                value = row[key]
                 break
-            record_index += 1
-            if record is PARSE_ERROR:
-                unreadable_records += 1
+        else:
+            return None
+    if isinstance(value, str) and 0 < len(value) <= 256:
+        return value
+
+
+class Schema:
+    def __init__(self):
+        self.count = 0
+        self.present = Counter()
+        self.types = defaultdict(Counter)
+
+    def add(self, observed):
+        self.count += 1
+        self.present.update({field for field, _ in observed})
+        for field, kind in observed:
+            self.types[field][kind] += 1
+
+    def report(self):
+        return {"records": self.count, "fields": {
+            k: dict(present=n, presence=round(100 * n / self.count, 2),
+                    types=sorted(self.types[k]), type_counts=self.types[k])
+            for k, n in self.present.items()
+        }}
+
+
+class Session:
+    def __init__(self):
+        self.usage = Usage()
+        self.ids = set()
+        self.compactions = 0
+        self.peak = None
+        self.pending = False
+
+    def observe(self, row, name):
+        key = identity(row, name)
+        if key:
+            self.ids.add(key)
+        if row.get("agentId") and name in EVENTS["copilot"]:
+            return
+        self.usage.observe(name, row)
+        data = obj(row.get("data"))
+        info = obj(obj(row.get("payload")).get("info"))
+        if name == "session.compaction_start":
+            self.pending = True
+        if name in ("session.compaction_complete", "system.compact_boundary", "compacted",
+                    "event_msg.context_compacted", "response_item.context_compaction"):
+            self.compactions += 1
+            self.pending = False
+        if name == "session.usage_info":
+            tokens = data.get("currentTokens")
+        elif name == "event_msg.token_count":
+            tokens = info.get("context_tokens")
+        elif name in ("session.compaction_start", "session.compaction_complete"):
+            for key in ("preCompactionTokens", "postCompactionTokens"):
+                if number(data.get(key)):
+                    self.peak = max(self.peak or 0, data[key])
+            return
+        else:
+            return
+        if number(tokens):
+            self.peak = max(self.peak or 0, tokens)
+
+    def reference(self, harness):
+        result = {"peak_context": self.peak}
+        if not self.usage.uncertain and self.usage.totals is not None:
+            result["input_tokens"], result["output_tokens"] = self.usage.totals
+        # Les notifications Codex d'un même compactage peuvent se recouvrir.
+        if harness in ("claude", "copilot") and not self.pending:
+            result["compactions"] = self.compactions
+        return result
+
+
+def compare_results(path, sessions, limit):
+    expected = {}
+    errors = Counter()
+    with open_local(path) as (stream, _):
+        for i, row in enumerate(rows(stream, errors, path.suffix.lower())):
+            if i >= limit:
+                raise ValueError
+            key = identity(row, "")
+            if key is None:
+                errors["no_identity"] += 1
+            elif key in expected:
+                expected[key] = None
+            else:
+                expected[key] = {k: row[k] for k in ("input_tokens", "output_tokens",
+                                                      "peak_context", "compactions") if k in row}
+    common = sessions.keys() & expected.keys()
+    checks = defaultdict(Counter)
+    ambiguous = 0
+    for key in common:
+        if sessions[key] is None or expected[key] is None:
+            ambiguous += 1
+            continue
+        for metric, value in expected[key].items():
+            reference = sessions[key].get(metric)
+            status = "unverifiable"
+            if number(reference) and number(value):
+                status = "match" if reference == value else "difference"
+            checks[metric][status] += 1
+    return dict(parse_errors=sum(errors.values()), reported_session_count=len(expected),
+                log_session_count=len(sessions), matched_session_count=len(common),
+                result_only_session_count=len(expected) - len(common),
+                log_only_session_count=len(sessions) - len(common),
+                ambiguous=ambiguous, metrics=checks)
+
+
+def inspect(args):
+    index = read_index(args.index, args.harness) if args.index else None
+    sessions, seen = {}, set()
+    overall = defaultdict(Schema)
+    groups = defaultdict(lambda: defaultdict(Schema))
+    versions = defaultdict(Counter)
+    signatures = defaultdict(lambda: defaultdict(set))
+    coverage = defaultdict(Counter)
+    skipped, checks = Counter(), Counter()
+    count = 0
+    truncated = False
+    excluded = {p.absolute() for p in (args.index, args.compare_results) if p}
+    for path in files(args.paths):
+        if path.absolute() in excluded:
+            continue
+        if len(seen) >= args.max_files or count >= args.max_records:
+            truncated = True
+            break
+        errors = Counter()
+        session = Session()
+        detected = set()
+        available = defaultdict(set)
+        file_versions = defaultdict(set)
+        shapes = defaultdict(set)
+        with open_local(path) as (stream, info):
+            key = info.st_dev, info.st_ino
+            if key in seen:
                 continue
-            if records_inspected >= args.max_records:
-                break
-            records_inspected += 1
-            harness = args.harness if args.harness != "auto" else detect_harness(record)
-            harness_schemas[harness].add(record)
-            harness_events[harness][event_label(record)] += 1
-            harness_records[harness].append(record)
+            seen.add(key)
+            for row in rows(stream, errors, path.suffix.lower()):
+                if count >= args.max_records:
+                    truncated = True
+                    errors["truncated"] += 1
+                    break
+                count += 1
+                h = detect(row) if args.harness == "auto" else args.harness
+                name = event_name(h, row)
+                detected.add(h)
+                observed = set(fields(row))
+                groups[h][name].add(observed)
+                overall[h].add(observed)
+                shapes[h].update(f"{name}/{p}:{t}" for p, t in observed)
+                v = version(row, name)
+                if v:
+                    file_versions[h].add(v)
+                available[h].update(signals(name, row))
+                if args.compare_results or index is not None:
+                    session.observe(row, name)
 
-            if isinstance(record, dict):
-                for key, value in walk(record):
-                    if key.lower().replace("-", "_").endswith("version") or VERSION_KEYS.search(key):
-                        version = sanitized_version(value)
-                        if version:
-                            harness_versions[harness][version] += 1
+        skipped.update(errors)
+        for h in detected:
+            coverage[h].update(available[h])
+            choices = file_versions[h]
+            if len(choices) == 1:
+                v = next(iter(choices))
+                if len(signatures[h]) >= 64 and v not in signatures[h]:
+                    raise ValueError
+                signatures[h][v].update(shapes[h])
+                versions[h][v] += 1
+            else:
+                versions[h]["mixed" if choices else "unknown"] += 1
+        if args.compare_results:
+            for sid in session.ids:
+                ref = None
+                if not errors and len(session.ids) == len(detected) == 1 and sid not in sessions:
+                    ref = session.reference(next(iter(detected)))
+                sessions[sid] = ref
+        if index is not None:
+            status = compare(index, path, info, session.usage, errors)
+            checks["ambiguous" if len(session.ids) > 1 else status] += 1
 
+    if not seen:
+        raise ValueError
+    diffs = defaultdict(list)
+    for h, shapes in signatures.items():
+        ordered = sorted(shapes)
+        labels = {v: f"v{i}" for i, v in enumerate(ordered, 1)}
+        for v in ordered:
+            versions[h][labels[v]] = versions[h].pop(v)
+        for a, b in zip(ordered, ordered[1:]):
+            diffs[h].append({"from": labels[a], "to": labels[b],
+                             "added": sorted(shapes[b] - shapes[a]),
+                             "removed": sorted(shapes[a] - shapes[b])})
+    events = {h: {n: s.count for n, s in group.items()} for h, group in groups.items()}
+    schemas = {}
+    if not args.summary:
+        for h, group in groups.items():
+            schemas[h] = overall[h].report()
+            schemas[h]["by_event"] = {n: s.report() for n, s in group.items()}
     comparison = None
     if args.compare_results:
-        all_records = [
-            record
-            for records in harness_records.values()
-            for record in records
-        ]
-        comparison = compare_results(args.compare_results, all_records)
+        comparison = compare_results(args.compare_results, sessions, args.max_records)
+    warnings = []
+    if truncated:
+        warnings.append("Sample truncated. Counts describe only the inspected subset.")
+    if skipped or "unknown" in events or any("other" in group for group in events.values()):
+        warnings.append("Incomplete coverage. Check skipped records and unknown formats.")
+    for h, header in (("codex", {"session_meta", "thread.started"}), ("copilot", {"session.start"}),
+                      ("claude", {"user", "assistant"})):
+        if h in events and not header.intersection(events[h]):
+            warnings.append(f"{h}: expected session or message events missing.")
+    return dict(files_inspected=len(seen), records_inspected=count, unreadable_records=sum(skipped.values()),
+                skipped=skipped, harnesses=sorted(groups), events=events,
+                schemas=schemas, metrics=coverage, versions=versions,
+                format_diffs=diffs, warnings=warnings, comparison=comparison, index_checks=checks)
 
-    warnings = {}
-    format_diffs = {}
-    for harness, schema in harness_schemas.items():
-        parser_warning = parser_warnings(harness, harness_events[harness], schema)
-        if parser_warning:
-            warnings[harness] = parser_warning
 
-        by_version: dict[str, Schema] = {}
-        for record in harness_records[harness]:
-            version = "<unknown>"
-            if isinstance(record, dict):
-                for key, value in walk(record):
-                    if key.lower().replace("-", "_").endswith("version") or VERSION_KEYS.search(key):
-                        version = sanitized_version(value) or version
-                        break
-            by_version.setdefault(version, Schema()).add(record)
+class Parser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, "Invalid arguments. See --help.\n")
 
-        diffs = []
-        if len(by_version) > 1:
-            ordered = sorted(by_version)
-            baseline_name = ordered[0]
-            baseline = by_version[baseline_name]
-            for name in ordered[1:]:
-                schema_for_version = by_version[name]
-                added = sorted(set(schema_for_version.presence) - set(baseline.presence))
-                removed = sorted(set(baseline.presence) - set(schema_for_version.presence))
-                changed = sorted(
-                    path
-                    for path in set(baseline.types) & set(schema_for_version.types)
-                    if baseline.types[path] != schema_for_version.types[path]
-                )
-                if added or removed or changed:
-                    diffs.append(
-                        f"{baseline_name}->{name}: "
-                        f"{len(added)} added, {len(removed)} removed, {len(changed)} type changes"
-                    )
-        if diffs:
-            format_diffs[harness] = diffs
 
-    report = {
-        "files_inspected": len(files),
-        "records_inspected": records_inspected,
-        "unreadable_records": unreadable_records,
-        "harnesses": sorted(harness_schemas),
-        "events": {
-            harness: dict(events)
-            for harness, events in sorted(harness_events.items())
-        },
-        "schemas": {
-            harness: schema.report()
-            for harness, schema in sorted(harness_schemas.items())
-        },
-        "metrics": {
-            harness: metric_report(schema)
-            for harness, schema in sorted(harness_schemas.items())
-        },
-        "versions": {
-            harness: dict(sorted(versions.items()))
-            for harness, versions in sorted(harness_versions.items())
-        },
-        "format_diffs": format_diffs,
-        "warnings": warnings,
-        "comparison": comparison,
-    }
-
+def main():
+    parser = Parser(description=__doc__, allow_abbrev=False, prog="inspect-logs.py")
+    parser.add_argument("paths", type=Path, nargs="+")
+    parser.add_argument("--harness", choices=["auto", "codex", "copilot", "claude", "antigravity"],
+                        default="auto")
+    parser.add_argument("--max-files", type=int, default=1000)
+    parser.add_argument("--max-records", type=int, default=100000)
+    parser.add_argument("--compare-results", type=Path)
+    parser.add_argument("--index", type=Path)
+    parser.add_argument("--summary", action="store_true", help="omit per-event fields")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args()
+    if min(args.max_files, args.max_records) < 1 or (args.index and args.harness == "auto"):
+        parser.error("limits or harness")
+    report = inspect(args)
     if args.json:
-        json.dump(report, sys.stdout, ensure_ascii=False, indent=2)
-        sys.stdout.write("\n")
+        print(json.dumps(report, sort_keys=True))
     else:
-        text_output(report)
-    return 0
+        print("AgentReplay local log inspection")
+        for label, value in report.items():
+            if value or isinstance(value, int):
+                print(label.replace("_", " ").capitalize(), json.dumps(value, indent=2))
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    try:
+        main()
+    except (OSError, ValueError, RecursionError, OverflowError, MemoryError):
+        sys.exit("Inspection failed. Check local files, scope and index format.")
