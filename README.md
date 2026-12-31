@@ -34,4 +34,14 @@ The [user guide](docs/usage.md) explains how to import other logs,
 
 On the home screen (**Accueil**), **Vider le cache** clears the [local session indexes](docs/usage.md#index-local). The logs and preferences stay in place. The next refresh can rebuild the indexes.
 
+## Inspect real log structures locally
+
+The read-only inspection tool can summarize locally stored session formats without printing prompt text or tool output:
+
+```bash
+python3 scripts/inspect-logs.py --harness auto /path/to/relevant/log-directory
+```
+
+Use `--json` for machine-readable aggregated output and `--compare-results` to compare session identities from an AgentReplay JSON or JSONL report. The script reports event types, JSON schemas and field presence rates, version differences, harness metrics and parser-format warnings. Raw record values are not emitted. Never pass real logs to automated tests or CI.
+
 <a name="vérification"></a>[Run the tests](docs/usage.md#vérification) · [View the specifications](docs/specs/README.md)
