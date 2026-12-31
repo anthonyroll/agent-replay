@@ -1,5 +1,6 @@
 //! État de travail local. Le journal reste la seule source des faits.
 mod detection;
+mod edits;
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -20,18 +21,32 @@ pub(crate) enum Hook {
     PostToolUse,
     PostToolUseFailure,
     UserPromptSubmit,
+    PreToolUse,
 }
 
 impl Hook {
-    pub const ALL: [Self; 3] = [
+    const STANDARD: [Self; 3] = [
         Self::PostToolUse,
         Self::PostToolUseFailure,
         Self::UserPromptSubmit,
     ];
 
+    pub fn name(self, harness: Harness) -> &'static str {
+        match (harness, self) {
+            (Harness::Copilot, Self::PostToolUse) => "postToolUse",
+            (Harness::Copilot, Self::PostToolUseFailure) => "postToolUseFailure",
+            (Harness::Copilot, Self::UserPromptSubmit) => "userPromptSubmitted",
+            (_, Self::PreToolUse) => "PreToolUse",
+            (_, Self::PostToolUse) => "PostToolUse",
+            (_, Self::PostToolUseFailure) => "PostToolUseFailure",
+            (_, Self::UserPromptSubmit) => "UserPromptSubmit",
+        }
+    }
+
     pub fn description(self) -> &'static str {
         match self {
             Self::PostToolUse => "Éditions, inversions et reprises de sous-agent",
+            Self::PreToolUse => "Débuts d’appel pour vérifier les échecs dans le journal",
             Self::PostToolUseFailure => "Échecs identiques ou après compactage",
             Self::UserPromptSubmit => "Demandes répétées",
         }
@@ -116,6 +131,7 @@ fn hash(value: impl Hash) -> u64 {
 
 #[derive(Clone)]
 pub(crate) struct Profile {
+    pub harness: Harness,
     dir: PathBuf,
     pub project: Option<String>,
     session: String,
@@ -162,9 +178,18 @@ impl Profile {
     pub fn new(preferences: Option<&Path>, harness: Harness, root: &Session) -> Option<Self> {
         let dir = preferences?.with_file_name("hooks");
         // Jamais de rattachement manuel ni d'élargissement aux autres worktrees.
-        let project = (harness == Harness::Claude
-            && root.origin == Origin::Claude
+        let supported = matches!(
+            (harness, root.origin),
+            (Harness::Claude, Origin::Claude)
+                | (Harness::Copilot, Origin::Copilot)
+                | (
+                    Harness::Codex,
+                    Origin::Codex | Origin::Desktop | Origin::Cli
+                )
+        );
+        let project = (supported
             && root.native
+            && root.parent_id.is_none()
             && root.roots.len() == 1
             && identifier(&root.id)
             && root.roots.keys().all(|p| p.starts_with('/')))
@@ -177,8 +202,14 @@ impl Profile {
             root.roots.keys().collect::<Vec<_>>(),
         ));
         Some(Self {
+            harness,
+            // Les annotations et les dépôts Claude existants gardent leur emplacement.
             notes: dir.join(format!("annotations-{identity:016x}.json")),
-            dir,
+            dir: match harness {
+                Harness::Codex => dir.join("codex"),
+                Harness::Copilot => dir.join("copilot"),
+                _ => dir,
+            },
             project,
             session: root.id.clone(),
             agents: root
@@ -188,15 +219,29 @@ impl Profile {
                     (
                         a.id.clone(),
                         a.parent_id.as_ref() == Some(&root.id)
-                            && a.roots.keys().eq(root.roots.keys()),
+                            && (a.roots.keys().eq(root.roots.keys())
+                                || harness == Harness::Copilot && a.roots.is_empty()),
                     )
                 })
                 .collect(),
         })
     }
 
+    pub fn hooks(&self) -> &'static [Hook] {
+        match self.harness {
+            Harness::Codex => &[Hook::PostToolUse, Hook::PreToolUse, Hook::UserPromptSubmit],
+            Harness::Claude | Harness::Copilot => &Hook::STANDARD,
+            Harness::Antigravity => &[],
+        }
+    }
+
     fn config(&self) -> PathBuf {
-        self.dir.join("claude.json")
+        self.dir.join(match self.harness {
+            Harness::Codex => "codex.json",
+            Harness::Copilot => "copilot.json",
+            Harness::Claude => "claude.json",
+            Harness::Antigravity => unreachable!(),
+        })
     }
 
     pub fn configure(&self, hook: Hook, state: State) -> io::Result<()> {
@@ -205,6 +250,9 @@ impl Profile {
 
     fn configure_at(&self, hook: Hook, state: State, at: u64) -> io::Result<()> {
         let project = self.project.as_ref().ok_or(io::ErrorKind::InvalidInput)?;
+        if !self.hooks().contains(&hook) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let mut windows: Vec<Window> = load(&self.config())?;
         let current = windows
             .iter_mut()
@@ -277,8 +325,9 @@ pub(super) struct Input {
     profile: Option<Profile>,
     review: Review,
     records: HashMap<String, Vec<Record>>,
-    prompts: Vec<Record>,
-    patches: HashMap<(Option<usize>, usize), serde_json::Value>,
+    timed: Vec<Record>,
+    edits: Option<edits::Edits>,
+    commands: HashMap<(Option<usize>, usize), CommandExit>,
     unbound: HashSet<(Option<usize>, usize)>,
 }
 
@@ -305,13 +354,17 @@ impl Input {
             return Err(io::ErrorKind::InvalidData.into());
         }
         let mut budget = 16_u64 * 1024 * 1024;
-        for w in windows.into_iter().rev().filter(|w| w.project == project) {
+        for w in windows
+            .into_iter()
+            .rev()
+            .filter(|w| w.project == project && profile.hooks().contains(&w.hook))
+        {
             let path = profile
                 .dir
                 .join(format!("{}-{}.jsonl", w.start, profile.session));
             if let Ok(data) = bytes(&path, budget.min(4 * 1024 * 1024)) {
                 budget -= data.len() as u64;
-                self.ingest(&w, &data);
+                self.ingest(&w, &data, profile.harness);
             } else {
                 self.review.incomplete = true;
             }
@@ -321,7 +374,7 @@ impl Input {
         Ok(())
     }
 
-    fn ingest(&mut self, w: &Window, data: &[u8]) {
+    fn ingest(&mut self, w: &Window, data: &[u8], harness: Harness) {
         let until = w.end.unwrap_or_else(now);
         for line in data.split(|b| *b == b'\n').filter(|l| !l.is_empty()) {
             let Ok(mut r) = serde_json::from_slice::<Record>(line) else {
@@ -334,11 +387,18 @@ impl Input {
             r.start = w.start;
             r.until = until;
             match (&r.tool, r.hook) {
-                (None, Hook::UserPromptSubmit) => self.prompts.push(r),
+                (None, Hook::UserPromptSubmit) => self.timed.push(r),
+                (None, _) if harness == Harness::Copilot => self.timed.push(r),
                 (Some(id), hook) if hook != Hook::UserPromptSubmit && identifier(id) => {
                     self.records.entry(id.clone()).or_default().push(r);
                 }
-                _ => self.review.incomplete = true,
+                _ => {
+                    self.review.incomplete = true;
+                    continue;
+                }
+            }
+            if w.hook == Hook::PostToolUse {
+                self.edits.get_or_insert_default();
             }
         }
     }
@@ -349,36 +409,89 @@ impl Input {
         position: usize,
         event: &serde_json::Value,
     ) {
-        if self.records.is_empty() && self.prompts.is_empty() {
+        if self.records.is_empty() && self.timed.is_empty() {
             return;
         }
         let Some(profile) = &self.profile else { return };
-        if matches!(
-            event["type"].as_str(),
-            Some("assistant" | "user" | "system")
-        ) && (event["sessionId"].as_str() != Some(profile.session.as_str())
-            || event["cwd"]
+        let mismatch = match profile.harness {
+            Harness::Claude => {
+                matches!(
+                    event["type"].as_str(),
+                    Some("assistant" | "user" | "system")
+                ) && (event["sessionId"].as_str() != Some(profile.session.as_str())
+                    || event["cwd"]
+                        .as_str()
+                        .is_some_and(|p| Some(p) != profile.project.as_deref()))
+            }
+            Harness::Copilot => event["data"]["sessionId"]
                 .as_str()
-                .is_some_and(|p| Some(p) != profile.project.as_deref()))
-        {
+                .is_some_and(|id| id != profile.session),
+            Harness::Codex => event["payload"]["thread_id"].as_str().is_some_and(|id| {
+                id != agent
+                    .map_or(&profile.session, |i| &profile.agents[i].0)
+                    .as_str()
+            }),
+            Harness::Antigravity => return,
+        };
+        if mismatch {
             self.unbound.insert((agent, position));
             self.review.incomplete = true;
             return;
         }
-        let Some([result]) = event["message"]["content"].as_array().map(Vec::as_slice) else {
-            return;
-        };
-        if let Some(id) = result["tool_use_id"].as_str()
-            && self.records.contains_key(id)
-            && crate::imports::claude::patch(event).is_some()
+        if profile.harness == Harness::Codex
+            && event["type"] == "response_item"
+            && event["payload"]["type"] == "function_call_output"
+            && let Some(id) = event["payload"]["call_id"].as_str()
+            && self
+                .records
+                .get(id)
+                .is_some_and(|records| records.iter().any(|r| r.hook == Hook::PreToolUse))
+            && let Some(output) = event["payload"]["output"].as_str()
+            && let Some(exit) = CommandExit::parse(output)
         {
-            let result = &event["toolUseResult"];
-            self.patches.insert(
-                (agent, position),
-                serde_json::json!({
-                    "filePath": result["filePath"], "structuredPatch": result["structuredPatch"],
-                }),
-            );
+            self.commands.insert((agent, position), exit);
         }
+        if let Some(edits) = &mut self.edits {
+            edits.capture(profile.harness, agent, position, event);
+        }
+    }
+}
+
+// Certains rollouts ne contiennent pas exec_command_end. Lire uniquement
+// l'en-tête produit par Codex, jamais un code cité dans la sortie de l'outil.
+struct CommandExit {
+    success: bool,
+    error: Option<String>,
+}
+
+impl CommandExit {
+    fn parse(output: &str) -> Option<Self> {
+        let (header, body) = output.split_once("\nOutput:\n")?;
+        let mut lines = header.lines().peekable();
+        let _ = lines.next_if(|line| line.starts_with("Chunk ID: "));
+        lines
+            .next()?
+            .strip_prefix("Wall time: ")?
+            .strip_suffix(" seconds")?
+            .parse::<f64>()
+            .ok()?;
+        let code = lines
+            .next()?
+            .strip_prefix("Process exited with code ")?
+            .parse::<i32>()
+            .ok()?;
+        if let Some(line) = lines.next() {
+            line.strip_prefix("Original token count: ")?
+                .parse::<u64>()
+                .ok()?;
+        }
+        if lines.next().is_some() {
+            return None;
+        }
+        Some(Self {
+            success: code == 0,
+            error: (code != 0 && !body.trim().is_empty() && body.len() <= 4096)
+                .then(|| format!("{code}\n{body}")),
+        })
     }
 }

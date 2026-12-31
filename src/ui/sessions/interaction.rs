@@ -6123,3 +6123,72 @@ async fn hooks_are_independent_and_a_confirmed_sequence_survives_suspension(
     })
     .unwrap();
 }
+
+#[gpui_kit::test]
+async fn hooks_use_the_native_project_and_event_for_codex_and_copilot(cx: &mut TestAppContext) {
+    use crate::imports::activity::corrections::tests::native;
+    use serde_json::json;
+
+    let dir = crate::imports::Fixtures::new();
+    let (handle, view) = open_fixture(cx, 1280., 1100., Appearance::default(), 0).await;
+    for (harness, name, hook, request) in [
+        (
+            Harness::Codex,
+            "codex",
+            "PreToolUse",
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"exemple"}}),
+        ),
+        (
+            Harness::Copilot,
+            "copilot",
+            "PostToolUseFailure",
+            json!({"type":"user.message","data":{"content":"exemple"}}),
+        ),
+    ] {
+        let (library, _) = native(&dir.0, harness, vec![(1, request)]);
+        let config = dir.0.join(format!("agent-replay/hooks/{name}/{name}.json"));
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |v, _| {
+                v.preferences = Some(dir.0.join("agent-replay/appearance.json"));
+                v.browser(harness).replace_library(library);
+            });
+            window.render_frame(cx);
+            click_label(window, "Accueil", cx);
+            click_label(window, harness.label(), cx);
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let click = |cx: &mut TestAppContext, id: &'static str| {
+            cx.update_window(handle, |_, window, cx| {
+                window.render_frame(cx);
+                window.click(id, cx);
+            })
+            .unwrap();
+            cx.run_until_parked();
+        };
+        click(cx, "timeline-expand");
+        click(cx, "timeline-hooks");
+        assert!(!config.exists());
+        cx.update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            let label = window.find("hooks-project").label().unwrap().to_owned();
+            assert!(label.contains(harness.label()) && label.contains("/demo/a"));
+            window.click(
+                if harness == Harness::Codex {
+                    "hooks-PreToolUse"
+                } else {
+                    "hooks-PostToolUseFailure"
+                },
+                cx,
+            );
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let settings: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(config).unwrap()).unwrap();
+        assert_eq!(settings[0]["hook"], hook);
+        assert_eq!(settings[0]["project"], "/demo/a");
+        click(cx, "hooks-back");
+        click(cx, "timeline-expand");
+    }
+}

@@ -62,13 +62,24 @@ Pour consulter les réglages, saisis le chemin local absolu d’un fichier texte
 
 Dans la synthèse d’un fil, clique sur **Repères**. Tu peux **Marquer manuellement** l’événement au curseur, y compris sans hook. Pour revenir à un événement, clique sur son numéro. Pour une détection, examine les étapes puis choisis **Confirmer** ou **Écarter**. Tu peux annuler ce choix. Une répétition peut être volontaire et la chronologie seule ne permet pas d’attribuer un échec au compactage.
 
-### Autoriser un hook Claude Code
+### Autoriser un hook pour Claude Code, Codex ou Copilot CLI
 
-Aucun hook n’est installé ou autorisé par défaut. Le mode détaillé et la restauration des préférences ne transmettent aucune autorisation. L’adaptateur vise les sessions Claude Code natives sous Linux ou WSL avec Python 3, dans le même environnement que le lecteur. Ouvre la session principale. Un seul répertoire de travail absolu doit être attesté. Vérifie le chemin exact affiché, indépendant des rattachements manuels et des regroupements de worktrees. Les autres harness, les exports seuls, les chemins Windows natifs et les répertoires ambigus ne permettent pas cette collecte.
+Aucun hook n’est installé ou autorisé par défaut. Le mode détaillé et la restauration des préférences ne transmettent aucune autorisation. La collecte requiert une session principale native sous Linux ou WSL et Python 3 dans le même environnement que le lecteur. Les exports seuls, les chemins Windows natifs et les répertoires ambigus restent incompatibles.
 
-1. Clique sur **Activer** pour le hook souhaité. Cette autorisation locale ne modifie aucun fichier du harness.
-2. Place [claude-hook.py](../scripts/claude-hook.py) dans un emplacement de confiance. Dans les réglages locaux du projet, ajoute toi-même une entrée à `.claude/settings.local.json`. Adapte le chemin absolu et conserve les entrées existantes. Cet exemple autorise uniquement les notifications d’échec si **PostToolUseFailure** est actif.
-3. Vérifie dans Claude Code que la commande est reconnue et que ta version prend en charge les [hooks asynchrones](https://code.claude.com/docs/en/hooks). Après la session, actualise la bibliothèque et ouvre **Repères**. **Relire** recharge les relevés pour le journal affiché.
+1. Ouvre **Repères** et vérifie l’outil et le répertoire exact affichés. Chaque autorisation vaut pour ce couple uniquement, indépendamment des rattachements manuels et des regroupements de worktrees. Pour Copilot CLI, lance la session à la racine Git si le journal fournit cette racine.
+2. Clique sur **Activer** pour chaque événement souhaité. AgentReplay ne modifie aucun fichier de configuration de l’outil.
+3. Place [claude-hook.py](../scripts/claude-hook.py) dans un emplacement de confiance. Le même script sert aux trois outils. Ajoute la commande choisie aux réglages locaux du projet en conservant les entrées existantes. Adapte le chemin absolu et garde ces réglages personnels hors du dépôt partagé.
+4. Vérifie que ta version de l’outil reconnaît le hook et approuve la commande si nécessaire. Après la session, actualise la bibliothèque et ouvre **Repères**. **Relire** recharge les relevés pour le journal affiché.
+
+| Ce que le lecteur vérifie | Claude Code | Codex | Copilot CLI |
+| --- | --- | --- | --- |
+| Échecs identiques successifs, réussite liée si attestée, échec après compactage | `PostToolUseFailure` | `PreToolUse` | `postToolUseFailure` |
+| Nouvelle édition du même fichier, annulation ou remplacement du travail d’un sous-agent | `PostToolUse` | `PostToolUse` | `postToolUse` |
+| Deux demandes consécutives identiques dans le fil principal | `UserPromptSubmit` | `UserPromptSubmit` | `userPromptSubmitted` |
+
+#### Claude Code
+
+Exemple de [hook asynchrone](https://code.claude.com/docs/en/hooks) dans `.claude/settings.local.json` pour les échecs. Pour un autre événement, change la clé en gardant la commande sans argument. Les installations Claude Code existantes restent valides.
 
 ```json
 {
@@ -85,15 +96,53 @@ Aucun hook n’est installé ou autorisé par défaut. Le mode détaillé et la 
 }
 ```
 
-| Événement à installer séparément | Ce que le lecteur vérifie dans les journaux déjà autorisés |
-| --- | --- |
-| `PostToolUseFailure` | Même opération et même erreur sur des tentatives successives du fil. Une réussite liée reste accessible. Un échec après compactage est signalé séparément. |
-| `PostToolUse` | Deux éditions confirmées du même chemin. Une annulation exige des diffs exactement inverses. Pour un remplacement par le parent, le passage issu du sous-agent doit correspondre au passage remplacé, positions et contexte compris. |
-| `UserPromptSubmit` | Deux demandes textuelles consécutives identiques du fil principal. Chaque dépôt doit correspondre à une seule demande à cinq secondes près. |
+#### Codex
 
-**Suspendre** arrête les nouveaux dépôts. **Reprendre** ouvre une nouvelle période. **Retirer** révoque l’autorisation. Supprime ensuite la commande dans Claude Code pour arrêter aussi les lancements de Python. Les relevés précédents restent lisibles. Un dépôt manquant, hors période, ambigu ou sans référence exploitable ne fournit aucune preuve. Pour un outil, le lecteur exige un identifiant unique dans la session et un écart maximal de 30 secondes avec le résultat. Il affiche les bornes des relevés rapprochés, sans supposer de continuité entre elles.
+Exemple de [hook Codex](https://developers.openai.com/codex/hooks/) dans `.codex/hooks.json`. Garde l’argument `codex` pour les trois événements. Pour les échecs, `PreToolUse` relève le début de l’appel. Seul un résultat d’échec attesté dans le journal peut déclencher le repère. Un appel interrompu sans résultat reste inconnu.
 
-Les fichiers restent dans `$XDG_CONFIG_HOME/agent-replay/hooks/` ou `~/.config/agent-replay/hooks/`. Le fichier `claude.json` contient les autorisations par répertoire et par période. Le script lit l’entrée standard de Claude Code en mémoire (1 Mio au maximum). Il dépose seulement la date, le type et, pour les outils, l’identifiant d’appel. Le nom du fichier contient le début de la période et l’identifiant de session. Chaque fichier JSONL est limité à 4 Mio. Le lecteur traite au plus 16 Mio par session en privilégiant les dernières périodes. Le script ne contacte aucun service et ne lit aucun journal. Les annotations `annotations-*.json` associent des références locales aux choix humains, hors index et hors export.
+```json
+{
+  "hooks": {
+    "PreToolUse": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3 -IS /chemin/absolu/claude-hook.py codex",
+        "async": true,
+        "timeout": 2
+      }]
+    }]
+  }
+}
+```
+
+#### Copilot CLI
+
+Exemple de [hook natif Copilot CLI](https://docs.github.com/en/copilot/reference/hooks-reference) dans `.github/hooks/agent-replay.json`. Reprends le nom exact de l’événement **à deux endroits**, dans la clé et en dernier argument de la commande. Copilot CLI attend la fin de la commande locale, avec un délai maximal de deux secondes dans cet exemple. Le script fonctionne même si AgentReplay est fermé.
+
+```json
+{
+  "version": 1,
+  "hooks": {
+    "postToolUseFailure": [{
+      "type": "command",
+      "bash": "python3 -IS /chemin/absolu/claude-hook.py copilot postToolUseFailure",
+      "timeoutSec": 2
+    }]
+  }
+}
+```
+
+### Vérifier la couverture et arrêter la collecte
+
+Le lecteur affiche les bornes des relevés rapprochés, sans supposer de continuité entre elles. Un dépôt manquant, hors période ou ambigu ne fournit aucune preuve.
+
+- Avec un identifiant d’appel unique, le lecteur accepte un écart maximal de 30 secondes avec le résultat, ou avec le début de l’appel pour `PreToolUse`. Si Copilot CLI omet cet identifiant, il faut un seul résultat du bon type à une seconde près dans la session, sous-agents compris.
+- Une demande doit être unique à cinq secondes près. Le lecteur privilégie les événements `user_message` quand Codex journalise aussi une copie du message.
+- Une annulation exige deux éditions confirmées du même fichier et des diffs exactement inverses. Pour un remplacement par le parent, le passage issu du sous-agent doit correspondre au passage remplacé, positions et contexte compris. Une proposition Codex confirmée sans numéros de lignes ne permet de repérer que la reprise du fichier.
+
+**Suspendre** arrête les nouveaux dépôts. **Reprendre** ouvre une nouvelle période. **Retirer** révoque l’autorisation. Supprime ensuite la commande dans les réglages de l’outil pour arrêter aussi les lancements de Python. Les relevés précédents restent lisibles.
+
+Les fichiers restent dans `$XDG_CONFIG_HOME/agent-replay/hooks/` ou `~/.config/agent-replay/hooks/`. Les autorisations par répertoire et par période sont séparées dans `claude.json`, `codex/codex.json` et `copilot/copilot.json`. Le script lit l’entrée standard en mémoire (1 Mio au maximum). Il dépose seulement la date, le type et, si disponible, l’identifiant d’appel. Le nom du fichier contient le début de la période et l’identifiant de session. Chaque fichier JSONL est limité à 4 Mio. Le lecteur traite au plus 16 Mio par session en privilégiant les dernières périodes. Le script ne contacte aucun service et ne lit aucun journal. Les annotations `annotations-*.json` associent des références locales aux choix humains, hors index et hors export.
 
 **Optimisation** présente les détections et les marquages manuels par session. **Avant/après** compte une seule fois chaque événement cible confirmé du fil principal. Les marques libres restent séparées. La mesure est inconnue sans relevé rapproché, en cas de couverture partielle ou tant qu’un repère du fil reste à qualifier. L’écart exige les mêmes hooks observés des deux côtés.
 

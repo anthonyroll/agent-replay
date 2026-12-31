@@ -10,7 +10,7 @@ AgentReplay est une application de bureau qui permet aux développeurs de compre
 
 Le but est d’améliorer le *harness*, c’est-à-dire l’environnement qui fournit au modèle ses consignes, ses outils et son contexte. Le développeur repère un problème, vérifie les événements, décide d’un changement puis compare les résultats dans des conditions comparables. L’application fonctionne hors ligne, sans compte ni collecte obligatoire. Elle ne modifie pas la configuration des harness et n’exécute jamais le contenu d’un journal.
 
-**Où reprendre le développement ?** La recherche, la timeline, les sous-agents, l’audit des règles, l’optimisation et la comparaison avant/après sont intégrés à `main`. Les [hooks facultatifs][s32] de Claude Code sont accessibles dans **Repères**. La prochaine fiche à traiter est **[33 · Suivi direct][s33]**. Le suivi en direct, l’IA locale et les binaires Windows/Linux prêts à lancer restent à faire.
+**Où reprendre le développement ?** La recherche, la timeline, les sous-agents, l’audit des règles, l’optimisation et la comparaison avant/après sont intégrés à `main`. Les [hooks facultatifs][s32] sont accessibles dans **Repères** pour Claude Code, Codex et Copilot CLI. La prochaine fiche à traiter est **[33 · Suivi direct][s33]**. Le suivi en direct, l’IA locale et les binaires Windows/Linux prêts à lancer restent à faire.
 
 ---
 

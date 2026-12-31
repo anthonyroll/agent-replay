@@ -1,8 +1,9 @@
+use super::edits::Edit;
 use super::{
     Choice, Coverage, Event, Hook, Input, Marker, Profile, Record, Review, Trace, hash, load,
 };
+use crate::imports::Harness;
 use crate::imports::activity::{Track, narrative::FactKind};
-use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 const SECOND: u64 = 1_000_000_000;
@@ -11,34 +12,29 @@ fn stamp(event: &Event) -> Option<u64> {
     event.at?.try_into().ok()
 }
 
-// Les deux faces d'un patch validé conservent les positions et le contexte.
-// Un simple nom de fichier ou un nombre égal de lignes ne prouve rien.
-fn face(patch: &Value, old: bool) -> Option<Vec<(u64, Vec<&str>)>> {
-    patch["structuredPatch"]
-        .as_array()?
-        .iter()
-        .map(|h| {
-            let start = h[if old { "oldStart" } else { "newStart" }].as_u64()?;
-            let mut lines = Vec::new();
-            for line in h["lines"].as_array()? {
-                let line = line.as_str()?;
-                if !line.starts_with(if old { '+' } else { '-' }) {
-                    lines.push(line.get(1..)?);
-                }
-            }
-            Some((start, lines))
-        })
-        .collect()
-}
-
-fn reversed(first: &Value, second: &Value) -> Option<bool> {
-    let before = face(first, true)?;
-    let after = face(first, false)?;
-    let next = face(second, false)?;
-    if before == after || after == next || after != face(second, true)? {
-        return None;
+// Les dépôts sans identifiant ne peuvent viser qu’un événement du bon
+// type, unique dans le voisinage temporel de la session entière.
+fn timed_matches<'a>(
+    records: &'a [Record],
+    candidates: &[Vec<(u64, usize)>; 4],
+) -> HashMap<usize, &'a Record> {
+    let mut matched = HashMap::new();
+    for r in records {
+        let events = &candidates[r.hook as usize];
+        let tolerance = if r.hook == Hook::UserPromptSubmit {
+            5 * SECOND
+        } else {
+            SECOND
+        };
+        let start = events.partition_point(|(at, _)| *at < r.at.saturating_sub(tolerance));
+        let end = events.partition_point(|(at, _)| *at <= r.at.saturating_add(tolerance));
+        if let [(at, i)] = &events[start..end]
+            && (r.start..r.until).contains(at)
+        {
+            matched.entry(*i).or_insert(r);
+        }
     }
-    Some(before == next)
+    matched
 }
 
 impl Review {
@@ -77,7 +73,7 @@ impl Input {
             self.review.incomplete = true;
             BTreeMap::new()
         });
-        if !self.prompts.is_empty() || !self.records.is_empty() {
+        if !self.timed.is_empty() || !self.records.is_empty() {
             self.detect(&profile, trace);
         }
         for marker in &mut self.review.markers {
@@ -131,7 +127,15 @@ impl Input {
         let events = &trace.events;
         let mut ids = HashSet::new();
         let mut ambiguous = HashSet::new();
-        let mut requests = Vec::new();
+        let mut candidates: [Vec<(u64, usize)>; 4] = Default::default();
+        // Un rollout peut doubler une demande dans response_item.message.
+        let codex_messages = profile.harness == Harness::Codex
+            && events.iter().any(|e| {
+                e.agent.is_none()
+                    && e.fact.as_ref().is_some_and(|f| {
+                        f.technical_type.as_deref() == Some("event_msg.user_message")
+                    })
+            });
         let mut edits = HashMap::new();
         for (i, e) in events.iter().enumerate() {
             let Some(f) = &e.fact else { continue };
@@ -142,31 +146,38 @@ impl Input {
                     ambiguous.insert(id);
                 }
             }
-            if e.agent.is_none()
-                && matches!(f.kind, FactKind::User(_))
-                && let Some(at) = stamp(e)
-            {
-                requests.push((at, i));
-            }
+            let Some(at) = stamp(e) else { continue };
+            let hook = match &f.kind {
+                FactKind::User(_)
+                    if e.agent.is_none()
+                        && (!codex_messages
+                            || f.technical_type.as_deref() == Some("event_msg.user_message")) =>
+                {
+                    Hook::UserPromptSubmit
+                }
+                FactKind::Result {
+                    success: Some(success),
+                    ..
+                } if profile.harness == Harness::Copilot
+                    && f.technical_type.as_deref() == Some("tool.execution_complete") =>
+                {
+                    if *success {
+                        Hook::PostToolUse
+                    } else {
+                        Hook::PostToolUseFailure
+                    }
+                }
+                _ => continue,
+            };
+            candidates[hook as usize].push((at, i));
         }
-        // UserPromptSubmit n'a pas d'identifiant d'appel. Exiger une unique
-        // demande proche dans la session, y compris en présence de doublons.
-        let mut prompts = HashMap::new();
-        for r in &self.prompts {
-            let start = requests.partition_point(|(at, _)| *at < r.at.saturating_sub(5 * SECOND));
-            let end = requests.partition_point(|(at, _)| *at <= r.at.saturating_add(5 * SECOND));
-            if let [(at, i)] = &requests[start..end]
-                && (r.start..r.until).contains(at)
-            {
-                prompts.entry(*i).or_insert(r);
-            }
-        }
+        let timed = timed_matches(&self.timed, &candidates);
         let mut previous_request = None;
         let mut previous_failure = HashMap::<_, (usize, &String, &String, u64)>::new();
-        let mut previous_edit = HashMap::<_, (usize, usize, Option<&Value>, u64)>::new();
+        let mut previous_edit = HashMap::<_, (usize, usize, Option<&Edit>, u64)>::new();
         let mut compact = HashMap::new();
-        let mut missing = [false; 3];
-        let mut main = [false; 3];
+        let mut missing = [false; 4];
+        let mut main = [false; 4];
         for (i, e) in events.iter().enumerate() {
             let Some(f) = &e.fact else { continue };
             if e.agent.is_some_and(|a| !profile.agents[a].1)
@@ -185,9 +196,12 @@ impl Input {
                 }
             }
             if let FactKind::User(text) = &f.kind {
+                if codex_messages && f.technical_type.as_deref() != Some("event_msg.user_message") {
+                    continue;
+                }
                 previous_failure.remove(&e.agent);
                 if e.agent.is_none() {
-                    let Some(&record) = prompts.get(&i) else {
+                    let Some(&record) = timed.get(&i) else {
                         missing[Hook::UserPromptSubmit as usize] = true;
                         previous_request = None;
                         continue;
@@ -210,35 +224,84 @@ impl Input {
             let FactKind::Result { success, error, .. } = &f.kind else {
                 continue;
             };
+            if profile.harness == Harness::Copilot
+                && f.technical_type.as_deref() != Some("tool.execution_complete")
+            {
+                continue;
+            }
+            let previous = previous_failure.remove(&e.agent);
             let id = f.technical_id.as_deref().unwrap_or_default();
             let edit = edits.get(&(e.agent, id)).copied();
-            let failed = *success == Some(false);
-            let hook = if failed {
-                Hook::PostToolUseFailure
-            } else {
-                Hook::PostToolUse
-            };
-            let record = self.records.get(id).and_then(|records| {
-                records.iter().find(|r| {
-                    r.hook == hook
-                        && (r.start..r.until).contains(&at)
-                        && at.abs_diff(r.at) <= 30 * SECOND
-                        && !ambiguous.contains(id)
-                })
+            let begin = trace.exchanges.calls.get(&i).copied();
+            let command = self.commands.get(&(e.agent, e.position)).filter(|_| {
+                success.is_none()
+                    && matches!(begin.and_then(|j| events[j].fact.as_deref()).map(|f| &f.kind),
+                    Some(FactKind::Action {name, ..}) if name == "exec_command")
             });
-            let previous = previous_failure.remove(&e.agent);
-            let Some(&begin) = trace.exchanges.calls.get(&i) else {
-                missing[hook as usize] = true;
+            let success = success.or_else(|| command.map(|c| c.success));
+            let error = error
+                .as_ref()
+                .or_else(|| command.and_then(|c| c.error.as_ref()));
+            if success.is_none() && edit.is_none() && profile.harness != Harness::Claude {
+                if e.agent.is_none() {
+                    missing[Hook::PostToolUse as usize] = true;
+                    missing[Hook::PostToolUseFailure as usize] = true;
+                    missing[Hook::PreToolUse as usize] = true;
+                }
                 continue;
+            }
+            let failed = success == Some(false);
+            let hook = match (failed, profile.harness) {
+                (true, Harness::Codex) => Hook::PreToolUse,
+                (true, _) => Hook::PostToolUseFailure,
+                _ => Hook::PostToolUse,
             };
-            let call = &events[begin];
+            // Certains journaux ne donnent que la confirmation du patch.
+            // Elle atteste l'édition mais jamais le début d'un appel en échec.
+            let call = match begin {
+                Some(begin) if events[begin].position < e.position => &events[begin],
+                None if edit.is_some() && !failed => e,
+                _ => {
+                    missing[hook as usize] = true;
+                    continue;
+                }
+            };
             if self.unbound.contains(&(call.agent, call.position))
-                || call.position >= e.position
                 || call.at.is_none_or(|t| t > i128::from(at))
+                || id.is_empty()
+                || ambiguous.contains(id)
             {
                 missing[hook as usize] = true;
                 continue;
             }
+            let by_id = |hook, reference: u64| {
+                self.records.get(id)?.iter().find(|r| {
+                    r.hook == hook
+                        && (r.start..r.until).contains(&at)
+                        && (r.start..r.until).contains(&reference)
+                        && reference.abs_diff(r.at) <= 30 * SECOND
+                })
+            };
+            // Codex lance PreToolUse avant de connaître le résultat. Un succès
+            // atteste la couverture, sans alimenter la détection des échecs.
+            let before = if profile.harness == Harness::Codex && begin.is_some() {
+                stamp(call).and_then(|t| by_id(Hook::PreToolUse, t))
+            } else {
+                None
+            };
+            if profile.harness == Harness::Codex && !failed && begin.is_some() {
+                if let Some(r) = before {
+                    self.review.observe(r);
+                    main[Hook::PreToolUse as usize] |= e.agent.is_none();
+                } else if e.agent.is_none() {
+                    missing[Hook::PreToolUse as usize] = true;
+                }
+            }
+            let record = if hook == Hook::PreToolUse {
+                before
+            } else {
+                by_id(hook, at).or_else(|| timed.get(&i).copied().filter(|r| r.hook == hook))
+            };
             if let Some(r) = record {
                 self.review.observe(r);
                 main[hook as usize] |= e.agent.is_none();
@@ -282,18 +345,24 @@ impl Input {
                 continue;
             }
             let Some(edit) = edit else { continue };
-            let Some(FactKind::Action {
-                target: Some(path), ..
-            }) = call.fact.as_deref().map(|f| &f.kind)
-            else {
+            let patch = self
+                .edits
+                .as_ref()
+                .and_then(|edits| edits.get(e.agent, e.position));
+            let target = match call.fact.as_deref().map(|f| &f.kind) {
+                Some(FactKind::Action { target, .. }) => target.as_deref(),
+                _ => None,
+            };
+            let path = match profile.harness {
+                Harness::Claude => target,
+                _ => patch.map(|p| p.path.as_str()),
+            };
+            let Some(path) = path.filter(|s| !s.is_empty()) else {
                 continue;
             };
             let previous = previous_edit.remove(path);
             let Some(r) = record else { continue };
-            let patch = self
-                .patches
-                .get(&(e.agent, e.position))
-                .filter(|p| p["filePath"].as_str() == Some(path.as_str()));
+            let patch = patch.filter(|p| p.path == path);
             previous_edit.insert(path, (edit, i, patch, r.start));
             let Some((last, result, first, start)) = previous else {
                 continue;
@@ -302,7 +371,7 @@ impl Input {
             if start != r.start || earlier.at >= call.at || earlier.at.is_none() {
                 continue;
             }
-            let change = first.zip(patch).and_then(|(a, b)| reversed(a, b));
+            let change = first.zip(patch).and_then(|(a, b)| a.reversed_by(b));
             let reason = if earlier.agent.is_some() && e.agent.is_none() && change.is_some() {
                 "Travail de sous-agent remplacé · même passage"
             } else if earlier.agent == e.agent && earlier.position < call.position {
