@@ -4,6 +4,7 @@ mod tests;
 mod clock;
 pub(crate) mod context;
 pub(crate) mod contributions;
+pub(crate) mod corrections;
 pub(crate) mod exchanges;
 mod formats;
 pub(crate) mod narrative;
@@ -170,6 +171,7 @@ pub(crate) struct Details {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    pub corrections: corrections::Review,
     missing_records: bool,
     pub exchanges: exchanges::Exchanges,
     pub details: Details,
@@ -237,7 +239,7 @@ impl Trace {
         self.totals[i - 1] - (self.work[i - 1].end - at).max(0)
     }
 
-    fn finish(mut self, mut clock: Clock) -> Self {
+    fn finish(mut self, mut clock: Clock, input: corrections::Input) -> Self {
         let duration = |spans: Vec<Span>| {
             clock::union(spans)
                 .iter()
@@ -330,6 +332,7 @@ impl Trace {
             event.axis = pauses.peek().map_or(at, |p| at.min(p.start)) - removed - self.first;
         }
         self.exchanges = exchanges::Exchanges::read(&self.events);
+        self.corrections = input.finish(&self);
         for event in &mut self.events {
             if let Some(fact) = &mut event.fact {
                 fact.operation = None;
@@ -362,6 +365,7 @@ struct Journal {
 
 #[derive(Default)]
 pub(crate) struct Request {
+    profile: Option<corrections::Profile>,
     journals: BTreeMap<usize, Journal>,
     exported: HashMap<(String, Option<String>), Option<usize>>,
     trace: Trace,
@@ -505,7 +509,13 @@ impl Library {
 }
 
 impl Request {
+    pub fn with_hooks(mut self, profile: Option<corrections::Profile>) -> Self {
+        self.profile = profile;
+        self
+    }
+
     pub fn read(mut self) -> Option<Trace> {
+        let mut hooks = corrections::Input::open(self.profile.take());
         let mut clock = Clock::default();
         let mut spans = super::otel::Reader::detailed();
         for journal in self.journals.values_mut() {
@@ -533,6 +543,9 @@ impl Request {
                     ""
                 };
                 if let Some(stream) = journal.threads.get_mut(id) {
+                    if source.kind == Kind::Claude {
+                        hooks.capture(stream.agent, stream.position + 1, event);
+                    }
                     stream.push(source.kind, event, &mut self.trace);
                 }
                 true
@@ -662,7 +675,7 @@ impl Request {
                 });
             }
         });
-        let trace = self.trace.finish(clock);
+        let trace = self.trace.finish(clock, hooks);
         self.journals
             .values()
             .all(|j| j.source.unchanged())

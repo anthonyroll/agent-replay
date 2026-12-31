@@ -2,7 +2,7 @@
 
 Document de référence à consulter à la demande. Mise à jour du 31 décembre 2026.
 
-Branche `main` · `66f029a` du 17 décembre 2026 · Version déclarée dans Cargo **0.1.0**
+Version déclarée dans Cargo **0.1.0**
 
 ## En bref
 
@@ -10,7 +10,7 @@ AgentReplay est une application de bureau qui permet aux développeurs de compre
 
 Le but est d’améliorer le *harness*, c’est-à-dire l’environnement qui fournit au modèle ses consignes, ses outils et son contexte. Le développeur repère un problème, vérifie les événements, décide d’un changement puis compare les résultats dans des conditions comparables. L’application fonctionne hors ligne, sans compte ni collecte obligatoire. Elle ne modifie pas la configuration des harness et n’exécute jamais le contenu d’un journal.
 
-**Où reprendre le développement ?** La recherche, la timeline, les sous-agents, l’audit des règles, l’optimisation et la comparaison avant/après sont intégrés à `main`. La prochaine fiche à traiter est **[32 · Hooks facultatifs][s32]**. Le suivi en direct, l’IA locale et les binaires Windows/Linux prêts à lancer restent à faire.
+**Où reprendre le développement ?** La recherche, la timeline, les sous-agents, l’audit des règles, l’optimisation et la comparaison avant/après sont intégrés à `main`. Les [hooks facultatifs][s32] de Claude Code sont accessibles dans **Repères**. La prochaine fiche à traiter est **[33 · Suivi direct][s33]**. Le suivi en direct, l’IA locale et les binaires Windows/Linux prêts à lancer restent à faire.
 
 ---
 
@@ -91,17 +91,14 @@ Les détecteurs locaux issus du travail sur l’issue #24 repèrent les délais 
 | Avant/après | Évaluer une modification de configuration sur plusieurs sessions. | Même projet, harness, modèle et type de fil. Examiner médianes, effectifs, exclusions, valeurs individuelles et autres changements connus. |
 | A/B/C en mode détaillé | Tester si une consigne peut être raccourcie après ajout d’un test. | A = consigne de référence seule. B = même consigne avec test. C = consigne courte avec le même test. Le rapport documente la tâche, la révision initiale, le modèle et les variantes. |
 
-En avant/après, un repère peut être saisi à la main. Le suivi d’un fichier désigné compare ses empreintes au démarrage ou à l’actualisation. Si la date exacte manque, les sessions de l’intervalle incertain restent à part. Les mesures actuelles couvrent **contexte initial, compactages et répétitions d’outils**. Le champ des corrections documentées reste inconnu en attendant la fiche 32. Une base nulle interdit un pourcentage.
+En avant/après, un repère peut être saisi à la main. Le suivi d’un fichier désigné compare ses empreintes au démarrage ou à l’actualisation. Si la date exacte manque, les sessions de l’intervalle incertain restent à part. Les [mesures][periods] couvrent **contexte initial, compactages, répétitions d’outils et corrections confirmées**. Sans collecte comparable, les corrections restent inconnues. Une base nulle interdit un pourcentage.
 
 ## 4. Point de reprise et feuille de route
 
-**Écart documentaire au 31 décembre.** [PLAN.md][plan] et le [sommaire des specs][specs] placent encore la fiche 31 en tête. Pourtant, #25 est fermée, la PR #57 a été fusionnée et le [calcul des périodes][periods] est présent. La PR #56 sur l’optimisation a été fusionnée juste après. Reclasser la fiche 31 dans la documentation du dépôt éviterait de reprendre ce travail à tort.
-
-Le dépôt contient **27 fichiers de spécification** numérotés de 10 à 36. La sous-tâche 13.1 partage la fiche 13. Les **10 issues ouvertes** ci-dessous suivent l’ordre du sommaire corrigé de la fiche 31. Les numéros de fiche et d’issue sont différents.
+Le dépôt contient **27 fichiers de spécification** numérotés de 10 à 36. La sous-tâche 13.1 partage la fiche 13. Le tableau reprend les priorités du [sommaire][specs]. Les numéros de fiche et d’issue sont différents.
 
 | Fiche | Issue | Résultat attendu | Prérequis indiqués |
 | --- | --- | --- | --- |
-| [32 · Hooks][s32] | #26 | Repérer des corrections potentielles, rejoindre les faits et permettre à l’utilisateur de confirmer ou écarter chaque signal. | 27, 30 |
 | [33 · Suivi direct][s33] | #27 | Suivre une session active en mode détaillé, préserver le zoom et arrêter toute lecture périodique à la suspension. | 12, 19, 25, 26 |
 | [34 · Navigation][s34] | #28 | Barre rétractable mémorisée, nouveautés non lues, épingles et trois points d’attention au maximum. | 19, 27, 28, 30 |
 | [15 · Mouvement][s15] | #6 | Respecter la réduction des animations sans perdre les repères visuels. | Aucun |
@@ -112,13 +109,9 @@ Le dépôt contient **27 fichiers de spécification** numérotés de 10 à 36. L
 | [18 · Distribution][s18] | #29 | Livrer des exécutables Windows et Linux sans compilation par l’utilisateur. Vérifier les accès spécifiques à Unix. | Aucun |
 | [36 · IA locale][s36] | #54 | Extraire les obligations, exceptions et citations en français et en anglais, avec un modèle facultatif sur CPU. | 22, 29, 35 |
 
-### Reprise conseillée · Fiche 32
+### Reprise conseillée · Fiche 33
 
-**Pourquoi commencer ici ?** La comparaison sait déjà afficher les corrections documentées, mais la quatrième valeur est toujours absente dans [`periods.rs`][periods]. C’est la dépendance qui manque pour examiner si une baisse de contexte s’accompagne de davantage de reprises humaines. Les fiches 32 et 33 peuvent avancer indépendamment.
-
-**Première étape proposée.** Sur deux projets fictifs, activer un seul hook pour un couple projet/harness. Simuler une modification annulée, un doublon et une période sans collecte. Vérifier qu’un seul repère rejoint la bonne édition, que la qualification humaine reste séparée et que l’autre projet demeure intact. Conserver « inconnu » pour la période non couverte.
-
-**Limites à préserver.** Installation manuelle et révocable. Le hook ne dépose que les métadonnées nécessaires, sans prompt, commande, code ni sortie brute. Il n’attend jamais AgentReplay. Mesurer son surcoût avec l’application ouverte puis fermée. Activer le direct ou le mode détaillé ne doit pas activer les hooks.
+Le suivi direct et le mode détaillé doivent rester indépendants des [autorisations de collecte](usage.md#repères-de-correction). Conserver le curseur et les choix humains au fil des actualisations.
 
 **IA locale.** La PR #55 ajoute uniquement la spécification. Celle-ci propose d’évaluer Qwen3.5-2B en GGUF Q4_K_M face aux variantes 0.8B et 4B. Le choix du modèle et du moteur reste ouvert. Comparer les erreurs de citation, la qualité par langue, la mémoire et la latence CPU avant toute décision. Téléchargement volontaire des poids, analyse hors ligne et revue classique toujours disponible.
 
@@ -140,7 +133,7 @@ Le dépôt contient **27 fichiers de spécification** numérotés de 10 à 36. L
 
 - **Journaux** — entrées locales non fiables, en lecture seule. Ne jamais exécuter leur contenu ni ouvrir un chemin sur la seule foi d’un message. Un import explicite limite les quatre bibliothèques, la recherche et les actualisations.
 - **Index reconstructible** — par défaut dans `~/.cache/agent-replay/`. Il conserve notamment chemins, titres explicites, identifiants, compteurs et repères d’édition. Ces métadonnées peuvent être sensibles. Prompts, raisonnements, commandes, sorties brutes, contenus de fichiers et diffs en sont exclus.
-- **État de travail** — `projects.json` garde les corrections de rattachement. `changes.json` garde les chemins suivis, empreintes et repères. `appearance.json` conserve les choix d’apparence. Vider le cache conserve les journaux et ces choix locaux.
+- **État de travail** — `projects.json` garde les corrections de rattachement. `changes.json` garde les chemins suivis, empreintes et repères. `appearance.json` conserve les choix d’apparence. Le dossier `hooks/` contient les autorisations, relevés et annotations locales. Vider le cache conserve les journaux et ces choix locaux.
 - **Import incrémental** — un journal modifié est relu en entier. Les journaux inchangés sont réutilisés. Les exports OpenTelemetry sont rapprochés en groupe. Si une source change avant l’ouverture du diff, afficher son indisponibilité évite une attribution erronée.
 - **Mesures** — distinguer zéro observé, valeur inconnue, couverture partielle et estimation. Éviter les doubles comptes entre sources et entre parent et enfant. Aucun score de productivité, aucune désactivation automatique d’outil.
 

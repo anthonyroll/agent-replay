@@ -3,6 +3,7 @@
 use super::{AgentReplay, Harness, Origin, Session, short_id};
 use crate::imports::activity::{
     Request, Trace,
+    corrections::Profile,
     narrative::{ActionKind, FactKind},
 };
 use jiff::{Timestamp, civil::Date, tz::TimeZone};
@@ -178,7 +179,13 @@ impl Periods {
                     Ok((thread, side)) => {
                         let stats = thread.stats.measures();
                         batch.jobs.push(Job {
-                            request: library.thread_activity_request(thread, &root.id),
+                            request: library
+                                .thread_activity_request(thread, &root.id)
+                                .with_hooks(Profile::new(
+                                    view.preferences.as_deref(),
+                                    browser.harness,
+                                    thread,
+                                )),
                             name: format!(
                                 "{} · {} · {}",
                                 super::list::title(root, &view.time_zone),
@@ -238,11 +245,12 @@ impl Batch {
                 .and_then(|i| trace.events[i].context.as_ref())
                 .map(|r| r.tokens);
             let repeats = job.calls.and_then(|calls| repetitions(&trace, calls));
-            // La fiche 32 fournira uniquement des corrections à couverture attestée.
-            let values = [initial, job.compactions, repeats, None];
+            let corrections = trace.corrections.total;
+            let values = [initial, job.compactions, repeats, corrections.map(|c| c.0)];
             self.report.sides[job.side].push(Sample {
                 name: job.name,
                 source: job.source,
+                hooks: corrections.map(|c| c.1),
                 values,
             });
         }
@@ -292,6 +300,7 @@ fn repetitions(trace: &Trace, calls: u64) -> Option<u64> {
 }
 
 struct Sample {
+    hooks: Option<u8>,
     name: String,
     source: (bool, bool),
     values: [Option<u64>; 4],
@@ -311,7 +320,7 @@ pub(super) const MEASURES: [(&str, &str, &str); 4] = [
     ("change-repeats", "Répétitions d’outils", "appels répétés"),
     (
         "change-corrections",
-        "Corrections documentées",
+        "Corrections confirmées via les hooks",
         "corrections",
     ),
 ];
@@ -360,7 +369,7 @@ impl Report {
                 .iter()
                 .filter_map(|s| {
                     let n = s.values[index]?;
-                    sources.insert(s.source);
+                    sources.insert((s.source, if index == 3 { s.hooks } else { None }));
                     Some(n)
                 })
                 .collect::<Vec<_>>();
@@ -371,7 +380,10 @@ impl Report {
         });
         let delta = match (a.0, b.0) {
             (Some(before), Some(after)) if sources.len() == 1 => difference(before, after, unit),
-            _ if index == 3 => "Écart suspendu · hooks requis sur les deux périodes".to_owned(),
+            (None, _) | (_, None) if index == 3 => {
+                "Écart suspendu · hooks requis sur les deux périodes et repères à qualifier"
+                    .to_owned()
+            }
             (None, _) | (_, None) => {
                 "Écart indisponible · aucune valeur complète d’un côté".to_owned()
             }
@@ -461,4 +473,27 @@ fn difference(before: u128, after: u128, unit: &str) -> String {
         text.push_str(" %");
     }
     text
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_confirmed_counts_under_the_same_hooks_can_be_compared() {
+        let sample = |hooks: Option<u8>, total| Sample {
+            name: "demo".into(),
+            source: (true, false),
+            hooks,
+            values: [None, None, None, total],
+        };
+        let mut report = Report::default();
+        report.sides[0].push(sample(None, None));
+        report.sides[1].push(sample(Some(2), Some(1)));
+        assert!(report.measure(3).contains("Avant — corrections (0 / 1)"));
+        report.sides[0].push(sample(Some(1), Some(0)));
+        assert!(report.measure(3).contains("couvertures incompatibles"));
+        report.sides[0][1].hooks = Some(2);
+        assert!(report.measure(3).contains("+1 correction"));
+    }
 }

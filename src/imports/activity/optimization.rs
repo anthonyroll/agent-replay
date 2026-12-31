@@ -3,7 +3,7 @@ mod signals;
 #[cfg(test)]
 mod tests;
 
-use super::{Location, Request};
+use super::{Location, Request, corrections::Choice};
 use crate::imports::Harness;
 pub(in crate::imports) use signals::Signal;
 use std::{
@@ -14,7 +14,7 @@ use std::{
     },
 };
 
-pub(crate) const VERSION: u8 = 1;
+pub(crate) const VERSION: u8 = 2;
 
 pub(crate) struct Selected {
     pub harness: Harness,
@@ -135,8 +135,18 @@ pub(crate) struct Group {
     pub trend: BTreeMap<jiff::civil::Date, (usize, usize)>,
 }
 
+#[derive(Debug)]
+pub(crate) struct Correction {
+    pub harness: Harness,
+    pub session: usize,
+    pub reason: &'static str,
+    pub choice: Option<Choice>,
+    pub events: Vec<(Option<usize>, Location)>,
+}
+
 #[derive(Default, Debug)]
 pub(crate) struct Report {
+    pub corrections: Vec<Correction>,
     pub groups: Vec<Group>,
     pub affected: usize,
     pub observable: usize,
@@ -338,6 +348,22 @@ impl Report {
                 report.unreadable += 1;
                 continue;
             };
+            for marker in &trace.corrections.markers {
+                report.corrections.push(Correction {
+                    harness,
+                    session,
+                    reason: marker.reason,
+                    choice: marker.choice,
+                    events: marker
+                        .events
+                        .iter()
+                        .filter_map(|&i| {
+                            let event = &trace.events[i];
+                            Some((event.agent, Location::of(event)?))
+                        })
+                        .collect(),
+                });
+            }
             let observations = trace.observations();
             report.partial += usize::from(trace.missing_records);
             report.observable += usize::from(!observations.is_empty());

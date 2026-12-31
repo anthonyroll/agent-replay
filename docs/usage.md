@@ -52,11 +52,50 @@ Dans **Optimisation**, choisis un projet, un harness et une période, puis cliqu
 
 Les annonces, les chargements et les appels sont comptés séparément. Une annonce seule ne permet pas de conclure à zéro appel. Si deux sessions sans appel comportent chacune un seul chargement mesuré à 300 tokens, éviter ces deux chargements représenterait au plus 600 tokens de contexte. Une extension rarement invoquée peut rester indispensable.
 
-Les détecteurs v1 repèrent les délais dépassés sur code structuré comme `ETIMEDOUT`, les refus bloquants et les réussites liées à une tentative antérieure du même échange et du même fil. Un motif devient récurrent dès deux sessions distinctes. Les résultats indéterminés restent hors du dénominateur. Les durées et coûts en tokens affichent leur couverture. Ils ne mesurent aucun gain.
+Les détecteurs v2 repèrent les délais dépassés sur code structuré comme `ETIMEDOUT`, les refus bloquants et les réussites liées à une tentative antérieure du même échange et du même fil. Un motif devient récurrent dès deux sessions distinctes. Les résultats indéterminés restent hors du dénominateur. Les durées et coûts en tokens affichent leur couverture. Ils ne mesurent aucun gain.
 
 Un export OpenTelemetry peut compléter les mesures d’un appel identifié dans le même fil. Si une opération risque de faire doublon faute d’identifiant, l’analyse conserve le journal natif et signale la couverture partielle.
 
 Pour consulter les réglages, saisis le chemin local absolu d’un fichier texte de 256 Kio au plus, puis clique sur **Lire le fichier**. La lecture ignore les références dans le contenu et refuse les liens. Aucun réglage n’est modifié.
+
+## Repères de correction
+
+Dans la synthèse d’un fil, clique sur **Repères**. Tu peux **Marquer manuellement** l’événement au curseur, y compris sans hook. Pour revenir à un événement, clique sur son numéro. Pour une détection, examine les étapes puis choisis **Confirmer** ou **Écarter**. Tu peux annuler ce choix. Une répétition peut être volontaire et la chronologie seule ne permet pas d’attribuer un échec au compactage.
+
+### Autoriser un hook Claude Code
+
+Aucun hook n’est installé ou autorisé par défaut. Le mode détaillé et la restauration des préférences ne transmettent aucune autorisation. L’adaptateur vise les sessions Claude Code natives sous Linux ou WSL avec Python 3, dans le même environnement que le lecteur. Ouvre la session principale. Un seul répertoire de travail absolu doit être attesté. Vérifie le chemin exact affiché, indépendant des rattachements manuels et des regroupements de worktrees. Les autres harness, les exports seuls, les chemins Windows natifs et les répertoires ambigus ne permettent pas cette collecte.
+
+1. Clique sur **Activer** pour le hook souhaité. Cette autorisation locale ne modifie aucun fichier du harness.
+2. Place [claude-hook.py](../scripts/claude-hook.py) dans un emplacement de confiance. Dans les réglages locaux du projet, ajoute toi-même une entrée à `.claude/settings.local.json`. Adapte le chemin absolu et conserve les entrées existantes. Cet exemple autorise uniquement les notifications d’échec si **PostToolUseFailure** est actif.
+3. Vérifie dans Claude Code que la commande est reconnue et que ta version prend en charge les [hooks asynchrones](https://code.claude.com/docs/en/hooks). Après la session, actualise la bibliothèque et ouvre **Repères**. **Relire** recharge les relevés pour le journal affiché.
+
+```json
+{
+  "hooks": {
+    "PostToolUseFailure": [{
+      "hooks": [{
+        "type": "command",
+        "command": "python3 -IS /chemin/absolu/claude-hook.py",
+        "async": true,
+        "timeout": 2
+      }]
+    }]
+  }
+}
+```
+
+| Événement à installer séparément | Ce que le lecteur vérifie dans les journaux déjà autorisés |
+| --- | --- |
+| `PostToolUseFailure` | Même opération et même erreur sur des tentatives successives du fil. Une réussite liée reste accessible. Un échec après compactage est signalé séparément. |
+| `PostToolUse` | Deux éditions confirmées du même chemin. Une annulation exige des diffs exactement inverses. Pour un remplacement par le parent, le passage issu du sous-agent doit correspondre au passage remplacé, positions et contexte compris. |
+| `UserPromptSubmit` | Deux demandes textuelles consécutives identiques du fil principal. Chaque dépôt doit correspondre à une seule demande à cinq secondes près. |
+
+**Suspendre** arrête les nouveaux dépôts. **Reprendre** ouvre une nouvelle période. **Retirer** révoque l’autorisation. Supprime ensuite la commande dans Claude Code pour arrêter aussi les lancements de Python. Les relevés précédents restent lisibles. Un dépôt manquant, hors période, ambigu ou sans référence exploitable ne fournit aucune preuve. Pour un outil, le lecteur exige un identifiant unique dans la session et un écart maximal de 30 secondes avec le résultat. Il affiche les bornes des relevés rapprochés, sans supposer de continuité entre elles.
+
+Les fichiers restent dans `$XDG_CONFIG_HOME/agent-replay/hooks/` ou `~/.config/agent-replay/hooks/`. Le fichier `claude.json` contient les autorisations par répertoire et par période. Le script lit l’entrée standard de Claude Code en mémoire (1 Mio au maximum). Il dépose seulement la date, le type et, pour les outils, l’identifiant d’appel. Le nom du fichier contient le début de la période et l’identifiant de session. Chaque fichier JSONL est limité à 4 Mio. Le lecteur traite au plus 16 Mio par session en privilégiant les dernières périodes. Le script ne contacte aucun service et ne lit aucun journal. Les annotations `annotations-*.json` associent des références locales aux choix humains, hors index et hors export.
+
+**Optimisation** présente les détections et les marquages manuels par session. **Avant/après** compte une seule fois chaque événement cible confirmé du fil principal. Les marques libres restent séparées. La mesure est inconnue sans relevé rapproché, en cas de couverture partielle ou tant qu’un repère du fil reste à qualifier. L’écart exige les mêmes hooks observés des deux côtés.
 
 ## Timeline en temps actif
 
